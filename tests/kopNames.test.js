@@ -63,7 +63,8 @@ test('voix : consultants, mèmes et un deuxième journaliste naissent quand il e
   st.editions = [{ gameDate: '2026-11-28' }];
   st.feed = [{ id: 'a', author: { handle: 'JulienMercier_', name: 'Julien Mercier', type: 'journalist' }, text: 'x', gameDate: '2026-11-28', replies: [] }];
   const next = { date: '2026-12-05', hour: 20, home: 'Pau FC', away: 'AS Nancy Lorraine', venue: 'extérieur', competition: 'Ligue 2 BKT', odds: { home: 2.1, draw: 3.2, away: 3.4 } };
-  const plan = tribunePlan({ state: st, snapshot: { ...snapshot, next }, changes: { newResults: [] }, handle: 'ilan', clubLeague });
+  // Un championnat sans journalistes « clins d'œil » (src/world/journalists.js) : le casting inventé.
+  const plan = tribunePlan({ state: st, snapshot: { ...snapshot, league: { name: 'Ligue 1 Congo' }, next }, changes: { newResults: [] }, handle: 'ilan', clubLeague });
   const of = (type) => plan.filter((p) => p.type === type);
   assert.strictEqual(of('pundit').length, 1, 'le consultant parle du coach');
   assert.ok(of('pundit')[0].new && / /.test(of('pundit')[0].name), `prénom et nom : ${of('pundit')[0].name}`);
@@ -76,6 +77,6 @@ test('voix : consultants, mèmes et un deuxième journaliste naissent quand il e
   assert.ok(plan.some((p) => /travelling to Pau FC/.test(p.angle)), 'le déplacement à Pau');
   // Le journaliste habitué revient quand il n'a pas parlé la fois d'avant, ou quand le casting est complet.
   st.editions = [{ gameDate: '2026-11-21' }];
-  const again = tribunePlan({ state: st, snapshot: { ...snapshot, next }, changes: { newResults: [] }, handle: 'ilan', clubLeague });
+  const again = tribunePlan({ state: st, snapshot: { ...snapshot, league: { name: 'Ligue 1 Congo' }, next }, changes: { newResults: [] }, handle: 'ilan', clubLeague });
   assert.strictEqual(again.find((p) => p.type === 'journalist').handle, 'JulienMercier_');
 });

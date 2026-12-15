@@ -1,4 +1,5 @@
 'use strict';
+const { winnerOf, scoreLabel } = require('./matchResult');
 // Les retrouvailles avec un ancien club (idée proposée le 2026-11-13, retenue pour la 1.1.0) : quand son club affronte
 // un club où il a joué (dans les 7 jours, ou depuis 4 jours au plus), le monde le raconte : La Transversale (« le
 // retour »), Kop (un supporter de l'ancien club, un ancien coéquipier encore là-bas), le Vestiaire. Aucune IA : ses anciens
@@ -49,7 +50,7 @@ function reunionFacts(state, s, { squadOf = () => null } = {}) {
   const mates = teammatesStillThere(state, ref, squadOf(ref));
   return {
     club: c.club, date: f.date, competition: f.competition, venue: f.home === club ? 'home' : 'away', status: next ? 'upcoming' : 'just_played',
-    ...(next ? { in_days: days(s.gameDate, f.date) } : { result: `${f.home} ${f.score[0]}-${f.score[1]} ${f.away}`, ...(f.me ? { his_match: { minutes: f.me.minutes, goals: f.me.goals, assists: f.me.assists, rating: f.me.rating } } : {}) }),
+    ...(next ? { in_days: days(s.gameDate, f.date) } : { result: `${f.home} ${scoreLabel(f, 'en')} ${f.away}`, ...(f.me ? { his_match: { minutes: f.me.minutes, goals: f.me.goals, assists: f.me.assists, rating: f.me.rating } } : {}) }),
     his_time_there: c.before_career ? 'his club before this career (no numbers in the save)' : { seasons: c.seasons, matches: c.matches, goals: c.goals, assists: c.assists, last_match_there: c.last },
     ...(mates.length ? { former_teammates_still_there: mates } : {}),
   };

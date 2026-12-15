@@ -17,6 +17,8 @@ test('chaque fournisseur : un nom, des modèles sans doublon, une adresse pour c
     assert.strictEqual(new Set(chain).size, chain.length, `${id} : un modèle en double`);
     assert.ok((p.more || []).every((m) => !(p.models || []).includes(m)), `${id} : « more » répète la liste`);
     if (['openrouter', 'custom'].includes(id)) continue;
+    // Ollama tourne sur le PC du joueur : son adresse locale, et un seul modèle (celui qu'il a téléchargé).
+    if (id === 'ollama') { assert.match(p.baseUrl, /^http:\/\/127\.0\.0\.1:/); continue; }
     assert.ok(p.models.length >= 2, `${id} : au moins un modèle et un modèle léger`);
     if (id !== 'anthropic') assert.match(p.baseUrl, /^https:\/\//, `${id} : adresse`);
   }

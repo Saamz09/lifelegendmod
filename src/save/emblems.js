@@ -136,10 +136,13 @@ function customEmblem(saveDir, slot) {
   return rgbaToPng(CUSTOM_SIZE, CUSTOM_SIZE, px);
 }
 
-function archivePick(gameDir, id, allowFake) {
-  const e = archiveIndex(gameDir).map.get(id);
+function archivePick(index, id, allowFake) {
+  const e = index.map.get(id);
   return e?.r || (allowFake ? e?.f : null) || null;
 }
+// L'index une seule fois par appel : sa vérification relit sider.ini et ses ~140 dossiers (3 secondes pour 1 000
+// écussons, vu le 2026-12-11 avec GigaSoFrench).
+const indexOf = (gameDir) => { try { return gameDir ? archiveIndex(gameDir) : null; } catch { return null; } };
 
 // Écussons des clubs demandés, écrits dans outDir (<numéro>.png) et relus quand leur fichier source change. Rend
 // { numéro: fichier }. clubs : [{ id, emblemSlot, fakeOk }] ; fakeOk = le faux écusson de PES est le sien (club
@@ -149,6 +152,7 @@ function ensureEmblems({ gameDir, savePath, clubs, outDir }) {
   const saveDir = path.dirname(savePath);
   fs.mkdirSync(outDir, { recursive: true });
   const manifest = readManifest(outDir);
+  const index = indexOf(gameDir);
   for (const c of clubs) {
     // Écusson importé par l'option file : écrit une fois (un autre écusson importé = un autre fichier).
     if (c.emblemSlot != null) {
@@ -160,7 +164,7 @@ function ensureEmblems({ gameDir, savePath, clubs, outDir }) {
     }
     const name = `${c.id}.png`;
     let src = null;
-    try { src = gameDir ? archivePick(gameDir, c.id, c.fakeOk) : null; } catch { src = null; }
+    try { src = index ? archivePick(index, c.id, c.fakeOk) : null; } catch { src = null; }
     const got = src ? extract(src, outDir, name, manifest) : (fs.existsSync(path.join(outDir, name)) ? name : null);
     if (got) out[c.id] = got;
   }
@@ -188,10 +192,10 @@ function ensureCompetitionLogos({ gameDir, logos, fakeLogos, outDir }) {
   fs.mkdirSync(outDir, { recursive: true });
   const patched = isPatchedGame(gameDir);
   const manifest = readManifest(outDir);
+  const index = indexOf(gameDir);
   for (const { logo, fakeOk } of logos) {
     if (logo == null) continue;
-    let e = null;
-    try { e = archiveIndex(gameDir).logos.get(logo) || null; } catch { e = null; }
+    const e = index?.logos.get(logo) || null;
     // Un logo d'un patch (dossier de Sider ou archive de download/) est vrai.
     if (fakeLogos.has(logo) && !fakeOk && !patched && !(e && (e.loose || /[\\/]download[\\/]/i.test(e.file)))) continue;
     const name = `comp-${logo}.png`;

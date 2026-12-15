@@ -8,6 +8,7 @@ const { competitionMatches, leagueTable } = require('../save/blReader');
 const { realClubHandle } = require('./clubAccounts');
 const { postTexts, deName } = require('./postTexts');
 const { roundEleven, seasonAwards } = require('./awards');
+const { winnerOf, scoreLabel } = require('./matchResult');
 
 const slugHandle = (name) => String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
 
@@ -116,7 +117,7 @@ function importance(acc, ctx) {
   return acc.real ? 35 : 20;
 }
 
-const fmtScore = (m) => `${m.home.name} ${m.score[0]}-${m.score[1]} ${m.away.name}`;
+const fmtScore = (m, language = 'fr') => `${m.home.name} ${scoreLabel(m, language)} ${m.away.name}`;
 
 // Buteurs d'un match, d'après les compositions (noms du jeu quand ils sont connus).
 function scorersLine(m, nameOf) {
@@ -169,7 +170,7 @@ function competitionPosts({ career, snapshot, from, nameOf, max = 8, language = 
     // Le match du joueur : un post à part, avec les buteurs.
     if (mine) {
       const sc = scorersLine(mine, nameOf);
-      posts.push({ author: author(g.acc), importance: imp + 5, text: `⏱️ ${L.ended} | ${fmtScore(mine)}${sc ? `\n\n${sc}` : ''}${isLeague ? `\n\n#${slugHandle(g.acc.name)} · ${L.round(g.round + 1)}` : ''}` });
+      posts.push({ author: author(g.acc), importance: imp + 5, text: `⏱️ ${L.ended} | ${fmtScore(mine, language)}${sc ? `\n\n${sc}` : ''}${isLeague ? `\n\n#${slugHandle(g.acc.name)} · ${L.round(g.round + 1)}` : ''}` });
     }
     const lines = g.matches.filter((m) => m !== mine).map(fmtScore);
     if (lines.length) {
@@ -307,4 +308,21 @@ function competitionAccountsFacts(career, snapshot) {
   return [...seen.values()].slice(0, 16);
 }
 
-module.exports = { deName, isNationalTeam, realTeam, matchesOf, compAccount, compName, setCompetitionNames, competitionPosts, previewPosts, competitionAccountsFacts, isCompetitionHandle, fakeLogos: new Set(DATA.fakeLogos), competitionAccountsRev: DATA.rev };
+// Un championnat : chacun y affronte tous les autres (au moins 6 clubs, 90 % des matchs d'un aller simple).
+function leagueLike(matches, id) {
+  const t = leagueTable(matches, id);
+  return t.length >= 6 && competitionMatches(matches, id).length >= 0.9 * (t.length * (t.length - 1)) / 2;
+}
+// Championnat en deux tournois de même taille dans la saison (Apertura et Clausura : GigaPack, Amérique latine) : celui
+// qui se joue (le premier qui a encore des matchs à jouer), sinon le dernier fini. Avant, le premier tournoi, fini,
+// restait celui du club pendant tout le second (2026-12-11, retour d'un joueur en Liga de Expansión MX).
+function currentPhase(matches, ids) {
+  const at = ids.map((id) => {
+    const ms = competitionMatches(matches, id);
+    return { id, open: ms.filter((m) => !m.played).map((m) => m.date).sort()[0] || null, last: ms.map((m) => m.date).sort().at(-1) || '' };
+  });
+  const going = at.filter((x) => x.open).sort((a, b) => a.open.localeCompare(b.open))[0];
+  return (going || at.sort((a, b) => b.last.localeCompare(a.last))[0])?.id;
+}
+
+module.exports = { leagueLike, currentPhase, deName, isNationalTeam, realTeam, matchesOf, compAccount, compName, setCompetitionNames, competitionPosts, previewPosts, competitionAccountsFacts, isCompetitionHandle, fakeLogos: new Set(DATA.fakeLogos), competitionAccountsRev: DATA.rev };

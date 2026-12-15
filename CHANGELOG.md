@@ -1,5 +1,452 @@
 # Journal des changements
 
+## 1.4.0 — 2026-12-15
+
+### Influence : une page à elle, et un onglet Tactique
+- **Dossier de carrière** et **Influence** quittent Mails : ce sont deux entrées de la barre de gauche, juste après Mails,
+  avec leurs pastilles (offres, effets prêts). « Parler à… » et les fils d'Influence ouvrent toujours le message dans
+  Mails.
+- Influence en onglets : **Aperçu** (le terrain avec la photo et le nom de chacun, les jauges, l'effectif en barres de
+  couleur ; « Proposer un système » montre les systèmes à cocher), **Tactique**, **Effectif** (la liste et une fiche à
+  jauges par joueur), **Mercato** (avec « Ton avenir ») et **Décisions**.
+- **Tactique** : le plan de jeu de ton club, comme dans l'écran du jeu « Plan de jeu ». Les 7 consignes, avec un petit
+  terrain par phase (En défense, En transition, En possession), et les **3 curseurs** : Ligne défensive, Bloc équipe et
+  Distance de soutien, en barres de 10 crans avec − et +. Des styles prêts (Tiki-taka, Bloc bas…) règlent tout d'un coup.
+  La barre du haut dit combien de consignes changent, tes chances et l'avis de ton entraîneur.
+- Plus tu en changes, plus c'est dur : un curseur bougé de 1 à 3 crans compte comme une consigne, de 4 à 6 comme deux,
+  au-delà comme trois. Si ton entraîneur accepte, **Écrire dans le jeu** (Influence › Décisions) écrit les consignes
+  et les curseurs dans ta sauvegarde (option « Influence : effets réels dans le jeu », Réglages › Sauvegarde), jeu
+  fermé, avec une copie ; sa tactique défensive garde le même écart avec la
+  principale. Curseurs vérifiés dans le jeu : les valeurs écrites s'affichent dans « Plan de jeu ».
+- L'ancienne fenêtre « Style de jeu » est retirée. Les instructions avancées du jeu ne sont pas proposées : leurs codes
+  dans la sauvegarde ne disent pas quelle instruction ils désignent.
+
+### LifeStyle : placements, histoire d'amour et bilan de saison
+- **Placements** dans Fortune : un livret (2 % par an), de l'immobilier locatif (dès 40 000 €, des loyers chaque
+  mois), des fonds en bourse (6 % par an en moyenne, avec des hauts et des bas) et l'affaire d'un proche (un ami, un
+  frère, une sœur : elle peut doubler ta mise, rapporter, te la rendre… ou tout perdre, et votre relation suit). La
+  courbe de ton patrimoine (argent, placements et biens), avec le détail au survol. Placer n'est pas dépenser.
+- **Histoire d'amour** dans Proches : une rencontre (tu choisis la personne), un premier rendez-vous, puis le couple,
+  officiel ou discret, emménager, les fiançailles, le mariage ; une crise si la relation baisse. La presse n'en parle
+  que si c'est public, sans détail intime.
+- **Bilan de saison** : un nouvel onglet Saisons, avec la saison en cours et une carte par saison finie (argent,
+  jauges, proches, moments forts). Une notification te prévient quand un bilan est prêt.
+- **Ta vie compte à l'entraînement** : dans le bilan mensuel du staff, une Discipline d'au moins 70 et un Moral d'au
+  moins 60 donnent un point d'entraînement de plus ; une Discipline sous 35 ou un Moral sous 25, un de moins. Rien
+  quand LifeStyle est en pause.
+- **Les décisions s'ouvrent dans une fenêtre** au-dessus de tout, une fois par décision. « Plus tard » la laisse dans
+  LifeStyle › Décisions.
+
+### Kop devient une communauté
+- **Le blog des supporters devient la communauté de ton club sur Kop**, comme sur X. Elle garde son nom et son
+  rédacteur, qui l'administre. À chaque synchro, 2 à 4 supporters y postent ; après un match ou une grosse nouvelle,
+  l'administrateur y publie un post long (titre, texte, « Afficher plus »). Tu peux y poster : seuls ses membres te
+  répondent. Menu **Communautés** (la tienne, les anciennes), une page par communauté (bannière aux couleurs du club,
+  membres, À la une, Récent, À propos, règles). Les anciens billets du blog deviennent des posts longs à leur date.
+- **Les stars du football** réagissent à tes posts : elles répondent, aiment ou se taisent selon ta notoriété face à
+  la leur. Leurs comptes finissent par « KOP » (@LeoMessiKOP) et elles ne sont présentes que si ton jeu les a. Après
+  une longue blessure (45 jours et plus), tes coéquipiers, puis des stars si tu es connu, te soutiennent.
+- **Messages privés à n'importe quel joueur du jeu** : Kop › Messages, « Nouveau message », au moins 3 lettres de son
+  nom. Un joueur d'un autre club te répond ou t'ignore selon votre notoriété ; s'il répond, la conversation continue.
+- **Ton rival, tu le choisis** : Scoreline › Rival, parmi les joueurs des autres clubs de ton championnat (« La presse
+  choisit » rend la main). Un supporter de son club réagit sur Kop.
+- **Des journalistes « clins d'œil »** dans 12 pays (France, Angleterre, Espagne, Italie, Allemagne, Portugal,
+  Pays-Bas, Belgique, Turquie, Mexique, Brésil, Argentine) : des personnages qui rappellent des figures connues (nom
+  changé, même style), jamais la vraie personne. **Fabrizio Romani** annonce les vraies offres de ta sauvegarde, et son
+  « Here we go! » quand tu signes ailleurs. Ailleurs, les journalistes restent inventés.
+- **Supprimer un post ou une réponse** : menu « … », « Supprimer » (tes posts comme ceux des autres). Une citation d'un
+  post supprimé affiche « Ce post n'est plus disponible ».
+- Après un match, la conférence de presse de ton coach et un coéquipier en zone mixte sur Kop.
+- Aucune requête d'IA en plus pour tout cela : ça passe par l'édition qui part déjà.
+
+### Presse, coéquipiers et proches
+- **Conférence d'avant-match** : avant un gros match (derby, coupe, choc du haut de tableau) ou un match de championnat
+  sur quatre, jamais en amical. Ton coach te prévient par mail, et pour un gros match (ou une fois sur deux) il est
+  assis à côté de toi et répond lui-même à une ou deux questions.
+- **Après le match**, le coéquipier qui a marqué ou fait la passe décisive t'accompagne (sinon, un sur trois) et répond
+  à une question. Leurs mots sont cités tels quels ; seuls les tiens comptent pour tes promesses et ta conduite.
+- **Tes coéquipiers ont un caractère public** (leader, discret, chambreur, sanguin, travailleur, showman, mentor,
+  perfectionniste, compétiteur), choisi par l'IA d'après ce qu'elle sait du vrai joueur, sans rien de privé. Ils
+  parlent avec ce caractère dans le Vestiaire, et la presse te pose des questions sur eux.
+- **Ta famille et ton ami d'enfance t'écrivent** dans Mails : un parent inquiet pour ta blessure, ton transfert, une
+  rumeur (« c'est vrai ? »), un grand match, un repas de famille. Au plus un mail tous les 28 jours de jeu (7 pendant
+  une blessure), dans le ton de votre relation.
+- **Tes blessures sont connues** : les matchs manqués blessé le restent une fois guéri. La presse et Kop ne disent plus
+  que tu étais « sur le banc », les supporters te souhaitent un prompt retour, et ces matchs ne comptent plus contre ta
+  place dans l'équipe.
+- **Le journal national à ton nom** : un journal inventé par langue (La Transversale, The Crossbar, El Travesaño, La
+  Traversa, O Travessão, Der Querpass, Перекладина, Xà Ngang), ou le nom que tu tapes dans Réglages › Le monde ›
+  Journal national. LifeLegend ne contient aucun vrai média.
+
+### IA : Ollama sur ton PC
+- **Ollama (sur ton PC), gratuit** : un nouveau fournisseur, sans clé. Le modèle gemma4:12b tourne sur ton ordinateur
+  (il faut installer Ollama et télécharger le modèle, environ 8 Go). Il écrit moins bien que Gemini, mais sans quota.
+- **Relais sur ton PC** (Réglages › Intelligence artificielle, décoché par défaut) : quand l'IA choisie ne peut plus
+  écrire (quota du jour épuisé, service surchargé, réseau coupé), Ollama prend le relais pour finir la synchro.
+- **Contenu de base seulement** (même onglet) : pour soulager l'IA, LifeLegend saute le football du reste du monde et
+  ne garde que toi, ton club et ton championnat.
+- Modèles mis à jour : gpt-6.3-astra (OpenAI) et mistral-large-4-0 (Mistral) remplacent des noms qui n'existent plus.
+- Kop : quand l'IA s'arrête à sa limite de longueur au milieu des discussions, les discussions complètes sont gardées
+  (avant, toute la réponse était perdue).
+
+### La Transversale : nouveau look
+- Même contenu, nouveau style : en-tête centré, rubriques en petites capitales, la date, la devise du journal et une
+  recherche à l'ouverture, un bandeau des résultats qui défile sous la une, « Dernières infos » en grand article et
+  quatre cartes, « À la une aussi » sur une bande sombre, les signatures dans « La rédaction ».
+- **Médaillons** : le visage d'un joueur ou d'un entraîneur dans un cercle aux couleurs de son club, avec l'écusson en
+  pastille. Sans visage dans le jeu : l'écusson.
+- **Visages nettoyés** : le liseré blanc, le fond pris dans les cheveux et le bord crénelé des visages du jeu ne se
+  voient plus. Ton jeu n'est pas touché.
+
+### Relooking
+- Réglages : un nouvel interrupteur (croix, puis coche) et un curseur doré sous les onglets. Boutons en relief.
+  L'écran des Nouveautés est numéroté comme un programme de match. Éléments d'Uiverse (licence MIT, crédits dans
+  THIRD-PARTY-NOTICES.txt).
+
+### Football Life 2027 : mieux lu
+- **Écussons** : toutes les équipes de Scoreline ont le leur (3 795 sur 3 795 avec GigaSoFrench, contre 1 077), et
+  l'étape des écussons de la synchro passe de 9 s à 1 s.
+- **Apertura et Clausura** (Liga MX, Liga de Expansión MX, MLS du GigaPack) : après l'Apertura, le championnat de ton
+  club est le tournoi qui se joue (signalé par un joueur). Le titre de l'autre tournoi compte, pas comme une coupe.
+- **Dates du mercato** : dans Football Life 2027, LifeLegend ne trouvait pas le calendrier de la saison (« Introuvable
+  dans cette sauvegarde : mercato » à chaque synchro). Il lit maintenant l'ouverture et la fermeture des mercatos d'été
+  et d'hiver.
+
+### Corrections
+- **Partager en image** ne marchait plus (« clipboard.writeImage is not a function ») : l'image est de nouveau copiée.
+- Mails de tes proches en russe : un mail pouvait être rattaché au mauvais proche.
+- Textes restés en français dans les autres langues : les pays de Scoreline, « dans le Vestiaire », l'onglet Score de
+  Panthéon.
+- Nouvelle carrière : le champ libre « Raconte son histoire » est retiré ; pour un joueur créé, La Licence l'écrit.
+- Le journal de synchro et les Réglages disent exactement ce que LifeLegend écrit dans une sauvegarde agrandie (style
+  de jeu, mise à l'écart, points d'entraînement, repos).
+
+### La Licence : d'où vient ton joueur créé
+- Un questionnaire pour un joueur créé seulement, en sept étapes : **Identité** (son nom complet, son surnom, sa
+  naissance, ses nationalités, les origines de ses parents, son caractère de tous les jours et ce qui compte pour lui),
+  **Famille** (qui l'a élevé, ses frères et sœurs ajoutés un par un, où il a grandi, l'argent à la maison),
+  **1ère licence** (où il a commencé, ses clubs de jeunes et ses saisons, son plus bel exploit, son meilleur souvenir),
+  **Promesse** (ses rêves, composés avec des listes), **Adolescence** (sa formation, le jour où tout a basculé),
+  **Vestiaire** (son profil lu dans le jeu, sa marque de fabrique, sa célébration, face aux micros) et **Histoire**.
+  Les pays se choisissent dans les sélections nationales de ta sauvegarde (143 avec le GigaPack). Sa sélection, son
+  âge, sa taille et son poste restent ceux du jeu. Aucune limite de choix ; tes réponses sont gardées au fil de l'eau,
+  et un bouton grisé dit ce qui manque. « Tirer au sort » remplit tout d'un coup.
+- **Son histoire** : à la fin, l'IA l'écrit à partir de tes réponses, **en une seule requête**, quand tu cliques sur
+  « Écrire son histoire » (jamais pendant une synchro). Tu la relis, tu la corriges : elle devient sa biographie, celle
+  que la presse, Kop et Panthéon tiennent pour vraie. Si tu changes tes réponses ensuite, un message te le rappelle.
+- **Ce que ça change**, sans rien écrire dans ta sauvegarde du jeu : ses proches dans LifeStyle suivent qui l'a élevé
+  (sa mère seule, ses grands-parents…) et ses frères et sœurs ; l'argent à la maison décide de son argent de départ ;
+  ses samedis soir à 16 ans comptent dans sa Discipline (« Ton adolescence ») ; son agent garde le ton de ses premiers
+  mots (l'ambitieux pousse vers un transfert et écrit toutes les quatre semaines au lieu de six, le patient veut du temps
+  de jeu, le fidèle préfère prolonger).
+- **Sa carte d'identité vit avec lui** : chaque année à sa date de naissance (date du jeu), les supporters sur Kop, sa
+  famille et ses coéquipiers lui souhaitent un bon anniversaire ; pour une nouvelle vie LifeStyle, sa mère et son père
+  ont des prénoms du pays de leur origine ; et s'il a une autre nationalité, par lui ou ses parents, la presse peut parler
+  de l'autre sélection qui le veut, jusqu'à son premier match officiel avec la sienne. Tout passe par l'édition qui
+  existe déjà : aucune requête de plus.
+- **Sa promesse est suivie toute sa carrière** : jouer une Coupe du monde, mettre les siens à l'abri (un logement prêté
+  à sa famille ou un million de côté), gagner la Ligue des champions, un titre avec sa sélection, le footballeur de
+  l'année du jeu, ou porter le maillot de son club de cœur. Le jour où il la tient, La Transversale lui consacre un
+  article et Panthéon un chapitre ; à sa retraite, l'épilogue dit s'il l'a tenue.
+- Où la trouver : à la création d'une carrière (étape « Sa biographie ») et dans **Réglages › Ton joueur › Ton
+  histoire** pour une carrière déjà commencée.
+
+### LifeStyle : ta carrière s'invite dans ta vie
+- **Déménagement** quand tu changes de club : si tu possèdes ton logement, tu choisis de le vendre, de le mettre en
+  location (il te rapporte un loyer chaque année, versé à chaque synchro) ou, dans le même pays, de faire la route
+  chaque jour ; à l'étranger, la troisième réponse est d'y laisser vivre ta famille. Si tu louais, le club te propose un
+  appartement meublé, ou tu cherches toi-même. Dans « Ce que tu possèdes », un logement loué ou prêté le dit, avec
+  « Y habiter de nouveau » ; les loyers apparaissent dans les revenus et les mouvements.
+- **Décisions liées à ta carrière**, étiquetées « Carrière », qui passent avant les autres : la chanson d'arrivée
+  devant le vestiaire (une semaine après un transfert), les cours de langue à l'étranger (deux semaines après), la
+  rééducation après une blessure de deux semaines ou plus, ta famille au stade pour ta première sélection, ta réaction
+  quand tu n'es plus retenu, la fête d'une prolongation, les vacances de fin de saison, l'adieu aux supporters quand
+  ton départ est signé. Le texte est écrit dans l'édition qui part déjà : aucune requête d'IA en plus.
+- **Retraite** : l'édition d'adieu et l'épilogue « Cinq ans plus tard » connaissent ta vie hors du terrain (tes
+  logements, tes voitures, ta fondation, tes proches, tes choix marquants) ; les articles ne parlent que de ce qui est
+  public, jamais de ton argent.
+- **La Relève** : une nouvelle carrière qui se déclare « le fils » de ton ancien joueur commence avec un quart de sa
+  fortune et sa plus belle maison ; son père est ton ancien joueur, et sa mère la compagne qu'il avait. « Le protégé »
+  ne reçoit rien.
+- **Prévenu à temps** : quand une synchro t'apporte une décision, la notification le dit (« Voir » ouvre Décisions) ;
+  si tu joues pendant une synchro automatique, Windows te prévient aussi, puisqu'une décision sans réponse prend la
+  réponse passive à la synchro suivante.
+
+### LifeStyle : nouveau dessin, façon tableau de bord
+- D'après des références (un tableau de bord d'équipe sombre, une boutique en ligne) : fond noir, cartes aux coins
+  larges, accent doré, orange pour ce qui presse, points de couleur ; version claire en thème clair. Les onglets sont
+  soulignés sous le grand titre, et « Décisions » montre combien attendent une réponse.
+- **Ma vie** : l'argent mis de côté, les décisions en attente et tes proches en trois cartes ; les jauges en barres
+  (avec un trait pour leur cible) et « Ce qui compte » en colonne à droite ; la boutique à portée dessous.
+- **Décisions** en colonnes : « À décider », « À suivre » (les suites attendues de tes choix, avec leur date
+  approximative) et « Décidées ».
+- **Fortune** en boutique, façon boutique en ligne : filtres à cocher (prix, gamme) à gauche ; un panneau clair avec
+  les catégories en pastilles, trois bandeaux (ce qui est à ta portée, ta prochaine gamme, les vacances), les onglets
+  « Tous les articles / À ta portée / Hors de portée » (ouverte sur « À ta portée »), et des cartes compactes : nom, une
+  ligne d'effets, la photo, le prix et « Acheter ». Une carte se soulève au survol.
+- **Bas de Fortune** : sous « Ce que tu possèdes », un **Bilan** (ce qui est vraiment entré et sorti depuis la date
+  indiquée, poste par poste : salaire, contrat et primes, train de vie, achats, reventes, décisions, et le total). Les
+  **Mouvements** sont groupés par jour : la date et les jours de jeu payés en tête, avec le total du jour, puis une
+  ligne par opération ; les plus récents d'abord, puis « Afficher plus ».
+- **Des photos dans la Boutique** : les 48 articles ont la leur (logements, voitures, montres, vacances, cadeaux, dons),
+  dans les cartes, les bandeaux et « Ce que tu possèdes ». Elles viennent de pngimg.com (CC BY-NC 4.0) et, pour neuf
+  montres et l'Audi RS 3, de pngegg.com (usage non commercial) ; crédit dans Réglages › À propos et
+  THIRD-PARTY-NOTICES.txt. Un article sans photo garderait l'icône de sa catégorie.
+- Catalogue : six montres de plus (Tissot Seastar 1000, TAG Heuer Formula 1, IWC Mark XVIII, Rolex Datejust, Day-Date et
+  Yacht-Master II) ; la McLaren 720S, la Rolls-Royce Ghost et la Ferrari 812 Superfast remplacent la 750S, le Cullinan et
+  le Purosangue.
+- **Proches** en liste façon messagerie, une pastille de couleur sur l'avatar pour la relation ; le formulaire du ou de
+  la partenaire n'est plus écrasé.
+
+### Kop : un nouveau dessin, des liens qui marchent
+- Nouveau dessin, d'après une référence : un panneau uni (sombre ou clair selon le thème), trois colonnes séparées
+  par un filet, le fil en lignes, les onglets soulignés de bleu, le menu gris avec une barre bleue, « Poster » en bas
+  du menu, les panneaux de droite en cartes. Ton nom et ton pseudo en bas du menu ne sont plus coupés.
+- Cliquer un compte de « Comptes à voir » (ou un nom, un avatar) depuis un post ouvert ouvre enfin son profil : le post
+  restait affiché. Le bouton retour ramène au post.
+- Les **@mentions** dans les posts, les citations, les bios et les notifications sont cliquables : elles ouvrent le
+  profil du compte cité (le tien pour ton @). Un @ qui n'existe pas sur Kop reste du texte.
+
+### Kop : plus fluide
+- Le fil arrive par paquets de 30 posts, et les suivants se chargent tout seuls quand tu approches du bas, comme sur
+  X. Avant, « Pour toi » dessinait près de 300 posts d’un coup et les redessinait à chaque clic (j’aime, menu,
+  onglet) : 150 à 500 ms de blocage. C’est maintenant 30 à 60 ms. En revenant d’un post, tu retrouves ta place.
+- En défilant, les posts sont là tout de suite : ils ne restent plus invisibles avant de « monter ». Les tendances
+  ne sont plus recalculées à chaque clic, et l’en-tête du fil n’a plus de flou à recalculer pendant le défilement.
+- Le bandeau « Afficher N nouveaux posts » prend toute la largeur du fil, texte bleu centré : il était collé à
+  gauche, réduit à son texte.
+- **Messages** : chaque conversation prend toute la largeur de la colonne (elle était réduite à 550 px, collée à
+  gauche), et « Nouveau message » a sa barre, avec ses marges.
+
+### Première configuration : une étape « Ton jeu »
+- La fenêtre de première configuration a une étape de plus, entre « Ta sauvegarde » et « Ta clé d'IA » : le dossier du
+  jeu (pour les noms des joueurs et les écussons, détecté tout seul, ou à choisir) et l'écriture dans la sauvegarde
+  (réorientation d'offres, effets réels d'Influence), décochée par défaut. Les mêmes réglages qu'avant, dans les
+  Réglages, mais visibles dès l'installation.
+
+### Scoreline : les équipes sans nom
+- Dans une sauvegarde agrandie (Football Life 2027), la table des équipes dépasse les 4 096 places du jeu de base :
+  5 225 équipes dans une vraie carrière. LifeLegend s'arrêtait à 4 096, et 125 compétitions (Championnat des Comores,
+  National League South, divisions turques, saoudiennes, croates…) n'avaient ni noms d'équipes ni écussons. Toutes
+  les équipes sont lues maintenant. Les demandes d'Influence vers un de ces clubs trouvent aussi sa fiche.
+
+### Entraînement : le bonus du staff
+- **Chaque mois de jeu**, ton coach fait le point avec le staff et te donne un bonus de −3 à +3 points
+  d'entraînement : +2 si tu tiens tous tes objectifs (+1 si tu en as déjà atteint une partie), +1 pour un
+  comportement irréprochable, +1 pour une forte influence au club ; −1 ou −2 pour une relation tendue ou rompue avec
+  lui, −1 si le club t'a écarté du groupe, −1 pour une influence faible, −1 si tu n'as tenu aucun objectif.
+- Quand ton bonus change, il t'écrit dans Mails, avec ses raisons. Sous son mail, **« Appliquer dans le jeu »** écrit
+  la différence dans ta sauvegarde, jeu fermé, et LifeLegend en garde une copie. Comme dans le tutoriel Cheat Engine
+  « Permanen Point Training » : seuls tes **points restants** changent, jamais le total. Un gain s'y ajoute, à placer
+  toi-même dans l'écran Entraînement ; une perte les prend d'abord, puis un point à la fois dans ta barre la plus
+  haute.
+- Le bonus est un niveau, pas un cumul : passer de +2 à +3 ajoute un point. Un bilan pas écrit est remplacé par celui
+  du mois suivant. Scoreline › Joueur › Capacités montre ton bonus du moment, écrit dans le jeu ou à écrire. Aucune
+  requête d'IA en plus.
+
+### Repos et banc : ton coach décide vraiment dans le jeu (idée d'un joueur)
+- **Fatigue** : après 3 matchs de 60 minutes ou plus en 8 jours, ton coach t'écrit dans Mails (« Repos contre … »),
+  avec les matchs en question. Seulement en championnat, jamais pour un derby, au plus une fois par mois.
+- Sous son mail, **« Appliquer dans le jeu »** met tes 13 postes sur « Poste non souhaité » dans l'écran **Poste
+  préféré** du jeu, jeu fermé, avec une copie de ta sauvegarde : le jeu te met alors sur le banc. Le jeu décide un
+  match à l'avance : tu joues encore le prochain match, et tu commences sur le banc au suivant. LifeLegend garde tes
+  vrais réglages ; après le prochain match, ton coach te dit de les remettre (**« Remettre mes postes »**), pour un seul
+  match sur le banc.
+- **« Je veux jouer »** : rien n'est écrit dans le jeu, mais ton coach le prend mal, et votre relation se tend un peu.
+- **Relation rompue avec ton coach** : il te met sur le banc, pour de vrai dans le jeu, tant que ça ne va pas mieux ;
+  il te prévient quand tu peux remettre tes postes.
+- Si tu changes toi-même tes postes dans le jeu, LifeLegend n'y touche plus. Aucune requête d'IA en plus.
+
+### Scoreline : l'entraînement lu aussi avec le GigaPack
+- Dans une sauvegarde agrandie par le GigaPack de Football Life 2027, les réglages de l'écran Entraînement ne sont
+  pas à la même place : LifeLegend ne les trouvait pas, et Scoreline › Joueur n'avait pas d'entraînement. Ils sont
+  lus à leur nouvelle place, ou cherchés par leur forme si un autre pack les déplace encore.
+
+### Les mêmes buts sur tous les écrans (signalé par un joueur)
+- Dans certaines sauvegardes Football Life 2027, des joueurs des effectifs portent le même numéro interne que le joueur
+  créé (400 joueurs dans 190 clubs pour la carrière qui l'a signalé). Quand un adversaire de son club en aligne un, le
+  jeu fait jouer le joueur créé **pour les deux équipes** : dans la carrière du rapport, 90 minutes et 3 buts pour Lecce
+  et 45 minutes et une passe décisive pour Como, dans le même match. Le jeu lui-même s'y perd : ses « Résultats de la
+  saison » et son « Palmarès » ne donnent pas le même nombre de buts.
+- LifeLegend aussi : la fiche du joueur prenait la ligne de l'adversaire, l'effectif du club celle du club (45 buts
+  d'un côté, 49 de l'autre), et les buteurs de la compétition comptaient le match deux fois. Sa ligne dans l'équipe
+  adverse est maintenant celle d'un joueur inconnu : fiche, effectif, buteurs, classements et compositions donnent les
+  mêmes chiffres. Le journal de la synchro dit combien de fois c'est arrivé. Une synchro remet tout d'aplomb.
+- LifeLegend repère maintenant ce problème tout seul, à chaque synchro, avant qu'il arrive. S'il trouve des joueurs
+  d'autres équipes qui portent le numéro de ton joueur, la notification de fin de synchro te prévient, et
+  **Réglages › Sauvegarde** montre une section « Problème dans ta sauvegarde » : combien de joueurs et d'équipes sont
+  concernés, tes prochains matchs contre ces équipes, et combien de fois c'est déjà arrivé. LifeLegend ne modifie pas
+  la sauvegarde : le rapport (À propos › Signaler un problème) contient ce contrôle, pour le signaler.
+
+### L'ordre des buts en Football Life 2027
+- La sauvegarde garde, juste après un match, l'ordre de ses buts avec leur minute, le buteur et le passeur. En
+  Football Life 2027, LifeLegend n'en lisait aucun : il attendait les numéros de joueurs du jeu sans patch. Il vérifie
+  maintenant que le buteur et le passeur ont joué ce match, et compte les minutes de la deuxième mi-temps et de la
+  prolongation depuis le coup d'envoi (le jeu les compte depuis le début de chaque période).
+- Les buts de ton dernier match s'affichent dans l'ordre, avec leur minute, dans Scoreline, et l'IA peut raconter qui a
+  ouvert le score et quand. Le jeu garde ce compte rendu jusqu'au match suivant de ton club ; il n'en fait pas quand
+  ton joueur n'a pas joué.
+
+### Prolongations et tirs au but (signalé par un joueur)
+- LifeLegend ne lisait que le score à la 90e minute. Un match gagné **en prolongation** apparaissait comme un nul, et
+  une **séance de tirs au but** n'existait pas. La sauvegarde garde les deux : les buts de la prolongation et le
+  score de la séance (vérifié sur 57 334 matchs d'une vraie carrière : 516 prolongations, 201 séances).
+- Le score est maintenant le score final, prolongation comprise, suivi de « a.p. » ou « (t.a.b. 4-3) » partout :
+  La Transversale, le journal local, Scoreline, Mails, Panthéon, les posts des clubs et des compétitions. Une séance
+  gagnée compte comme une victoire pour le post du club, une promesse « on gagne » et un chant ; une finale gagnée aux
+  tirs au but est un trophée. Dans les statistiques, le match reste un nul, comme dans le football réel.
+- L'IA sait comment chaque match s'est fini et raconte la prolongation ou la séance (règle 43).
+
+### Moins de blocages
+- Ouvrir **Kop** ou **La Transversale** figeait LifeLegend une à deux secondes sur une longue carrière : l'animation
+  d'entrée relisait la position de chaque bloc juste après avoir modifié le précédent (toute la mise en page refaite à
+  chaque bloc), et la recherche des clubs et des personnes cités dans les articles recréait ses expressions à chaque
+  appel. Mesuré sur une copie d'une vraie carrière (408 posts) : La Transversale passe de 1,5-1,9 s à 0,13 s, Kop de
+  1,15 s à 0,22 s, un « J'aime » de 0,16 s à 0,12 s. Les dates et nombres affichés réutilisent aussi leurs outils de
+  formatage au lieu d'en créer un à chaque fois.
+
+### L'héritier : une nouvelle carrière liée à une ancienne
+- Dans la fenêtre « Nouvelle carrière », sous sa biographie : **Son fils** ou **Son protégé**, puis le joueur d'une de
+  tes anciennes carrières de LifeLegend (pour un joueur créé, s'il y a déjà une autre carrière).
+- LifeLegend garde le résumé de l'ancienne carrière (clubs, matchs, buts, trophées, palier) : sa première édition le
+  présente avec cet héritage, la presse et Kop comparent vos carrières de temps en temps, Panthéon l'écrit dans sa
+  fiche (« Fils de… », avec le **club de cœur**), et jouer pour ou contre le club de cœur devient une histoire à part.
+  Aucune requête en plus.
+
+### La retraite racontée
+- Dans **Panthéon › Fin de carrière** : « Annoncer ma retraite », avec ton communiqué (pré-rempli avec tes saisons, tes
+  matchs, tes buts et tes clubs, à modifier comme tu veux). Tu peux revenir sur ta décision jusqu'à ta synchro suivante.
+- Cette synchro publie l'**édition d'adieu**, même sans match, dans la requête habituelle (aucune requête en plus) :
+  ton communiqué sur Kop sous ton nom, le merci de ton dernier club, l'hommage de ton **club de cœur** (celui où tu as
+  joué le plus) selon tes saisons et tes titres là-bas : une plaque dans le couloir du stade (2 saisons ou un titre),
+  ton numéro retiré (5 saisons, ou 3 saisons et 2 titres) ou une statue devant le stade (7 saisons et 2 titres, ou 10
+  saisons). Puis un numéro spécial de La Transversale (l'annonce, le portrait de ta carrière, tes chiffres, un édito),
+  les réactions sur Kop, les mails d'adieu, un chapitre de Panthéon et l'épilogue « Cinq ans plus tard », gardé dans
+  Panthéon.
+- Ensuite la carrière est close : une synchro n'écrit plus rien pour elle. « Reprendre ma carrière » la rouvre, et la
+  synchro suivante raconte ton retour.
+- Ton numéro de maillot est maintenant lu dans la sauvegarde (pour le numéro retiré). Un héritier d'une carrière
+  retraitée sait comment elle s'est finie.
+
+### Score de carrière
+- Une nouvelle partie **Score** dans Panthéon : une note sur **1000** et un palier (**Espoir**, **Professionnel**,
+  **Confirmé**, **Star**, **Superstar**, **Légende**), avec les points qui manquent pour le suivant et le détail de
+  chaque part : matchs, buts et passes décisives, notes, trophées, distinctions, sélection, succès.
+- Calculé à chaque synchro sur les saisons suivies par LifeLegend, sans IA.
+
+### Succès de carrière
+- **26 succès** en bronze, argent et or, lus dans ta sauvegarde : premier but, doublé, triplé, quadruplé, 50 et 100
+  buts, 20 buts en une saison, passes décisives, 50, 100 et 300 matchs, notes de 8 et de 9, homme du match (1 et 10
+  fois), équipe type de la journée, joueur du mois des supporters, distinction de fin de saison, premier trophée,
+  titre, montée, première sélection, but en sélection, Légende du club.
+- Une nouvelle partie **Succès** dans Panthéon : la grille, les acquis en couleur avec leur date et leur match, les
+  autres avec ce qu'il faut faire. Ce que tu avais déjà fait avant cette version est rangé sans bruit.
+- Chaque nouveau succès est annoncé sur Kop par **Scoreline** (trois au plus par synchro, les plus rares d'abord), et
+  les supporters y répondent dans l'édition. Écrit par LifeLegend dans ta langue : aucune requête en plus.
+
+### Le caractère de ton entraîneur
+- Chaque entraîneur a un caractère : **Formateur**, **Exigeant**, **Tacticien** ou **Protecteur** (toujours le même
+  pour le même homme). Il s'affiche dans Influence (panneau « Ton entraîneur »), et l'IA le fait parler et
+  décider dans ce caractère (mails, citations, groupe, réponses à tes demandes).
+- Ce qu'il change vraiment : le **Formateur** te donne +3 d'Influence tant que tu as 21 ans ou moins (et « Pourquoi tu
+  joues » le dit) ; avec un **Tacticien**, tes demandes de système et de consignes passent plus difficilement ;
+  l'**Exigeant** réagit plus vite à tes écarts (rappel à l'ordre à 2 points au lieu de 3), le **Protecteur** en laisse
+  passer plus (4 points). Aucune requête en plus.
+
+### Ton statut au club : Cadre de l'équipe, Pilier, Légende du club
+- Après **2 saisons** au même club, tu deviens **Cadre de l'équipe** ; après **4**, **Pilier** ; après **7**,
+  **Légende du club** (une saison compte dès 5 matchs joués ; pour une carrière suivie en cours de route, ta date
+  d'arrivée au club compte les saisons d'avant). Un transfert remet le compteur à zéro.
+- Ton statut pèse dans ton **Influence** (+2, +4, +6), il s'affiche à côté de « Ta place dans l'équipe » avec le
+  prochain à venir, et chaque nouveau statut fait un article dans l'édition suivante, des réactions sur Kop et une ligne
+  dans Panthéon. Aucune requête en plus.
+
+### Ta place dans l'équipe : ton concurrent au poste, et pourquoi tu joues
+- Dans Influence, une nouvelle section **Ta place dans l'équipe**. À gauche, **ton concurrent au poste** : le
+  coéquipier qui te dispute ta place sur les 10 derniers matchs du club (titularisations, minutes, note moyenne, buts,
+  passes décisives, face à face), où vous étiez tous les deux à chacun de ces matchs, et la hiérarchie du poste (avec le
+  nombre de places de titulaire : deux attaquants, deux défenseurs centraux…). À droite, **Pourquoi tu joues** (ou
+  « … peu », « … pas ») : ton statut (titulaire, rotation, remplaçant, blessé, mis à l'écart) et ses raisons, chacune
+  avec une flèche : tes notes face à ton concurrent, ta forme, tes buts et passes, ta relation avec ton entraîneur, ton
+  rôle d'équipe, une blessure, une mise à l'écart, ton arrivée récente, ton âge, ton moral et ta discipline (LifeStyle).
+- Tout vient des feuilles de match de la sauvegarde, sans IA ; seuls les joueurs encore au club comptent.
+- Le monde le sait : la presse, Kop et le Vestiaire reçoivent ces chiffres (le concurrent reste un coéquipier, jamais un
+  ennemi). Quand tu lui prends la place, qu'il te la prend, qu'il quitte le club ou qu'une recrue arrive à ton poste,
+  l'édition suivante en parle (au plus une fois toutes les trois semaines, sauf un départ). Aucune requête en plus.
+
+### Le titre fêté dès qu'il est fait (demandé par un joueur)
+- Dès qu'un titre, une montée directe ou une relégation directe est **mathématiquement acquis**, LifeLegend l'annonce sans
+  attendre la dernière journée : un post de son club (et du compte officiel du championnat pour le titre), le sujet du
+  jour des journaux et de Kop (même un jour sans match pour lui, quand un concurrent a perdu), un chapitre de Panthéon
+  (le titre n'en refait pas un en fin de saison). Calculé sans IA sur le classement et les matchs qui restent à chacun.
+- Prudent : seulement un championnat aller-retour complet au calendrier, pas ceux décidés par des play-offs ou une
+  seconde phase (Belgique, Écosse, Danemark, Autriche, MLS, Liga MX) ; une égalité de points encore possible ne compte
+  pas. Montée et relégation : les places directes des championnats connus (Angleterre, France, Italie, Espagne,
+  Allemagne, Pays-Bas, Portugal) ; ailleurs, le titre seulement.
+
+### Vestiaire et Kop se parlent (demandé par un joueur)
+- Tes coéquipiers voient tes posts Kop : dans le groupe, l'un d'eux peut y réagir (une fois par post).
+- Une discussion privée sur Kop avec un coéquipier peut continuer dans le groupe du club ou de la sélection, et
+  inversement : ses messages privés connaissent la fin du groupe où vous êtes tous les deux.
+- La rumeur de transfert qui court sur toi sur Kop : un coéquipier peut te poser la question (personne ne la confirme).
+- Ton transfert conclu : le groupe de ton club te dit au revoir.
+- Tout passe par les requêtes qui partent déjà (édition, réponse du groupe, message privé) : aucune requête en plus.
+
+### Mails : tu peux écrire le premier
+- Un bouton **Nouveau message** sous ton adresse : tu choisis à qui écrire (ton entraîneur, le directeur sportif, ton
+  agent, le contact de ton équipementier, le journaliste du journal local ou la rédaction de La Transversale, tes proches
+  de LifeStyle), l'objet et ton message. La personne te répond aussitôt dans un nouveau fil, une requête à l'IA par
+  message, comme une réponse. Un mail libre ne fait rien décider (les demandes passent par Influence) ; tes mots à un
+  journaliste sont notés, comme en réponse.
+- Le dossier « Proches » avait une croix pour icône : c'est un cœur.
+
+### Kop : les réponses arrivent une par une
+- Après ton post, ta citation ou ta réponse, les réponses n'apparaissent plus toutes d'un coup : elles arrivent une à
+  une (une à deux secondes d'écart), avec « Quelqu'un écrit… » en attendant, et le compteur de réponses monte avec elles.
+- Le bouton des émojis est aussi dans la fenêtre « Citer » (son clavier s'ouvre au-dessus de la fenêtre ; Échap le
+  referme d'abord, puis la fenêtre).
+
+### L'agent vise les clubs où tu serais titulaire (demandé par un joueur)
+- Ta **place de titulaire** chez chaque club se calcule sur les feuilles de match de la sauvegarde : ton poste, tes
+  notes, celles des titulaires à ton poste là-bas (chaque note lue par rapport à la moyenne de son match : les matchs
+  simulés par le jeu notent plus bas que les tiens), corrigées du niveau du club. Un club qui n'aligne pas ton poste
+  est écarté. Peu de matchs : estimation prudente.
+- « Où demander ton transfert » et « Réorienter une offre » choisissent, dans chaque niveau, le club où tu serais le
+  plus sûrement titulaire, et l'affichent (« Place de titulaire : 78 % »). Ton agent cite ces clubs dans ses mails.
+
+### LifeStyle : le monde et le club réagissent
+- **Le monde réagit** : ce qui se voit de ta vie (un achat voyant, un don, un podcast, un documentaire, des
+  photos d'une soirée, une enquête sur un pari) devient un fait de l'édition suivante, et les journaux et Kop peuvent en
+  parler, sans requête en plus. Une belle voiture achetée pendant une mauvaise série peut agacer des supporters. Le
+  vestiaire se souvient de la soirée chez un coéquipier ou du dîner chez lui.
+- **Le club aussi** : un écart qui s'est vu, ou une Discipline sous 35, compte comme un écart de conduite. Rappel à
+  l'ordre de ton entraîneur, puis mise à l'écart d'un ou deux matchs (écrite dans le jeu par le bouton de Mails, comme
+  avant), avec des mails qui parlent de ton comportement en dehors du terrain. L'historique des décisions dit ce qui
+  s'est su et quand le club réagit.
+### LifeStyle : les décisions
+- **Les décisions** : ta vie hors du terrain te demande des choix. 37 situations : la vie de tous les jours
+  (une soirée la veille d'un match, un cousin qui a besoin d'argent, un podcast, l'anniversaire d'un parent…), de grands
+  tournants (un club qui te contacte en secret, un documentaire, un proche à l'hôpital, un placement risqué…), des
+  tentations (un pari, une nuit trop arrosée) et leurs suites (un prêt remboursé… ou pas, des photos qui circulent).
+  LifeLegend choisit le moment, les personnes, les réponses et leurs effets chiffrés ; l'IA n'écrit que le texte, dans la
+  requête d'édition qui part déjà (aucune requête en plus). Sous chaque réponse, des indices sans chiffres ; après ton
+  choix, les chiffres. Sans réponse avant ta synchro suivante, la réponse la plus passive s'applique. Rythme rare,
+  normal ou intense (Réglages › Le monde), deux décisions au plus en attente, un compteur sur l'icône de LifeStyle.
+
+### LifeStyle : un nouvel espace
+- **Un nouvel espace, LifeStyle** : sa vie hors du terrain, sans requête à l'IA. Quatre pages : Ma vie, Décisions,
+  Fortune, Proches. En clair avec le thème clair.
+- **L'argent** : propre à LifeStyle, jamais écrit dans la sauvegarde. Au départ, ce qu'il a mis de côté depuis ses
+  débuts (estimé) ; ensuite son salaire et ses contrats d'équipementier, jour de jeu après jour de jeu, primes comprises,
+  moins son train de vie (loyer tant qu'il n'a rien acheté, entretien de ce qu'il possède).
+- **La boutique** : logements, voitures et montres aux vraies marques, vacances pendant la trêve, cadeaux à ses proches,
+  dons et fondation. Les gammes s'ouvrent avec son salaire ; on peut revendre.
+- **Trois jauges** : Moral, Discipline, Vestiaire, tirées de la sauvegarde (forme, temps de jeu, résultats, blessure,
+  sanctions du club) et de sa vie (logement, proches, argent). Elles comptent un peu dans l'Influence (±8 au plus) ;
+  ses dons, dans son image dans la presse.
+- **Ses proches** : famille et ami d'enfance inventés une fois, renommables ; son ou sa partenaire, s'il l'ajoute.
+- Réglages › Le monde : LifeStyle se met en pause, et le rythme des futurs événements se choisit (rare, normal, intense).
+
 ## 1.3.0 — 2026-11-25
 
 ### Langues

@@ -57,6 +57,11 @@ test('footballeur de l’année : annoncé une fois, jamais un vieux palmarès',
   assert.strictEqual(worldFootball(scores, { since: '2026-11-21', today: '2026-12-02', seen: w.marks }), null, 'déjà annoncé');
   assert.ok(!worldFootball({ ...scores, poty: scores.poty.slice(1) }, { since: '2026-11-21', today: '2027-12-02' }), 'le palmarès d’avant la carrière n’est pas une nouvelle');
   assert.match(worldBrief(w).player_of_the_year, /« footballeur de l'année » 2026: 1\. Kylian Mbappé \(Real Madrid CF\) 828 points, 2\. Erling Haaland/);
+  // « Contenu de base seulement » : seulement quand il est sur le podium, sans le vainqueur d'avant.
+  assert.strictEqual(worldFootball(scores, { since: '2026-11-21', today: '2026-12-02', core: true }), null);
+  const mine = { ...scores, poty: [{ year: 2026, podium: [['Kylian Mbappé', 1785906, 828, 0], ['Tom Dutitre', 2834446, 552, 1]] }, scores.poty[1]] };
+  const c = worldFootball(mine, { since: '2026-11-21', today: '2026-12-02', core: true });
+  assert.deepStrictEqual([c.awards.player_of_the_year.ranking[1].is_the_user, 'previous' in c.awards.player_of_the_year], [true, false]);
 });
 
 test('footballeur de l’année : à la une du journal, sauf quand le joueur fait l’actualité', () => {

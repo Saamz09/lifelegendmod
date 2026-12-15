@@ -46,11 +46,18 @@ function mockAi() {
     if (m) {
       const plan = JSON.parse(m[1]);
       return JSON.stringify({ posts: plan.map((s, i) => ({ handle: s.handle, name: s.name, type: s.type, text: `Message d'essai n°${i + 1}.`, bio: s.new ? 'Compte d’essai.' : null })), local: [], national: [], emails: emailsReply, huddle: huddleEdition,
-        pantheon: /PANTHÉON:/.test(system) ? { title: 'Chapitre d’essai', text: 'Texte d’essai du chapitre.' } : undefined });
+        farewell_epilogue: /"farewell_epilogue"/.test(system) ? { headline: 'Cinq ans plus tard, il entraîne les jeunes', body: 'Épilogue d’essai.\n\nSuite de l’épilogue.' } : undefined, pantheon: /PANTHÉON:/.test(system) ? { title: 'Chapitre d’essai', text: 'Texte d’essai du chapitre.' } : undefined, lifestyle_events: lifeFromMemory(user) });
     }
     if (/NEW_VOICES/.test(user)) return JSON.stringify({ threads: [], quotes: [] });
     return '{}';
   };
+}
+
+// LifeStyle : l'édition écrit chaque moment demandé dans MEMORY.lifestyle_events (titre, scène, une étiquette par réponse).
+function lifeFromMemory(user) {
+  const mem = /^MEMORY \(this world.s continuity\):\n(\{.*\})$/m.exec(user);
+  const list = mem ? JSON.parse(mem[1]).lifestyle_events : null;
+  return list ? list.map((e) => ({ id: e.id, title: 'Moment d’essai', text: 'Une scène d’essai, en quelques phrases.', choices: (e.choices || []).map((c, i) => `Choix ${i + 1}`) })) : undefined;
 }
 
 function freshStore(mutate) {
@@ -275,9 +282,16 @@ test('biographie : écrite avant la première synchro, elle nourrit la première
   const store = new TestStore(fs.mkdtempSync(path.join(os.tmpdir(), 'lifelegend-test-')), { isEncryptionAvailable: () => false });
   const BIO = 'Né à Oujda, formé au Mouloudia, il arrive en France à seize ans avec un seul rêve.';
   emailsReply = [];
-  store.saveSettings({ savePath: SAVE, pendingBio: { savePath: SAVE, text: BIO, kind: 'created' } });
+  // La Licence remplie dans la même fenêtre (src/world/licence.js) : ses origines suivent la biographie.
+  const LICENCE = { grewUp: 'abroad', origin: 'streets', raisedBy: 'mother', siblings: 'bigBrother', teen: 'pro', entourage: 'family', temperament: 'ice', passions: ['faith'], dream: 'worldCup', hometown: 'Oujda' };
+  store.saveSettings({ savePath: SAVE, pendingBio: { savePath: SAVE, text: BIO, kind: 'created', licence: LICENCE } });
   const conf = () => settings({ pendingBio: store.getSettings().pendingBio });
-  assert.deepStrictEqual(world.newCareerInfo({ store, settings: conf() }), { player: 'Ilan Morel', club: 'AS Nancy Lorraine' }, 'carrière encore jamais synchronisée');
+  const info = world.newCareerInfo({ store, settings: conf() });
+  assert.deepStrictEqual({ player: info.player, club: info.club }, { player: 'Ilan Morel', club: 'AS Nancy Lorraine' }, 'carrière encore jamais synchronisée');
+  // La carte d'identité de La Licence dès la création de carrière : ce que le jeu sait de lui, et ses pays.
+  assert.strictEqual(info.game.age, 21);
+  assert.strictEqual(info.game.nations.length, 143, 'les sélections nationales de la sauvegarde');
+  assert.ok(info.game.nations.includes('Pays-Bas') && info.game.nations.includes('Côte d’Ivoire'.replace('’', "'")));
 
   // La synchro échoue : rien de perdu, la biographie repart à la tentative suivante.
   aiHook = async () => { throw new Error('Quota'); };
@@ -292,6 +306,9 @@ test('biographie : écrite avant la première synchro, elle nourrit la première
   const ed = asked.find((a) => /KOP_PLAN/.test(a.user));
   const facts = JSON.parse(/^FACTS[^\n]*\n(\{.*\})$/m.exec(ed.user)[1]);
   assert.strictEqual(facts.biography, BIO, 'l’édition la reçoit dans ses faits');
+  assert.match(facts.licence.raised_by, /mother alone/, 'et ses origines de La Licence');
+  assert.strictEqual(facts.licence.hometown, 'Oujda');
+  assert.strictEqual(facts.licence.childhood_promise_status, 'not kept yet');
   assert.deepStrictEqual([out.playerKind, facts.player.created_player, facts.player.real_player], ['created', true, undefined]);
   assert.match(ed.system, /FACTS\.biography, when set, is the story of this fictional player/);
   assert.match(ed.user, /FIRST EDITION.*FACTS\.biography is how the press and the fans discover who he is/);
@@ -299,6 +316,8 @@ test('biographie : écrite avant la première synchro, elle nourrit la première
   const lead = asked.find((a) => a !== ed && /^PLAN: /m.test(a.user));
   assert.ok(JSON.parse(/^PLAN: (\[.*\])$/m.exec(lead.user)[1]).some((a) => a.kind === 'portrait'), 'La Transversale fait son portrait');
   assert.deepStrictEqual(out.bio, { text: BIO, chapter: true });
+  assert.strictEqual(out.licence.answers.raisedBy, 'mother');
+  if (out.lifestyle) assert.deepStrictEqual(out.lifestyle.relatives.map((r) => r.role), ['mother', 'brother', 'friend'], 'LifeStyle : élevé par sa mère, un grand frère');
   assert.deepStrictEqual(out.pantheon.chapters.map((c) => [c.title, c.bio]), [['Chapitre d’essai', true]]);
   assert.strictEqual(store.getSettings().pendingBio, null, 'servie une fois');
   assert.strictEqual(world.newCareerInfo({ store, settings: settings() }), null, 'la carrière existe');
@@ -528,4 +547,92 @@ test('synchro de secours : quota du jour épuisé, ce que fait le code est gard�
   assert.ok(ed && /"missed_results":\[\{/.test(ed.user), 'les matchs manqués partent dans l’édition');
   assert.strictEqual(next.lastSync.published, true);
   assert.strictEqual(next.missedResults, undefined, 'rattrapés');
+});
+
+
+test('LifeStyle : une décision écrite par l’édition, dans sa requête habituelle, puis tranchée', { skip }, async () => {
+  const L = require(path.join(ROOT, 'src/world/lifestyle.js'));
+  const E = require(path.join(ROOT, 'src/world/lifestyleEvents.js'));
+  // LifeStyle a démarré un mois plus tôt : une décision est due au rythme normal.
+  const s = freshStore((st) => {
+    const d = new Date(`${st.snapshot.gameDate}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 30);
+    L.startLifestyle(st, { ...st.snapshot, gameDate: d.toISOString().slice(0, 10) });
+  });
+  mockAi();
+  const world = require(path.join(ROOT, 'src/world/world.js'));
+  asked.length = 0;
+  emailsReply = [];
+  const out = await world.sync({ store: s.store, settings: settings({ lifestylePace: 'normal' }), log: () => {}, progress: () => {} });
+  const edition = asked.filter((q) => /LIFESTYLE: MEMORY\.lifestyle_events/.test(q.system));
+  assert.strictEqual(edition.length, 1, 'une seule requête : l’édition');
+  assert.match(edition[0].user, /"lifestyle_events":\[\{"id"/);
+  const open = out.lifestyle.events.filter((e) => e.status === 'open');
+  assert.strictEqual(open.length, 1);
+  assert.strictEqual(open[0].title, 'Moment d’essai');
+  // main.js prévient par une notification de Windows s'il joue pendant la synchro.
+  assert.strictEqual(out.lastSync.lifeDecisions, 1);
+  E.answerEvent(out, open[0].id, open[0].choices[0].id);
+  assert.strictEqual(open[0].status, 'done');
+});
+
+test('LifeStyle : un transfert vu à la synchro amène la décision du déménagement, avant toute autre', { skip }, async () => {
+  const L = require(path.join(ROOT, 'src/world/lifestyle.js'));
+  // LifeStyle a démarré un mois plus tôt, dans un autre club du même championnat.
+  const s = freshStore((st) => {
+    const d = new Date(`${st.snapshot.gameDate}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 30);
+    L.startLifestyle(st, { ...st.snapshot, gameDate: d.toISOString().slice(0, 10) });
+    st.lifestyle.place = { ref: -5, club: 'Ancien Club FC', league: st.snapshot.league?.name || null };
+  });
+  mockAi();
+  const world = require(path.join(ROOT, 'src/world/world.js'));
+  asked.length = 0;
+  emailsReply = [];
+  const logs = [];
+  const out = await world.sync({ store: s.store, settings: settings({ lifestylePace: 'normal' }), log: (m) => logs.push(m), progress: () => {} });
+  assert.ok(logs.some((m) => /moment de carrière à décider \(move_flat, new_club_song\)/.test(m)), logs.filter((m) => /LifeStyle/.test(m)).join(' / '));
+  const open = out.lifestyle.events.filter((e) => e.status === 'open');
+  assert.deepStrictEqual(open.map((e) => e.type), ['move_flat']);
+  assert.match(open[0].brief, /He has just signed for .+ and needs somewhere to live/);
+  assert.deepStrictEqual(out.lifestyle.moments.map((m) => m.type), ['new_club_song']);
+  assert.strictEqual(out.lifestyle.place.club, out.snapshot.club.name);
+});
+
+test('retraite : l’édition d’adieu dans la requête habituelle, puis la carrière close, puis son retour', { skip }, async () => {
+  const R = require(path.join(ROOT, 'src/world/retirement.js'));
+  const statement = 'Le moment est venu pour moi de mettre fin à ma carrière de joueur. Merci à tous.';
+  const s = freshStore((st) => R.announceRetirement(st, statement));
+  mockAi();
+  const world = require(path.join(ROOT, 'src/world/world.js'));
+  asked.length = 0;
+  emailsReply = [];
+  const logs = [];
+  const out = await world.sync({ store: s.store, settings: settings(), log: (m) => logs.push(m), progress: () => {} });
+  const ed = asked.find((q) => /KOP_PLAN/.test(q.user));
+  assert.match(ed.user, /^EDITION TYPE: FAREWELL:/);
+  assert.match(ed.user, /"retirement":\{"announced_on"/);
+  assert.match(ed.system, /"farewell_epilogue"/);
+  assert.ok(asked.some((q) => /^PLAN: .*"kind":"portrait"/m.test(q.user)), 'La Transversale : le portrait de sa carrière');
+  assert.strictEqual(out.editions.at(-1).special, 'farewell');
+  const mine = out.feed.find((p) => p.retirement);
+  assert.ok(mine?.author.isMe && mine.text === statement, 'son communiqué, sous son nom');
+  assert.ok(out.feed.some((p) => p.official && p.author.type === 'club' && /^Merci pour tout, Ilan Morel./.test(p.text)), 'le merci de son club');
+  assert.strictEqual(out.retirement.status, 'done');
+  assert.deepStrictEqual(out.retirement.epilogue, { headline: 'Cinq ans plus tard, il entraîne les jeunes', body: 'Épilogue d’essai.\n\nSuite de l’épilogue.' });
+  assert.ok(logs.some((l) => /^Retraite : l’épilogue « Cinq ans plus tard, il entraîne les jeunes » est dans Panthéon\.$/.test(l)), logs.join('\n'));
+  // Carrière close : la synchro suivante n'écrit rien et n'envoie aucune requête.
+  asked.length = 0;
+  const editions = out.editions.length;
+  const again = await world.sync({ store: s.store, settings: settings(), log: () => {}, progress: () => {} });
+  assert.strictEqual(asked.length, 0);
+  assert.strictEqual(again.editions.length, editions);
+  // Son retour : l'édition le raconte, même sans nouveau match.
+  const st = s.store.activeCareer();
+  R.comeBack(st);
+  s.store.saveCareer(st);
+  const back = await world.sync({ store: s.store, settings: settings(), log: () => {}, progress: () => {} });
+  assert.match(asked.find((q) => /KOP_PLAN/.test(q.user)).user, /^EDITION TYPE: COMEBACK:/);
+  assert.strictEqual(back.retirement.status, 'back');
+  assert.strictEqual(back.editions.length, editions + 1);
 });

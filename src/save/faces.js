@@ -9,6 +9,7 @@ const { listCpk, readCpkEntry, unwrapWesys } = require('./cpk');
 const { siderRoots } = require('./gameDb');
 const { decodeDds } = require('./dds');
 const { rgbaToPng } = require('./emblems');
+const { cleanCutout } = require('./cutout');
 
 const FACE_DIR = 'common/render/symbol/player';
 const FACE_RE = /(?:^|\/)common\/render\/symbol\/player\/(\d+)\.dds$/i;
@@ -64,11 +65,24 @@ function readFace(gameDir, roots, id) {
   return e ? unwrapWesys(readCpkEntry(e.file, e.entry)) : null;
 }
 
-// Minifaces des joueurs demandés, écrites une fois dans outDir (<numéro>.png). Rend { numéro: fichier }.
+// Les minifaces écrites avant le nettoyage du détourage (cutout.js, 2026-12-14) sont refaites une fois : on les efface, la
+// prochaine demande les réécrit nettoyées. Les visages des entraîneurs (des photos, pas des détourages) restent.
+const CLEANED = '.detourage-1';
+function dropUncleaned(outDir) {
+  const mark = path.join(outDir, CLEANED);
+  if (fs.existsSync(mark)) return;
+  try {
+    for (const f of fs.readdirSync(outDir)) if (/^\d+\.png$/.test(f)) fs.rmSync(path.join(outDir, f), { force: true });
+    fs.writeFileSync(mark, '');
+  } catch { /* on réessaiera à la prochaine demande */ }
+}
+
+// Minifaces des joueurs demandés, au détourage nettoyé, écrites une fois dans outDir (<numéro>.png). Rend { numéro: fichier }.
 function ensureFaces({ gameDir, ids, outDir }) {
   const out = {};
   if (!gameDir) return out;
   fs.mkdirSync(outDir, { recursive: true });
+  dropUncleaned(outDir);
   const roots = siderRoots(gameDir);
   for (const id of ids) {
     const name = `${id}.png`, file = path.join(outDir, name);
@@ -76,7 +90,7 @@ function ensureFaces({ gameDir, ids, outDir }) {
     try {
       const d = decodeDds(readFace(gameDir, roots, id));
       if (!d) continue;
-      fs.writeFileSync(file, rgbaToPng(d.width, d.height, d.rgba));
+      fs.writeFileSync(file, rgbaToPng(d.width, d.height, cleanCutout(d.width, d.height, d.rgba)));
       out[id] = name;
     } catch { /* image illisible : les initiales restent */ }
   }

@@ -3,6 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { upgradeLicence } = require('./world/licence');
 
 const DEFAULT_SETTINGS = {
   savePath: '',
@@ -10,8 +11,10 @@ const DEFAULT_SETTINGS = {
   autoSync: false,   // synchroniser dès que le jeu réécrit la sauvegarde
   factCheck: true,   // relire chaque édition face aux faits avant publication (2e requête)
   tribuneThreads: true, // faire discuter les internautes sous les posts après chaque édition (requête de plus)
+  coreOnly: false,  // contenu de base seulement : lui, son club, son championnat ; sans le football du reste du monde
   transversaleBrief: false, // « Le brief du matin » de La Transversale dans Mails à chaque édition (abonnement sur le site, sans IA)
   replays: true,     // publier les ralentis sauvegardés dans le jeu
+  localRelay: false, // quand l'IA choisie ne peut plus écrire (quota, panne, pas d'internet), Ollama continue sur ce PC
   offerRedirect: false, // réorienter une vraie offre vers un autre club en modifiant la sauvegarde (expérimental)
   influenceWrites: false, // écrire dans la sauvegarde les décisions obtenues par l'influence : formation, transferts (expérimental)
   clipsDir: '',      // dossier des vidéos enregistrées (vide = Vidéos\Captures, captures du jeu seulement)
@@ -20,6 +23,11 @@ const DEFAULT_SETTINGS = {
   baseUrl: '',
   language: 'fr',
   fanVulgarity: true, // supporters vulgaires possibles après de très mauvais résultats (décochable)
+  lifestyle: true,   // LifeStyle : sa vie hors du terrain (argent, achats, jauges, proches), sans IA à l'étape 1
+  paperName: '',      // le nom du quotidien national ; vide : celui de la langue (src/world/paper.js)
+  lifestylePace: 'normal', // rythme des événements de LifeStyle : rare, normal, intense
+  streamer: false,   // mode streamer : des sources OBS servies sur cet ordinateur seulement (src/stream.js)
+  streamerPort: 4891,
   theme: 'auto',
   updateNotify: true, // à l'ouverture, prévenir quand une nouvelle version est publiée sur GitHub (décochable)
   updateSkip: '',    // version pour laquelle il a demandé à ne plus être prévenu
@@ -83,7 +91,20 @@ class Store {
   }
 
   loadCareer(careerId) {
-    return this.readJson(this.careerFile(careerId), null);
+    const state = this.readJson(this.careerFile(careerId), null);
+    // La Licence remplie avec sa première version (2026-12-09) : ses réponses converties (src/world/licence.js).
+    if (state?.licence?.answers) state.licence.answers = upgradeLicence(state.licence.answers);
+    return state;
+  }
+
+  // Les carrières déjà suivies (pour relier une nouvelle carrière à une ancienne : src/world/heir.js).
+  listCareers() {
+    let ids = [];
+    try { ids = fs.readdirSync(path.join(this.dir, 'careers'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return []; }
+    return ids.map((id) => {
+      const s = this.loadCareer(id);
+      return s?.snapshot ? { id, name: s.snapshot.player?.name || s.profile?.displayName || id, club: s.snapshot.club?.name || null, season: s.snapshot.season || null, gameDate: s.snapshot.gameDate || null } : null;
+    }).filter(Boolean).sort((a, b) => String(b.gameDate).localeCompare(String(a.gameDate)));
   }
 
   saveCareer(state) {

@@ -1,6 +1,7 @@
 'use strict';
 // Appels aux fournisseurs d'IA. Chaque fonction renvoie le texte brut de la réponse.
 
+const { withPaper } = require('../world/paper');
 const sdk = require('@anthropic-ai/sdk');
 const Anthropic = sdk.Anthropic || sdk.default || sdk;
 
@@ -28,13 +29,13 @@ const PROVIDERS = {
     label: 'OpenAI (GPT)',
     keyHint: 'sk-…',
     baseUrl: 'https://api.openai.com/v1',
-    models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
+    models: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
   },
   mistral: {
     label: 'Mistral AI',
     keyHint: '',
     baseUrl: 'https://api.mistral.ai/v1',
-    models: ['mistral-large-latest', 'mistral-small-latest'],
+    models: ['mistral-large-4-0', 'mistral-small-latest'],
   },
   deepseek: {
     label: 'DeepSeek',
@@ -53,6 +54,14 @@ const PROVIDERS = {
     keyHint: 'gsk_…',
     baseUrl: 'https://api.groq.com/openai/v1',
     models: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b'],
+  },
+  // Ollama (2026-12-13, sa demande « gemma4:12b ») : le modèle tourne sur le PC du joueur, sans clé ni quota. Un seul
+  // modèle proposé : un modèle léger ou de secours qu'il n'aurait pas téléchargé ferait échouer la synchro.
+  ollama: {
+    label: 'Ollama (sur ton PC) — gratuit',
+    keyless: true,
+    baseUrl: 'http://127.0.0.1:11434',
+    models: ['gemma4:12b'],
   },
   cerebras: {
     label: 'Cerebras',
@@ -148,7 +157,7 @@ async function callAnthropic({ apiKey, model, system, user, maxTokens, progress 
 
 function httpError(status, text, providerName, retryHeader = null) {
   let detail = text.slice(0, 300);
-  try { detail = JSON.parse(text).error?.message || detail; } catch { /* texte brut */ }
+  try { const e = JSON.parse(text).error; detail = (typeof e === 'string' ? e : e?.message) || detail; } catch { /* texte brut */ }
   if (status === 401 || status === 403) return new AIError(`Clé ${providerName} refusée : ${detail}`);
   if (status === 404) return new AIError(`Modèle introuvable chez ${providerName} : ${detail}`);
   return new AIError(`Erreur ${providerName} (${status}) : ${detail}`, { retryable: status === 429 || status >= 500, limit: status === 429, retryAfter: status === 429 ? retryDelayOf(text, retryHeader) : null });
@@ -159,15 +168,15 @@ function httpError(status, text, providerName, retryHeader = null) {
 // modèle qui « réfléchit » peut rester muet une ou deux minutes quand ses serveurs sont chargés.
 const STALL = { ms: 5 * 60 * 1000 };
 
-// Requête en streaming (SSE). onEvent reçoit chaque événement JSON ; si le serveur ne streame pas,
-// la réponse complète est renvoyée telle quelle.
-async function postStream(url, headers, body, providerName, onEvent) {
+// Requête en streaming (SSE, ou une ligne JSON par morceau chez Ollama). onEvent reçoit chaque événement JSON ; si le
+// serveur ne streame pas, la réponse complète est renvoyée telle quelle. stallMs : le silence toléré (STALL.ms d'office).
+async function postStream(url, headers, body, providerName, onEvent, { stallMs = STALL.ms } = {}) {
   const ctrl = new AbortController();
-  const stalled = () => new AIError(`${providerName} ne répond plus depuis ${Math.round(STALL.ms / 60000)} min.`, { retryable: true, stalled: true });
-  // Chaque attente (en-têtes, morceau suivant, corps) a droit à STALL.ms ; au-delà, la requête est coupée.
+  const stalled = () => new AIError(`${providerName} ne répond plus depuis ${Math.round(stallMs / 60000)} min.`, { retryable: true, stalled: true });
+  // Chaque attente (en-têtes, morceau suivant, corps) a droit à stallMs ; au-delà, la requête est coupée.
   const guard = (promise) => {
     let timer;
-    const limit = new Promise((_, reject) => { timer = setTimeout(() => { ctrl.abort(); reject(stalled()); }, STALL.ms); });
+    const limit = new Promise((_, reject) => { timer = setTimeout(() => { ctrl.abort(); reject(stalled()); }, stallMs); });
     return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
   };
   let res;
@@ -178,7 +187,9 @@ async function postStream(url, headers, body, providerName, onEvent) {
     throw new AIError(`Impossible de joindre ${providerName}. Vérifie ta connexion.`, { retryable: true, network: true });
   }
   if (!res.ok) throw httpError(res.status, await guard(res.text()), providerName, res.headers.get('retry-after'));
-  if (!(res.headers.get('content-type') || '').includes('event-stream')) {
+  const type = res.headers.get('content-type') || '';
+  const ndjson = type.includes('ndjson');
+  if (!type.includes('event-stream') && !ndjson) {
     const text = await guard(res.text());
     if (!text.trim()) throw new AIError(`Réponse vide de ${providerName} (souvent une limite de requêtes). Réessaie.`, { retryable: true });
     return JSON.parse(text);
@@ -187,9 +198,11 @@ async function postStream(url, headers, body, providerName, onEvent) {
   const decoder = new TextDecoder();
   let buffer = '';
   const handle = (line) => {
-    const t = line.trim();
-    if (!t.startsWith('data:')) return;
-    const data = t.slice(5).trim();
+    let data = line.trim();
+    if (!ndjson) {
+      if (!data.startsWith('data:')) return;
+      data = data.slice(5).trim();
+    }
     if (!data || data === '[DONE]') return;
     let event;
     try { event = JSON.parse(data); } catch { return; }
@@ -232,7 +245,7 @@ async function callGemini({ apiKey, model, system, user, maxTokens, progress }) 
   });
   if (full) {
     const cand = full.candidates?.[0] || (Array.isArray(full) ? full[0]?.candidates?.[0] : null);
-    text = (cand?.content?.parts || []).map((p) => p.text || '').join('');
+    text = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
   }
   if (!text) throw new AIError(`Google n'a renvoyé aucun texte (${blocked || 'raison inconnue'}).`, { retryable: true });
   return text;
@@ -266,6 +279,54 @@ async function callOpenAICompatible({ apiKey, model, system, user, baseUrl, prov
   return text;
 }
 
+// Ollama : son API à lui (/api/chat) plutôt que sa partie compatible OpenAI, car elle seule laisse choisir la taille du
+// contexte à chaque requête. Sous 24 Go de mémoire vidéo, Ollama ne lit d'office que 4 096 jetons : les consignes de
+// LifeLegend, bien plus longues, seraient coupées sans un mot. La taille va par paliers (en changer recharge le modèle) :
+// la demande (environ 3 caractères par jeton) plus la réponse attendue.
+const OLLAMA_CTX = [16384, 32768, 65536, 131072];
+const ollamaCtx = (chars, maxTokens) => {
+  const need = Math.ceil(chars / 3) + Math.min(maxTokens, 16000) + 1024;
+  return OLLAMA_CTX.find((n) => n >= need) || OLLAMA_CTX.at(-1);
+};
+
+async function callOllama({ model, system, user, maxTokens, progress }) {
+  const body = {
+    model,
+    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+    format: 'json',
+    stream: true,
+    // Sans réflexion : sur un PC, elle ferait attendre bien plus longtemps chaque étape de la synchro.
+    think: false,
+    options: { num_ctx: ollamaCtx(system.length + user.length, maxTokens), num_predict: maxTokens },
+  };
+  let text = '';
+  const onEvent = (event) => {
+    text += event.message?.content || '';
+    progress({ phase: 'writing', chars: text.length });
+  };
+  // Le PC lit toute la demande avant d'écrire le premier mot, sans rien envoyer : plus de patience qu'avec un serveur.
+  const send = () => postStream(`${PROVIDERS.ollama.baseUrl}/api/chat`, {}, body, 'Ollama', onEvent, { stallMs: STALL.ms * 3 });
+  let full;
+  try {
+    try {
+      full = await send();
+    } catch (err) {
+      // Un modèle sans mode de réflexion peut refuser « think » : on réessaie sans.
+      if (!(err instanceof AIError) || !/think/i.test(err.message)) throw err;
+      delete body.think;
+      text = '';
+      full = await send();
+    }
+  } catch (err) {
+    if (!(err instanceof AIError)) throw err;
+    if (/^Modèle introuvable/.test(err.message)) throw new AIError(`Le modèle « ${model} » est introuvable dans Ollama : installe-le avec la commande ollama pull ${model}`);
+    if (/^Impossible de joindre/.test(err.message)) throw new AIError('Ollama ne répond pas sur ce PC : ouvre Ollama, puis réessaie.', { retryable: true, network: true });
+    throw err;
+  }
+  if (full) text = full.message?.content || '';
+  return text;
+}
+
 // Modèle léger du fournisseur (le dernier proposé : flash-lite, haiku, mini…), pour les tâches courtes comme les
 // discussions sur Kop : il ménage le quota du modèle choisi. Le modèle choisi quand le fournisseur n'en propose pas.
 function lightModel(settings) {
@@ -290,12 +351,56 @@ function noModelLeft(provider, failed) {
   return new AIError(`${who} ne répond pas pour le moment : ${failed.length} modèles essayés, tous surchargés ou limités.`, { retryable: true });
 }
 
+// Relais sur le PC (2026-12-14, sa demande) : quand l'IA choisie ne peut plus écrire (quota du jour, serveurs
+// surchargés, pas d'internet), Ollama prend le relais avec le modèle téléchargé, si le joueur a coché « Relais sur ton
+// PC ». Jamais pour une clé refusée ou un modèle mal écrit : ces erreurs-là se corrigent dans les réglages.
+const relaysToPc = (settings, err) => Boolean(settings.localRelay) && settings.provider !== 'ollama' && err instanceof AIError && err.retryable;
+// Ollama ouvert et le modèle téléchargé : une question rapide à Ollama, sur ce PC.
+async function relayReady(model) {
+  try {
+    const res = await fetch(`${PROVIDERS.ollama.baseUrl}/api/tags`, { signal: AbortSignal.timeout(2000) });
+    if (!res.ok) return false;
+    const names = ((await res.json()).models || []).map((m) => m?.name || m?.model);
+    return names.includes(model) || names.includes(`${model}:latest`);
+  } catch {
+    return false;
+  }
+}
+
 async function complete(settings, apiKey, { system, user, maxTokens = 16000, log, onProgress, light = false }) {
+  // Le nom du journal choisi (src/world/paper.js) : l'IA l'écrit directement, accordé dans sa langue.
+  system = withPaper(system, settings);
+  user = withPaper(user, settings);
+  try {
+    return await completeChain(settings, apiKey, { system, user, maxTokens, log, onProgress, light });
+  } catch (err) {
+    if (!relaysToPc(settings, err)) throw err;
+    const model = PROVIDERS.ollama.models[0];
+    if (!(await relayReady(model))) {
+      log?.(`Relais sur le PC impossible : Ollama est fermé ou ${model} n'est pas téléchargé.`);
+      throw err;
+    }
+    log?.(`${err.message} Ollama prend le relais sur ce PC avec ${model}.`);
+    onProgress?.({ model, phase: 'fallback', from: settings.model });
+    try {
+      return await completeWith({ ...settings, provider: 'ollama' }, model, undefined, { system, user, maxTokens, onProgress, log });
+    } catch (relayErr) {
+      log?.(`Le relais sur le PC a échoué aussi (${relayErr.message}).`);
+      throw err;
+    }
+  }
+}
+
+async function completeChain(settings, apiKey, { system, user, maxTokens, log, onProgress, light }) {
   const { provider } = settings;
   const first = light ? lightModel(settings) : settings.model;
   // Le modèle voulu, puis les autres proposés pour ce fournisseur (modèle surchargé ou limité) ; ceux dont le quota
   // du jour est épuisé passent en dernier.
   const order = [first, settings.model, ...(PROVIDERS[provider]?.models || []), ...(PROVIDERS[provider]?.backups || [])].filter((m, i, all) => m && all.indexOf(m) === i);
+  // Tous à court de quota et le relais coché : inutile de les redemander à chaque étape, le PC prend la suite.
+  if (settings.localRelay && order.length > 1 && order.every((m) => isExhausted(provider, m))) {
+    throw noModelLeft(provider, order.map(() => new AIError('quota', { retryable: true, limit: true })));
+  }
   const models = [...order.filter((m) => !isExhausted(provider, m)), ...order.filter((m) => isExhausted(provider, m))];
   if (models[0] !== first) log?.(`Quota du jour de ${first} épuisé : ${models[0]} répond à sa place.`);
   let firstErr = null;
@@ -322,12 +427,13 @@ async function complete(settings, apiKey, { system, user, maxTokens = 16000, log
 async function completeWith(settings, model, apiKey, { system, user, maxTokens, onProgress, log }) {
   const { provider } = settings;
   if (!model) throw new AIError('Aucun modèle choisi dans les réglages.');
-  if (!apiKey && provider !== 'custom') throw new AIError("Aucune clé d'IA enregistrée. Ajoute-la dans les réglages.");
+  if (!apiKey && provider !== 'custom' && !PROVIDERS[provider]?.keyless) throw new AIError("Aucune clé d'IA enregistrée. Ajoute-la dans les réglages.");
   const progress = throttled(onProgress, model);
   const run = () => {
     switch (provider) {
       case 'anthropic': return callAnthropic({ apiKey, model, system, user, maxTokens: Math.max(maxTokens, 32000), progress });
       case 'google': return callGemini({ apiKey, model, system, user, maxTokens, progress });
+      case 'ollama': return callOllama({ model, system, user, maxTokens, progress });
       case 'custom':
         if (!settings.baseUrl) throw new AIError("Renseigne l'adresse (Base URL) du fournisseur personnalisé.");
         return callOpenAICompatible({ apiKey, model, system, user, baseUrl: settings.baseUrl, providerName: 'le fournisseur', progress });
@@ -394,14 +500,47 @@ async function transcribe(settings, apiKey, { audio, prompt, mimeType = 'audio/w
 }
 
 // Extrait le premier objet JSON de la réponse (certains modèles ajoutent du texte ou des ```).
-function parseJson(text) {
+// salvage : pour une étape dont une partie suffit (les discussions sur Kop), une réponse coupée net par la limite de
+// longueur (Ollama sur un PC s'y heurte parfois) garde ses éléments complets au lieu d'être jetée.
+function parseJson(text, { salvage = false } = {}) {
   const cleaned = text.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '');
   try { return JSON.parse(cleaned); } catch { /* on cherche l'objet */ }
   const start = cleaned.indexOf('{'), end = cleaned.lastIndexOf('}');
   if (start >= 0 && end > start) {
     try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { /* invalide */ }
   }
+  if (salvage && start >= 0) {
+    const kept = closeTruncated(cleaned.slice(start));
+    if (kept) return kept;
+  }
   throw new AIError("La réponse de l'IA n'était pas lisible (JSON invalide). Relance la synchro.", { retryable: true });
 }
 
-module.exports = { PROVIDERS, AIError, STALL, complete, transcribe, parseJson, isDailyQuota };
+// Une réponse JSON coupée au milieu : on la reprend jusqu'à la dernière virgule entre deux éléments complets, puis on
+// referme les listes et les objets ouverts. Rend l'objet, ou null si rien de complet n'a été écrit.
+function closeTruncated(text) {
+  const stack = [];
+  let inString = false, escaped = false, cut = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']');
+    else if (ch === '}' || ch === ']') { if (stack.pop() !== ch) return null; if (!stack.length) return null; }
+    else if (ch === ',' && stack.length) cut = { at: i, close: stack.slice().reverse().join('') };
+  }
+  if (!cut) return null;
+  try {
+    const out = JSON.parse(text.slice(0, cut.at) + cut.close);
+    return out && typeof out === 'object' && !Array.isArray(out) ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { PROVIDERS, AIError, STALL, complete, transcribe, parseJson, isDailyQuota, ollamaCtx };

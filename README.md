@@ -10,10 +10,11 @@ português, Deutsch, русский, Tiếng Việt.
 | Site | Ce que c'est |
 |---|---|
 | **La Transversale** | le quotidien du football : ton match et ta carrière, les grands championnats et les coupes d'Europe, le joueur du mois et le footballeur de l'année, et à chaque édition un édito sur la vie d'un championnat |
-| **Le blog des supporters** | le blog de ton club (son nom change avec le club : L'Écho des Chardons à Nancy…) et le mur des supporters |
-| **Kop** | le réseau social : supporters, rivaux, journalistes, comptes officiels des clubs et des compétitions, de vrais joueurs ; tu peux poster, répondre et citer |
-| **Mails** | ta boîte mail (ton agent, ton entraîneur, la presse, tes proches, les marques), ton dossier de carrière (contrat, transferts, objectifs fixés par ton entraîneur, relation avec le club) et Influence (convaincre ton entraîneur ou ton club) |
+| **Kop** | le réseau social : supporters (avec la communauté de ton club), rivaux, journalistes, comptes officiels des clubs et des compétitions, de vrais joueurs et des stars ; tu peux poster, répondre, citer et écrire en privé à n'importe quel joueur du jeu |
+| **Mails** | ta boîte mail : ton agent, ton entraîneur, la presse, ta famille et ton ami d'enfance, les marques |
+| **Dossier de carrière** et **Influence** | ton contrat, tes transferts, les objectifs fixés par ton entraîneur, ta relation avec le club ; convaincre ton entraîneur (système, tactique avec ses consignes et ses curseurs) ou ton club |
 | **Vestiaire** | le groupe privé de ton club, et celui de ta sélection : chacun y écrit à sa façon |
+| **LifeStyle** | ta vie hors du terrain : ton argent et tes placements, une boutique, tes proches, ta vie amoureuse, des décisions et un bilan à chaque saison |
 | **Scoreline** | les scores, classements et statistiques de tout le monde du jeu, ta page avec ton rival de la saison et un comparateur avec n'importe quel joueur |
 | **Panthéon** | l'encyclopédie : ta page, qui s'écrit chapitre après chapitre |
 
@@ -22,29 +23,28 @@ compétitions et visages des joueurs sont lus dans les fichiers de ton jeu à ch
 aucun. Un souci ? Réglages › À propos › « Préparer le rapport » (un fichier à relire, sans clé ni données
 personnelles ; rien ne part tout seul).
 
-> **Version 1.3.0.** LifeLegend est une fiction : les vrais joueurs, entraîneurs et clubs viennent de ton jeu,
+> **Version 1.4.0.** LifeLegend est une fiction : les vrais joueurs, entraîneurs et clubs viennent de ton jeu,
 > mais tout ce qu'on leur fait dire est écrit par l'IA. Ce ne sont pas leurs propos ; ne les leur attribue pas hors de
 > LifeLegend. Mod de fan non officiel, sans lien avec Konami, les auteurs de Football Life, les clubs ni les joueurs.
 
 ## Installer (joueurs)
 
-Télécharge le dossier portable de la dernière version (`LifeLegend-1.3.0-win-x64.zip`, page **Releases** du dépôt), décompresse-le
+Télécharge le dossier portable de la dernière version (`LifeLegend-1.4.0-win-x64.zip`, page **Releases** du dépôt), décompresse-le
 où tu veux et lance `LifeLegend.exe`. Le mode d'emploi complet est dans [docs/LISEZMOI.txt](docs/LISEZMOI.txt) (copié
 dans le dossier portable). Ce qui change d'une version à l'autre : [CHANGELOG.md](CHANGELOG.md).
 
 Il faut : Windows 10 ou 11 (64 bits), SP Football Life 2027 avec une carrière Become a Legend, sa clé de sauvegarde (un
 fichier de 64 octets que LifeLegend ne fournit pas ; lien « Download FL27 Encryption Key » de
-[cette page de PES Smoke Patch](https://www.pessmokepatch.com/p/customizations-and-mods.html)) et une clé d'IA (gratuite
-chez Google AI Studio ou Groq).
+[cette page de PES Smoke Patch](https://www.pessmokepatch.com/p/customizations-and-mods.html)) et une IA : une clé gratuite
+chez Google AI Studio ou Groq, ou, sans clé, [Ollama](https://ollama.com) sur ton PC avec le modèle gemma4:12b.
 
-Par défaut, LifeLegend ne fait que **lire** ta sauvegarde. Deux options, à activer dans Réglages › Sauvegarde, lui
-permettent d'y écrire, jeu fermé et avec une copie de sécurité à chaque fois : les effets d'Influence (une formation
-ou un style de jeu acceptés par ton entraîneur, vérifiés dans Football Life 2027 ; un transfert accepté par ton club,
-encore expérimental)
-et la réorientation d'une offre reçue vers un autre club (expérimentale). Quand ton club te met à l'écart, le bouton
-« Appliquer dans le jeu » sous son mail écrit ta suspension, seulement si tu cliques dessus. Une sauvegarde agrandie par
-des modules du jeu (FL Mod Studio, GigaPack…) est lue normalement ; LifeLegend n'y écrit que le style de jeu et la
-suspension d'une mise à l'écart (essayés en jeu sur le GigaPack), rien d'autre.
+Par défaut, LifeLegend ne fait que **lire** ta sauvegarde. Il y écrit seulement jeu fermé, avec une copie de sécurité à
+chaque fois : quand tu cliques sur « Appliquer dans le jeu » sous un mail de ton club ou de ton coach (mise à l'écart,
+repos ou banc, bonus de points d'entraînement), et avec deux options de Réglages › Sauvegarde : les effets d'Influence
+(une formation ou une tactique acceptées par ton entraîneur, vérifiées dans Football Life 2027 ; un transfert accepté
+par ton club, encore expérimental) et la réorientation d'une offre reçue vers un autre club (expérimentale). Une
+sauvegarde agrandie par des modules du jeu (FL Mod Studio, GigaPack…) est lue normalement ; LifeLegend n'y écrit que
+la tactique, la mise à l'écart, les points d'entraînement et le repos.
 
 ## Développer
 
@@ -82,7 +82,8 @@ npm run check-save -- "C:\Users\<toi>\Documents\SPGAME\Football Life\2027\save\B
 ## Licence
 
 LifeLegend est publié sous licence MIT ([LICENSE](LICENSE)). Polices, icônes, mises en page reprises et dépendances
-ont leurs propres licences : [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+ont leurs propres licences : [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Les photos de la boutique de LifeStyle
+(`lifelegend/media/shop`) viennent de pngimg.com (CC BY-NC 4.0) et de pngegg.com : usage non commercial seulement.
 
 ## Remerciements
 
@@ -100,11 +101,13 @@ Portuguese, German, Russian and Vietnamese (Settings › Appearance).
 
 - **La Transversale**: the football daily: your match and career, the big leagues and European cups, the player of the
   month and of the year, and in every edition an editorial on the life of one league.
-- **The fan blog** of your club, with its supporters' wall.
-- **Kop**: the social network (fans, rivals, journalists, official club and competition accounts, real players); post,
-  reply and quote.
-- **Mails**: your inbox (agent, coach, press, family, brands), your career file (contract, transfers, objectives set
-  by your coach, relationship with the club) and Influence (convince your coach or your club).
+- **Kop**: the social network (fans, with your club's community, rivals, journalists, official club and competition
+  accounts, real players and stars); post, reply, quote and message any player in the game privately.
+- **Mails**: your inbox (agent, coach, press, family and childhood friend, brands).
+- **Career file** and **Influence**: contract, transfers, objectives set by your coach, relationship with the club;
+  convince your coach (system, tactic with its instructions and sliders) or your club.
+- **LifeStyle**: your life off the pitch: money and investments, a shop, loved ones, love life, decisions and a review
+  of each season.
 - **Vestiaire**: your club's private group chat, and your national team's.
 - **Scoreline**: scores, tables and stats for the whole game world; your page, your rival of the season and a comparison with any player.
 - **Panthéon**: the encyclopedia page of your career, written chapter by chapter.
@@ -112,14 +115,15 @@ Portuguese, German, Russian and Vietnamese (Settings › Appearance).
 Light or dark theme on every site, your own colours (five palettes or a colour picker). Crests, competition logos and
 player faces are read from your game files at each sync: LifeLegend ships none of them.
 
-**Version 1.3.0.** LifeLegend is fiction: real players, coaches and clubs come from your game, but everything
+**Version 1.4.0.** LifeLegend is fiction: real players, coaches and clubs come from your game, but everything
 they say here is written by AI and is not their words; never attribute it to them outside LifeLegend. Unofficial fan
 mod, not affiliated with Konami, the makers of Football Life, any club or player.
 
-Players: download the latest build (`LifeLegend-1.3.0-win-x64.zip`, **Releases** page), unzip it anywhere and run
-`LifeLegend.exe`; see [docs/README.txt](docs/README.txt). By default LifeLegend only reads your save; two options
-(Settings › Save) let it write Influence effects (a formation or playing style agreed with your coach, verified in Football Life 2027; a
-transfer, still experimental) and offer redirects (experimental), with the game closed and a backup each time. When
-your club drops you, the "Apply in the game" button under its email writes your suspension, only if you click it. Saves
-enlarged by game mods (FL Mod Studio, GigaPack…) are read normally; the only things LifeLegend writes to them are the
-playing style and the suspension of a club sanction (tested in game on the GigaPack). Developers: `npm install`, `npm start`, `npm test`, `npm run dist`. MIT licence.
+Players: download the latest build (`LifeLegend-1.4.0-win-x64.zip`, **Releases** page), unzip it anywhere and run
+`LifeLegend.exe`; see [docs/README.txt](docs/README.txt). By default LifeLegend only reads your save. It writes to it only with the game closed and a backup each time: when you click
+"Apply in the game" under an email from your club or coach (suspension, rest or bench, training-point bonus), and with
+two options in Settings › Save file: Influence effects (a formation or tactic agreed with your coach, verified in
+Football Life 2027; a transfer, still experimental) and offer redirects (experimental). Saves enlarged by game mods
+(FL Mod Studio, GigaPack…) are read normally; the only things LifeLegend writes to them are the tactic, the
+suspension, training points and rest. AI: a free Google AI Studio or Groq key, a paid key, or
+[Ollama](https://ollama.com) on your PC without a key. Developers: `npm install`, `npm start`, `npm test`, `npm run dist`. MIT licence, except the photos of the LifeStyle shop (`lifelegend/media/shop`): from pngimg.com (CC BY-NC 4.0) and pngegg.com, non-commercial use only.

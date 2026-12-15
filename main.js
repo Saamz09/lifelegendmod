@@ -1,16 +1,22 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, Notification, nativeImage, nativeTheme, net, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, Notification, nativeImage, nativeTheme, net, clipboard, ClipboardItem } = require('electron');
 const { tr, trError } = require('./src/i18n');
 const fs = require('fs');
 const path = require('path');
 const { Store } = require('./src/store');
+const { applyStream, stopStream, streamUpdate, streamStatus } = require('./src/stream');
+const STREAMER = false; // mode streamer en pause : voir lifelegend/app.js
 const { peekSave } = require('./src/save/blReader');
 const { setSaveKeys } = require('./src/save/pesCrypt');
 const { answerAdvice } = require('./src/world/coachAdvice');
 const { answerSponsor } = require('./src/world/sponsors');
+const lifestyle = require('./src/world/lifestyle');
+const { answerEvent } = require('./src/world/lifestyleEvents');
+const invest = require('./src/world/lifestyleInvest');
 const { dmContacts, findDm } = require('./src/world/dms');
 const { setBio } = require('./src/world/pantheon');
+const retirement = require('./src/world/retirement');
 const { PROVIDERS, isDailyQuota } = require('./src/ai/providers');
 const { detectGameFolders, isGameDir } = require('./src/save/gameDb');
 const { defaultClipsDir } = require('./src/world/media');
@@ -184,6 +190,11 @@ async function autoSync(attempt) {
     } else if (state.lastSync?.agentMail && !win.isFocused() && Notification.isSupported()) {
       new Notification({ title: `${APP_NAME} · Mails`, body: tr(lang, 'Offre de contrat reçue : ton agent t’a écrit.') }).show();
     }
+    // LifeStyle : une décision ouverte pendant qu'il joue se ferme à la synchro suivante (réponse passive) ; on le prévient.
+    if (state.lastSync?.lifeDecisions && !win.isFocused() && Notification.isSupported()) {
+      const many = state.lastSync.lifeDecisions > 1;
+      new Notification({ title: `${APP_NAME} · LifeStyle`, body: tr(lang, many ? 'Des décisions t’attendent : sans réponse avant ta prochaine synchro, la réponse passive s’appliquera.' : 'Une décision t’attend : sans réponse avant ta prochaine synchro, la réponse passive s’appliquera.') }).show();
+    }
   } catch (err) {
     logError('auto-sync', err);
     let error = withHint(err, trError(lang0(), err.message || String(err)));
@@ -264,11 +275,17 @@ app.whenReady().then(() => {
     const news = whatsNew({ seen: settings.newsSeen, current: app.getVersion(), returning: Boolean(settings.savePath) });
     return { settings, providers: PROVIDERS, version: app.getVersion(), news };
   });
-  handle('settings:save', (update) => {
+  handle('settings:save', async (update) => {
     const saved = store.saveSettings(update);
     setupAutoSync();
+    await applyStream({ on: STREAMER && saved.streamer, port: saved.streamerPort });
     return saved;
   });
+  // Mode streamer (src/stream.js) : allumé au démarrage s'il est coché ; l'interface envoie ce que montre la conférence.
+  // En pause (2026-12-12, à sa demande) : le serveur ne démarre jamais tant que STREAMER vaut false.
+  applyStream({ on: STREAMER && store.getSettings().streamer, port: store.getSettings().streamerPort });
+  handle('stream:update', (s) => streamUpdate(s));
+  handle('stream:status', () => streamStatus());
   loadSaveKeys();
   handle('saves:detect', () => detectSaves());
   handle('keys:count', () => loadSaveKeys());
@@ -310,14 +327,15 @@ app.whenReady().then(() => {
   handle('scores:get', () => world.loadScores({ store }));
   handle('mentions:list', () => world.mentionDirectory(store.activeCareer()));
   handle('sync', () => runSync(), { hint: true });
-  handle('feed:post', (arg) => { const { text, quote, poll } = typeof arg === 'string' ? { text: arg } : arg || {}; return world.post({ store, settings: store.getSettings(), text, quote, poll, progress }); });
+  handle('feed:post', (arg) => { const { text, quote, poll, community } = typeof arg === 'string' ? { text: arg } : arg || {}; return world.post({ store, settings: store.getSettings(), text, quote, poll, community, progress }); });
   handle('feed:like', ({ postId, replyId }) => world.likePost({ store, postId, replyId }));
   handle('feed:repost', ({ postId, replyId }) => world.repostPost({ store, postId, replyId }));
+  handle('feed:delete', ({ postId, replyId }) => world.deletePost({ store, postId, replyId }));
   handle('feed:follow', (handle) => world.followAccount({ store, handle }));
   handle('feed:reply', ({ postId, replyId, text }) => world.replyToPost({ store, settings: store.getSettings(), postId, replyId, text, progress }));
-  handle('press:open', () => world.openPress({ store, settings: store.getSettings(), progress }));
-  handle('press:submit', (answers) => world.submitPress({ store, settings: store.getSettings(), answers, progress }));
-  handle('press:skip', () => world.skipPress({ store }));
+  handle('press:open', (kind) => world.openPress({ store, settings: store.getSettings(), progress, kind: kind === 'pre' ? 'pre' : 'post' }));
+  handle('press:submit', (arg) => world.submitPress({ store, settings: store.getSettings(), answers: Array.isArray(arg) ? arg : arg?.answers, progress, kind: arg?.kind === 'pre' ? 'pre' : 'post' }));
+  handle('press:skip', (kind) => world.skipPress({ store, kind: kind === 'pre' ? 'pre' : 'post' }));
   handle('dictation:transcribe', (audio) => world.transcribeDictation({ store, settings: store.getSettings(), audio }));
   handle('agent:stance', (stance) => world.setAgentStance({ store, stance }));
   handle('agent:request', (club) => world.setTransferRequest({ store, club }));
@@ -342,7 +360,27 @@ app.whenReady().then(() => {
     logActivity(`mise à l'écart écrite dans la sauvegarde : ${r.result.changes.join(', ')}`);
     return r;
   });
+  // Bonus d'entraînement du staff : les points restants de l'écran Entraînement écrits dans la sauvegarde (jeu fermé, copie gardée).
+  handle('training:apply', () => {
+    const r = world.trainingApply({ store, settings: store.getSettings() });
+    logActivity(`bonus d'entraînement écrit dans la sauvegarde : ${r.result.changes.join(', ')}`);
+    return r;
+  });
+  // Repos ou banc décidé par le coach : les 13 postes de l'écran « Poste préféré » écrits dans la sauvegarde (jeu fermé, copie gardée).
+  handle('bench:apply', () => {
+    const r = world.benchApply({ store, settings: store.getSettings() });
+    logActivity(`banc écrit dans la sauvegarde (${r.result.reason}) : ${r.result.changes.join(', ')}`);
+    return r;
+  });
+  handle('bench:restore', () => {
+    const r = world.benchRestore({ store, settings: store.getSettings() });
+    logActivity(`postes préférés remis dans la sauvegarde : ${r.result.changes.join(', ')}`);
+    return r;
+  });
+  handle('bench:refuse', () => world.benchRefuse({ store, settings: store.getSettings() }));
   handle('mail:reply', ({ threadId, text }) => world.replyMail({ store, settings: store.getSettings(), threadId, text, progress }));
+  handle('mail:contacts', () => world.mailContacts(store.activeCareer()));
+  handle('mail:send', ({ to, subject, text }) => world.sendMail({ store, settings: store.getSettings(), to, subject, text, progress }));
   handle('mail:read', (threadId) => {
     const state = store.activeCareer();
     const t = state?.mail.find((m) => m.id === threadId);
@@ -351,6 +389,8 @@ app.whenReady().then(() => {
   });
   handle('dm:send', ({ handle: to, text }) => world.sendDm({ store, settings: store.getSettings(), handle: to, text, progress }));
   handle('dm:contacts', () => { const state = store.activeCareer(); return state ? dmContacts(state) : []; });
+  handle('dm:search', (query) => world.searchDmPlayers({ store, query }));
+  handle('rival:choose', (name) => world.chooseRival({ store, name: name || null }));
   handle('huddle:send', ({ text, groupId }) => world.sendHuddle({ store, settings: store.getSettings(), text, groupId, progress }));
   handle('huddle:read', (groupId) => world.readHuddle({ store, settings: store.getSettings(), groupId }));
   handle('dm:read', (to) => {
@@ -373,7 +413,41 @@ app.whenReady().then(() => {
     store.saveCareer(state);
     return state;
   });
-  handle('career:new', () => world.newCareerInfo({ store, settings: store.getSettings() }));
+  // La retraite racontée (src/world/retirement.js) : l'annoncer, revenir dessus avant l'édition d'adieu, reprendre.
+  const careerDo = (fn) => {
+    const state = store.activeCareer();
+    if (!state) throw new Error('Synchronise ta sauvegarde une première fois.');
+    fn(state);
+    store.saveCareer(state);
+    return state;
+  };
+  handle('retirement:announce', (statement) => careerDo((state) => retirement.announceRetirement(state, statement)));
+  handle('retirement:cancel', () => careerDo((state) => retirement.cancelRetirement(state)));
+  handle('retirement:comeback', () => careerDo((state) => retirement.comeBack(state)));
+  // LifeStyle (src/world/lifestyle.js) : la page, puis ses gestes ; chacun rend la page à jour.
+  const lifeDo = (fn) => {
+    const state = store.activeCareer();
+    if (!state) throw new Error('Synchronise ta sauvegarde une première fois.');
+    if (fn) { fn(state); store.saveCareer(state); }
+    return lifestyle.lifestyleView(state, store.getSettings());
+  };
+  handle('lifestyle:get', () => lifeDo(null));
+  handle('lifestyle:buy', ({ itemId, relativeId }) => lifeDo((state) => lifestyle.buyItem(state, itemId, { relativeId })));
+  handle('lifestyle:sell', (ownedId) => lifeDo((state) => lifestyle.sellItem(state, ownedId)));
+  handle('lifestyle:home', (ownedId) => lifeDo((state) => lifestyle.moveIntoHome(state, ownedId)));
+  handle('lifestyle:rename', ({ id, name }) => lifeDo((state) => lifestyle.renameRelative(state, id, name)));
+  handle('lifestyle:partner', (partner) => lifeDo((state) => lifestyle.setPartner(state, partner)));
+  handle('lifestyle:answer', ({ eventId, choiceId }) => lifeDo((state) => answerEvent(state, eventId, choiceId)));
+  // Fortune : placer de l'argent, le récupérer (src/world/lifestyleInvest.js).
+  handle('lifestyle:invest', ({ kind, amount, relativeId }) => lifeDo((state) => invest.invest(state, kind, amount, { relativeId })));
+  handle('lifestyle:withdraw', ({ id, amount }) => lifeDo((state) => invest.withdraw(state, id, amount)));
+  // Sans argument : la sauvegarde des réglages. Avec un chemin : celle choisie à la première configuration, pas encore
+  // enregistrée dans les réglages (seulement un emplacement BL00000000…, lu sans rien écrire).
+  handle('career:new', (savePath) => {
+    if (savePath && !/^BL\d{8}$/.test(path.basename(String(savePath)))) return null;
+    return world.newCareerInfo({ store, settings: savePath ? { ...store.getSettings(), savePath: String(savePath) } : store.getSettings() });
+  });
+  handle('career:list', () => store.listCareers());
   handle('bio:save', ({ text, kind }) => {
     const state = store.activeCareer();
     if (!state) throw new Error('Synchronise ta sauvegarde une première fois.');
@@ -381,6 +455,9 @@ app.whenReady().then(() => {
     store.saveCareer(state);
     return state;
   });
+  // La Licence (src/world/licence.js) : son histoire écrite par l'IA (une requête, à sa demande), puis enregistrée.
+  handle('licence:story', ({ answers, player }) => world.writeLicenceStory({ store, settings: store.getSettings(), answers, player, progress }));
+  handle('licence:save', ({ answers, story }) => world.saveLicence({ store, settings: store.getSettings(), answers, story }));
   handle('life:save', (facts) => {
     const state = store.activeCareer();
     if (!state) throw new Error('Synchronise ta sauvegarde une première fois.');
@@ -405,12 +482,18 @@ app.whenReady().then(() => {
   // Partager en image : la zone de la page (pixels CSS, ramenés à l'écran), copiée dans le presse-papiers ; gardée pour
   // « Enregistrer », qui l'écrit en PNG là où il le choisit.
   let lastShot = null;
+  // Electron 44 n'a plus clipboard.writeImage (signalé le 2026-12-14 : « clipboard.writeImage is not a function ») :
+  // le presse-papiers suit l'API du web, une image s'y copie en PNG dans un ClipboardItem.
+  const copyImage = async (img) => {
+    if (typeof clipboard.writeImage === 'function') return clipboard.writeImage(img);
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+  };
   handle('share:image', async (r = {}) => {
     const z = win.webContents.getZoomFactor() || 1;
     const rect = { x: Math.max(0, Math.floor(r.x * z)), y: Math.max(0, Math.floor(r.y * z)), width: Math.max(1, Math.ceil(r.width * z)), height: Math.max(1, Math.ceil(r.height * z)) };
     const img = await win.webContents.capturePage(rect);
     if (img.isEmpty()) throw new Error(tr(lang0(), 'Image impossible pour l’instant.'));
-    clipboard.writeImage(img);
+    await copyImage(img);
     lastShot = img;
     return { width: img.getSize().width, height: img.getSize().height };
   });
@@ -457,4 +540,4 @@ app.whenReady().then(() => {
   startMediaWatch();
 });
 
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { stopStream(); app.quit(); });

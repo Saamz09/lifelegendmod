@@ -23,7 +23,7 @@ const { splitSave, joinSave, decryptSave } = require('./pesCrypt');
 const { writePlaces } = require('./layout');
 const { gameRunning } = require('./offerRedirect');
 const { PHASE, readPhase } = require('./formations');
-const { validStyle, readStyle, writeStyle } = require('./playStyle');
+const { STYLE, validStyle, readStyle, writeStyle, sameStyle } = require('./playStyle');
 
 const TEAM_STRIDE = 0x690;
 const ROSTER = 0x19C;
@@ -44,11 +44,16 @@ const DEPARTURE = 33; // « Départ d'un joueur » (Bras droit)
 const EMPTY_MESSAGE = Buffer.from('ff000000ffff000000000000ff0000000000000000000000ffffffffffff0000ffffffffffff000000000000'
   + 'ffff000000000000ffff000000000000ffffffffffffff7fff00ffffffff0000ffffff00', 'hex');
 
+// La fiche d'une équipe. Une sauvegarde agrandie (Football Life 2027 : 5 225 équipes) dépasse les 4 096 places du jeu
+// de base : au-delà, la table continue tant que chaque fiche porte son propre numéro de place (src/save/blReader.js,
+// readTeams) ; en deçà, rien ne change.
 function teamOffset(d, ref) {
-  for (let k = 0; k < 4096; k++) {
+  for (let k = 0; k < 0x4000; k++) {
     const o = TEAM_STRIDE * k;
     if (o + 0x9A > d.length || d[o + 0x54] === 0 || d[o + 0x54] === 0xFF) return -1;
-    if (d.readUInt32LE(o + 0x50) === ref) return o;
+    const r = d.readUInt32LE(o + 0x50);
+    if (k >= 4096 && (r & 0x3FFF) !== k) return -1;
+    if (r === ref) return o;
   }
   return -1;
 }
@@ -103,7 +108,9 @@ function coachTactics(d, clubRef, table = COACH_TABLE) {
 }
 
 // Change le style de jeu d'un club (playStyle.js) : les 7 consignes de ses tactiques A et B et des 3 de son entraîneur
-// (c'est la 1re de l'entraîneur que le jeu affiche). Les phases et les autres réglages ne bougent pas.
+// (c'est la 1re de l'entraîneur que le jeu affiche), et ses 3 curseurs si `values` en a 10. Les curseurs ne sont pas
+// recopiés tels quels : la tactique affichée prend les valeurs voulues, les autres bougent d'autant (la 2e est la
+// variante défensive de la 1re, son décalage reste). Les phases et les autres réglages ne bougent pas.
 // coachTable : la table des entraîneurs (writePlaces) ; null dans une sauvegarde agrandie où elle est introuvable : sans
 // elle, le jeu afficherait toujours l'ancien style, donc rien n'est écrit.
 function styleInData(source, { clubRef, values, coachTable = COACH_TABLE }) {
@@ -115,10 +122,21 @@ function styleInData(source, { clubRef, values, coachTable = COACH_TABLE }) {
   const club = CLUB_TACTICS.map((t) => o + t);
   if (club.some((at) => !readPhase(d, at) || !readStyle(d, at))) throw new Error('Les tactiques de ce club ne sont pas à la place attendue : rien n’a été modifié.');
   const coach = coachTactics(d, clubRef, coachTable).filter((at) => readStyle(d, at));
-  [...club, ...coach].forEach((at) => writeStyle(d, at, values));
+  const first = coachTable + COACH_STRIDE * (clubRef & 0x3FFF) - 0x10 + COACH_TACTICS[0];
+  const shown = coach[0] === first ? first : club[0];
+  const base = readStyle(d, shown), n = STYLE.length;
+  if (values.length > n && base.length !== values.length) throw new Error('Les curseurs de ce club sont illisibles : rien n’a été modifié.');
+  const expect = [...club, ...coach].map((at) => {
+    const now = readStyle(d, at);
+    const v = values.length > n && now.length === values.length
+      ? values.map((x, i) => (i < n ? x : Math.max(1, Math.min(10, now[i] + x - base[i]))))
+      : values.slice(0, n);
+    writeStyle(d, at, v);
+    return { at, values: v };
+  });
   const changes = ['consignes du club'];
   if (coach.length) changes.push(`consignes de l’entraîneur (${coach.length})`);
-  return { data: d, changes, spots: [...club, ...coach] };
+  return { data: d, changes, spots: expect.map((x) => x.at), expect };
 }
 
 // Transfert d'un joueur, comme le jeu le fait : le club de départ resserre ses listes, le club d'arrivée l'ajoute à la
@@ -229,14 +247,13 @@ function applyFormation({ savePath, backupDir, clubRef, phases }) {
 }
 
 function applyStyle({ savePath, backupDir, clubRef, values }) {
-  let spots = [];
-  const same = (a) => Array.isArray(a) && a.every((v, i) => v === values[i]);
+  let expect = [];
   return writeInSave({
     savePath,
     backupDir,
     enlarged: true, // essayé en jeu sur le GigaPack le 2026-11-23 : affiché, puis gardé par la sauvegarde du jeu
-    edit: (data, places) => { const r = styleInData(data, { clubRef, values, coachTable: places.coach }); spots = r.spots; return { data: r.data, changes: r.changes }; },
-    check: (d) => spots.length > 0 && spots.every((at) => same(readStyle(d, at))),
+    edit: (data, places) => { const r = styleInData(data, { clubRef, values, coachTable: places.coach }); expect = r.expect; return { data: r.data, changes: r.changes }; },
+    check: (d) => expect.length > 0 && expect.every((x) => sameStyle(readStyle(d, x.at), x.values)),
   });
 }
 

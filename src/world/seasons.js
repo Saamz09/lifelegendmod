@@ -24,6 +24,8 @@ function summarize(s) {
     byCompetition: s.stats.byCompetition,
     scorerRank: s.scorerRace.myRank,
     trophies: s.trophies || [],
+    // Sa sélection cette saison (les rêves de La Licence : sélections, buts, titres).
+    ...(s.nationalTeam ? { national: { name: s.nationalTeam.name, stats: { apps: s.nationalTeam.stats?.apps || 0, goals: s.nationalTeam.stats?.goals || 0, assists: s.nationalTeam.stats?.assists || 0 }, trophies: s.nationalTeam.trophies || [] } } : {}),
     lastGameDate: s.gameDate,
     complete: Boolean(s.leagueComplete),
     // Ses matchs de la saison avec ce club : après un transfert, la sauvegarde ne les a plus, Scoreline si (courbe de
@@ -34,7 +36,7 @@ function summarize(s) {
 
 function matchLog(s) {
   return (s.fixtures || []).filter((f) => f.played && f.me).map((f) => ({
-    date: f.date, competition: f.competition, home: f.home, away: f.away, score: f.score,
+    date: f.date, competition: f.competition, home: f.home, away: f.away, score: f.score, ...(f.aet ? { aet: true } : {}), ...(f.pens ? { pens: f.pens } : {}),
     minutes: f.me.minutes, starter: f.me.starter, rating: f.me.rating, goals: f.me.goals, assists: f.me.assists,
   }));
 }

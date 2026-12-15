@@ -18,4 +18,7 @@ Mises en page reprises de l’ancienne interface, et crédits conservés dans le
 « SmartMail » (© 2021 Mienard Lumaad / ThemePixels, licence MIT, LICENSE-SmartMail.txt) ;
 Scoreline d'après le kit « Soccer scores » d'Arotec.io.
 
+Éléments d'interface repris de Uiverse.io (© 2023 Uiverse.io et leurs auteurs, licence MIT, LICENSE-Uiverse.txt) : l'interrupteur
+de Galahhad, le curseur doré des onglets de Smit-Prajapati et le bouton en relief de cssbuttons-io.
+
 Liste complète des tiers et de leurs licences : THIRD-PARTY-NOTICES.txt, à la racine de l’application.

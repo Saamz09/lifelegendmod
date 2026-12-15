@@ -7,6 +7,7 @@
 const { officialAuthor, realClubHandle } = require('./clubAccounts');
 const { clubHandle } = require('./mentions');
 const { postTexts } = require('./postTexts');
+const { winnerOf, scoreLabel } = require('./matchResult');
 
 const clubAuthor = (club) => ({ ...officialAuthor({ handle: clubHandle(club), name: club.name, type: 'club' }), type: 'club', verified: true });
 const nationalAuthor = (name) => ({ ...officialAuthor({ handle: clubHandle({ name }), name, type: 'national' }), type: 'national', verified: true });
@@ -21,12 +22,13 @@ function clubPosts({ snapshot: s, changes, transfers = [], handle, max = 6, lang
   const results = changes.newResults || [];
   results.forEach((r, i) => {
     const home = r.venue === 'domicile';
-    const [gf, ga] = home ? r.score : [r.score[1], r.score[0]];
     const opp = home ? r.away : r.home;
-    const head = gf > ga ? L.win : gf === ga ? L.draw : L.loss;
+    // Une séance de tirs au but gagnée est une victoire pour son club (le score reste celui du nul).
+    const w = winnerOf(r);
+    const head = !w ? L.draw : (w === 'home') === home ? L.win : L.loss;
     const scorers = (home ? r.events?.home : r.events?.away)?.scorers || [];
     const line = scorers.length ? `\n\n⚽ ${scorers.map((x) => `${x.name}${x.goals > 1 ? ` (x${x.goals})` : ''}`).join(', ')}` : '';
-    posts.push({ key: `ft|${r.id}`, author: mine, weight: 1.5, importance: 97, text: `⏱️ ${L.fullTime} | ${head}\n\n${r.home} ${r.score[0]}-${r.score[1]} ${r.away}${line}${r.competition ? `\n\n🏆 ${r.competition}` : ''}` });
+    posts.push({ key: `ft|${r.id}`, author: mine, weight: 1.5, importance: 97, text: `⏱️ ${L.fullTime} | ${head}\n\n${r.home} ${scoreLabel(r, language)} ${r.away}${line}${r.competition ? `\n\n🏆 ${r.competition}` : ''}` });
     // Ses buts et passes décisives (le total de la saison seulement pour le dernier match de la synchro : il est à jour).
     const g = r.me?.goals || 0, a = r.me?.assists || 0;
     if (g || a) {

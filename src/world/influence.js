@@ -7,7 +7,10 @@
 
 const { formIndex, monthsBetween, hash } = require('./agent');
 const { tr } = require('../i18n');
-const { validStyle, styleChangesEn, styleEn } = require('../save/playStyle');
+const { lifeInfluence } = require('./lifestyle');
+const { clubStatusOf } = require('./clubStatus');
+const { coachStyleOf, youngBonus, TACTICIAN_DIFFICULTY } = require('./coachStyle');
+const { validStyle, styleCost, sameStyle, styleChangesEn, styleEn } = require('../save/playStyle');
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -63,10 +66,16 @@ function influenceScore(state, s) {
   const role = s.player.profile?.teamRole || null;
   const roleW = ROLE_WEIGHT[role] ?? 0.4;
   const fans = state.fanMood?.level >= 3 && ['player', 'both'].includes(state.fanMood?.target) ? -8 : 0;
-  const raw = 100 * (0.35 * starts + 0.3 * form + 0.15 * seniority + 0.2 * roleW) + inf.track + fans;
+  // LifeStyle (src/world/lifestyle.js) : son moral et l'ambiance du vestiaire, jusqu'à ±8 points.
+  const life = lifeInfluence(state);
+  // Son statut au club (src/world/clubStatus.js) : Cadre +2, Pilier +4, Légende du club +6.
+  const club = clubStatusOf(state, s);
+  // Le caractère de son entraîneur (src/world/coachStyle.js) : un formateur fait confiance aux jeunes (+3 jusqu'à 21 ans).
+  const coach = { style: coachStyleOf(s.club?.coach), bonus: youngBonus(s.club?.coach, s.player?.profile?.age) };
+  const raw = 100 * (0.35 * starts + 0.3 * form + 0.15 * seniority + 0.2 * roleW) + inf.track + fans + life + club.bonus + coach.bonus;
   return {
     score: clamp(Math.round(raw), 0, 100),
-    parts: { starts: Math.round(starts * 100), matches: recent.length, form: Math.round(form * 100), months, role, track: inf.track, fans, points: { starts: Math.round(35 * starts), form: Math.round(30 * form), role: Math.round(20 * roleW), seniority: Math.round(15 * seniority) } },
+    parts: { starts: Math.round(starts * 100), matches: recent.length, form: Math.round(form * 100), months, role, track: inf.track, fans, life, status: { key: club.status, bonus: club.bonus, seasons: club.seasons, next: club.next }, coach, points: { starts: Math.round(35 * starts), form: Math.round(30 * form), role: Math.round(20 * roleW), seniority: Math.round(15 * seniority) } },
   };
 }
 
@@ -111,9 +120,10 @@ function assess(kind, params, { state, s, aux }) {
     if (form?.ppm >= 2) { difficulty += 15; reasons.push('winning'); } else if (form && form.ppm <= 0.8) { difficulty -= 15; reasons.push('struggling'); }
     if (inf.effects.some((e) => e.kind === 'formation' && ['applied', 'confirmed'].includes(e.status) && daysBetween(e.appliedOn || e.on, s.gameDate) < 45)) { difficulty += 20; reasons.push('recent_change'); }
   } else if (kind === 'style') {
-    // Style de jeu : les 7 consignes de l'écran du jeu ; plus il en change, plus c'est dur.
-    if (!validStyle(params.values) || !validStyle(inf.style)) return { ...out, blocked: 'unknown', chance: 0, reasons };
-    const changes = params.values.filter((v, i) => v !== inf.style[i]).length;
+    // Style de jeu : les 7 consignes et les 3 curseurs de l'écran du jeu ; plus il en change (et plus les curseurs
+    // bougent), plus c'est dur (playStyle.js styleCost).
+    const changes = styleCost(params.values, inf.style);
+    if (changes === null) return { ...out, blocked: 'unknown', chance: 0, reasons };
     Object.assign(out, { values: params.values, previous: inf.style, changes });
     if (!changes) blocked = 'same_style';
     if (since(last('style')) < 28) blocked ||= 'cooldown';
@@ -195,6 +205,8 @@ function assess(kind, params, { state, s, aux }) {
   } else {
     return { ...out, blocked: 'unknown', chance: 0, reasons };
   }
+  // Un entraîneur tacticien tient à son système et à ses consignes.
+  if ((kind === 'formation' || kind === 'style') && coachStyleOf(s.club?.coach) === 'tactician') { difficulty += TACTICIAN_DIFFICULTY; reasons.push('tactician'); }
   const chance = blocked ? 0 : chanceOf(score, difficulty);
   if (!blocked && score < difficulty - 15) reasons.push('low_influence');
   return { ...out, chance, difficulty, reasons, blocked };
@@ -270,7 +282,7 @@ function syncInfluence(state, s, { formation, style = null, clubs, previousClubs
     // Écrite par LifeLegend : le jeu l'a-t-il gardée à sa sauvegarde suivante ?
     if (e.status === 'applied' && s.gameDate > e.appliedOn) {
       const kept = e.kind === 'formation' ? Boolean(formation) && formation.gameName === e.gameName
-        : e.kind === 'style' ? Boolean(inf.style) && inf.style.every((v, i) => v === e.values[i])
+        : e.kind === 'style' ? sameStyle(inf.style, e.values)
           : clubs?.[e.playerId] === e.toRef;
       e.status = kept ? 'confirmed' : 'reverted';
       e.checkedOn = s.gameDate;
@@ -373,6 +385,7 @@ const REASONS_EN = {
   key_player: 'a key player for his club', regular: 'a regular for his club', fringe: 'rarely plays for his club', squad_big: 'our squad is already large',
   in_form: 'the player is in good form', out_of_form: 'the player is out of form', average_form: 'the player\'s form is average',
   thin_position: 'we are short of players in that position', deep_position: 'we already have plenty of players in that position',
+  tactician: 'the coach is a tactician who rarely changes his plan because a player asks',
   long_contract: 'his contract still runs for more than three years', contract_ending: 'his contract ends soon', low_influence: 'the player does not carry enough weight in the club yet',
 };
 const ROLE_EN = ['goalkeeper', 'centre-back', 'left-back', 'right-back', 'defensive midfielder', 'central midfielder', 'left midfielder', 'right midfielder', 'attacking midfielder', 'left winger', 'right winger', 'second striker', 'centre-forward'];

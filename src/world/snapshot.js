@@ -2,11 +2,13 @@
 // Transforme la carrière lue dans la sauvegarde en un instantané compact (stocké et affiché),
 // puis calcule ce qui a changé depuis la synchro précédente.
 
-const { competitionMatches, leagueTable, scorers, prettyName } = require('../save/blReader');
+const { competitionMatches, leagueTable, scorers, prettyName, nationNames } = require('../save/blReader');
 const { abilityLabel, isGoalkeeper } = require('../save/playerProfile');
 const { skillName } = require('../save/training');
-const { matchesOf, compAccount, realTeam } = require('./competitions');
+const { matchesOf, compAccount, realTeam, leagueLike, currentPhase } = require('./competitions');
 const COMP_DATA = require('../data/competitionAccounts.json');
+const { battleFromCareer } = require('./positionBattle');
+const { winnerOf, scoreLabel } = require('./matchResult');
 
 // Identifiants des grands championnats (les noms varient selon le patch et la langue du jeu) :
 // Angleterre, Italie, Espagne, France, Allemagne, Pays-Bas, Portugal.
@@ -87,6 +89,8 @@ function compactMatch(m, ctx = {}) {
   if (clubRef !== undefined) out.venue = m.home.ref === clubRef ? 'domicile' : 'extérieur';
   if (m.played) {
     out.score = m.score;
+    if (m.aet) out.aet = true; // gagné en prolongation
+    if (m.pens) out.pens = m.pens; // séance de tirs au but [domicile, extérieur]
     out.events = { home: events(m.homeLineup, nameOf), away: events(m.awayLineup, nameOf) };
     out.motm = manOfTheMatch(m, nameOf);
     if (playerId !== undefined) out.me = myLine(m, playerId);
@@ -146,7 +150,7 @@ function gameDay(career, played) {
 }
 const liteMatch = (m) => ({
   date: m.date, hour: Number.isInteger(m.hour) && m.hour >= 0 && m.hour <= 23 ? m.hour : null,
-  home: m.home.name, away: m.away.name, homeRef: m.home.ref, awayRef: m.away.ref, played: m.played, ...(m.played ? { score: m.score } : {}),
+  home: m.home.name, away: m.away.name, homeRef: m.home.ref, awayRef: m.away.ref, played: m.played, ...(m.played ? { score: m.score, ...(m.aet ? { aet: true } : {}), ...(m.pens ? { pens: m.pens } : {}) } : {}),
 });
 const byKickoff = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.hour ?? 0) - (b.hour ?? 0));
 
@@ -171,7 +175,8 @@ function competitionsHub(career, { clubRef, leagueId, today }) {
     if (!mine && bigRank < 0) continue;
     // Un championnat (chacun affronte tous les autres) se lit par journées ; sinon par semaines de matchs.
     const leagueOf = (id) => { const t = leagueTable(career.matches, id); return t.length >= 8 && competitionMatches(career.matches, id).length >= 0.9 * (t.length * (t.length - 1)) / 2; };
-    const id = ids.includes(leagueId) ? leagueId : ids.find(leagueOf) ?? ids[0];
+    const leagues = ids.filter(leagueOf);
+    const id = ids.includes(leagueId) ? leagueId : (leagues.length > 1 ? currentPhase(career.matches, leagues) : leagues[0]) ?? ids[0];
     const league = leagueOf(id);
     const ms = (league ? [id] : ids).flatMap((x) => matchesOf(career.matches, x));
     if (!ms.length || (!mine && !ms.some((m) => realTeam(m.home) || realTeam(m.away)))) continue;
@@ -206,17 +211,34 @@ function competitionsHub(career, { clubRef, leagueId, today }) {
 }
 
 // names : Map identifiant -> nom (base du jeu), ou null si elle ne correspond pas à la sauvegarde.
+// Son numéro de maillot dans l'effectif de son club (vérifié le 2026-12-07 : le 18 à New York RB), ou null.
+function shirtOf(career, clubRef, playerId) {
+  const team = career.teams?.get?.(clubRef);
+  const i = team?.roster?.indexOf(playerId) ?? -1;
+  const n = i >= 0 ? team.shirts?.[i] : null;
+  return Number.isInteger(n) && n > 0 && n < 100 ? n : null;
+}
+
+// Les compétitions qui ont des matchs dans la sauvegarde, par nom.
+function competitionNames(career) {
+  return [...new Set(career.matches.map((m) => career.competitions.get(m.competitionId)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+}
+
 function buildSnapshot(career, names = null) {
   const { matches, club, player } = career;
   const nameOf = (id) => (id === player.id ? player.name : (names?.has(id) ? prettyName(names.get(id)) : null));
   const ctx = { clubRef: club.ref, playerId: player.id, nameOf };
   const clubMatches = matches.filter((m) => m.home.ref === club.ref || m.away.ref === club.ref);
 
-  // Championnat principal : la compétition où le club joue le plus de matchs.
+  // Championnat principal : la compétition où le club joue le plus de matchs. Apertura et Clausura (deux championnats
+  // de même taille dans la saison) : celui qui se joue (currentPhase), et la saison couvre les deux.
   const counts = new Map();
   for (const m of clubMatches) counts.set(m.competitionId, (counts.get(m.competitionId) || 0) + 1);
-  const leagueId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const most = Math.max(0, ...counts.values());
+  const halves = [...counts.keys()].filter((id) => counts.get(id) >= 0.8 * most && leagueLike(matches, id));
+  const leagueId = halves.length > 1 ? currentPhase(matches, halves) : [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   const leagueMatches = leagueId === undefined ? [] : competitionMatches(matches, leagueId);
+  const seasonMatches = halves.length > 1 ? halves.flatMap((id) => competitionMatches(matches, id)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) : leagueMatches;
   const table = leagueId !== undefined ? leagueTable(matches, leagueId) : [];
 
   const fixtures = clubMatches.map((m) => compactMatch(m, ctx));
@@ -228,15 +250,24 @@ function buildSnapshot(career, names = null) {
   if (leagueComplete && table.find((r) => r.ref === club.ref)?.pos === 1) {
     trophies.push({ competition: career.competitions.get(leagueId) || 'Championnat', kind: 'league' });
   }
+  // L'autre tournoi de la saison (l'Apertura, finie pendant la Clausura) : son titre aussi.
+  for (const id of halves) {
+    if (id === leagueId) continue;
+    const ms = competitionMatches(matches, id);
+    if (ms.length && ms.every((m) => m.played) && leagueTable(matches, id).find((r) => r.ref === club.ref)?.pos === 1) {
+      trophies.push({ competition: career.competitions.get(id) || 'Championnat', kind: 'league' });
+    }
+  }
   for (const compId of new Set(clubMatches.map((m) => m.competitionId))) {
-    if (compId === leagueId) continue;
+    if (compId === leagueId || halves.includes(compId)) continue;
     const all = matches.filter((m) => m.competitionId === compId);
     if (all.length < 3 || !all.every((m) => m.played)) continue;
     const final = all[all.length - 1];
     if (all.filter((m) => m.date === final.date).length > 1) continue;
     const side = final.home.ref === club.ref ? 0 : final.away.ref === club.ref ? 1 : -1;
-    if (side < 0 || final.score[side] <= final.score[1 - side]) continue;
-    trophies.push({ competition: career.competitions.get(compId) || 'Coupe', kind: 'cup', final: `${final.home.name} ${final.score[0]}-${final.score[1]} ${final.away.name}` });
+    // Une finale gagnée aux tirs au but est un trophée aussi.
+    if (side < 0 || winnerOf(final) !== (side ? 'away' : 'home')) continue;
+    trophies.push({ competition: career.competitions.get(compId) || 'Coupe', kind: 'cup', final: `${final.home.name} ${scoreLabel(final, 'en')} ${final.away.name}` });
   }
 
   // Chronologie des buts du dernier match joué (le jeu ne la garde que pour ce match).
@@ -290,6 +321,20 @@ function buildSnapshot(career, names = null) {
     if (ntStats.apps) ntStats.avgRating = Math.round((ntStats.ratingSum / ntStats.apps) * 100) / 100;
     delete ntStats.ratingSum;
     const ntPlayed = ntFixtures.filter((f) => f.played);
+    // Titres de la sélection (La Licence : « un titre avec son pays »), comme les coupes du club : tous les matchs de la
+    // compétition joués, une finale seule ce jour-là, gagnée. Ni les matchs amicaux ni les qualifications.
+    const ntTrophies = [];
+    for (const compId of new Set(matches.filter((m) => m.home.ref === nt.ref || m.away.ref === nt.ref).map((m) => m.competitionId))) {
+      const name = career.competitions.get(compId) || '';
+      if (!name || /amical|friendl|qualif|clasif|nations league|ligue des nations/i.test(name)) continue;
+      const all = matches.filter((m) => m.competitionId === compId);
+      if (all.length < 3 || !all.every((m) => m.played)) continue;
+      const final = all[all.length - 1];
+      if (all.filter((m) => m.date === final.date).length > 1) continue;
+      const side = final.home.ref === nt.ref ? 0 : final.away.ref === nt.ref ? 1 : -1;
+      if (side < 0 || winnerOf(final) !== (side ? 'away' : 'home')) continue;
+      ntTrophies.push({ competition: name, final: `${final.home.name} ${scoreLabel(final, 'en')} ${final.away.name}` });
+    }
     nationalTeam = {
       ref: nt.ref,
       name: nt.name,
@@ -301,6 +346,7 @@ function buildSnapshot(career, names = null) {
       last: ntPlayed[ntPlayed.length - 1] || null,
       // Un match passé jamais joué (annulé par le calendrier du jeu) n'est pas « le prochain ».
       next: ntFixtures.find((f) => !f.played && f.date >= today) || null,
+      trophies: ntTrophies,
     };
   }
 
@@ -352,15 +398,20 @@ function buildSnapshot(career, names = null) {
   return {
     game: career.game,
     slot: career.save.slot,
+    // Les pays du jeu (ses sélections nationales) : les listes de La Licence.
+    nations: nationNames(career.teams),
+    // Les compétitions qui se jouent dans la sauvegarde : les rêves de La Licence (« gagner… », « meilleur buteur de… »).
+    competitionNames: competitionNames(career),
     gameDate: gameDay(career, played),
-    season: seasonLabel(leagueMatches),
-    player: { id: player.id, name: player.name, nationality: player.nationality, contractUntil: player.contractUntil || null, salary: player.salary || null, history: player.history || null, offers: player.offers || [], interests: player.interests || [], profile: player.profile || null, training: player.training || null, careerStart: player.careerStart || null },
+    season: seasonLabel(seasonMatches),
+    player: { id: player.id, name: player.name, nationality: player.nationality, contractUntil: player.contractUntil || null, salary: player.salary || null, history: player.history || null, offers: player.offers || [], interests: player.interests || [], profile: player.profile || null, training: player.training || null, positionPrefs: player.positionPrefs || null, careerStart: player.careerStart || null, shirt: shirtOf(career, club.ref, player.id) },
     club: { ref: club.ref, name: club.name, short: club.short, stadium: club.stadium, coach: club.coach },
     league: { id: leagueId, name: career.competitions.get(leagueId) || career.save.league || null },
     stats,
     scorerRace,
     // Sigle du club (« OL », « PSV ») : les tendances de Kop le reconnaissent dans les messages.
-    table: table.map(({ ref, ...r }) => ({ ...r, ref, short: career.teams.get(ref)?.short || undefined, mine: ref === club.ref })),
+    // left : ses matchs de championnat encore au calendrier (titre, montée, relégation acquis d'avance : src/world/clinch.js).
+    table: table.map(({ ref, ...r }) => ({ ...r, ref, short: career.teams.get(ref)?.short || undefined, mine: ref === club.ref, left: leagueMatches.filter((m) => !m.played && (m.home.ref === ref || m.away.ref === ref)).length })),
     squad,
     // Numéro des joueurs par nom : deux joueurs peuvent porter le même nom, et leur visage dans le jeu n'est pas le même.
     playerIds: (() => {
@@ -374,6 +425,8 @@ function buildSnapshot(career, names = null) {
       const opp = oppRef !== null ? career.teams.get(oppRef) : null;
       return { mine: names(club), opponent: opp ? { team: opp.name, short: opp.short, coach: opp.coach, players: names(opp) } : null };
     })(),
+    // Son concurrent au poste sur les 10 derniers matchs du club (src/world/positionBattle.js).
+    positionBattle: (() => { try { return battleFromCareer(career, nameOf); } catch { return null; } })(),
     lastTimeline,
     trophies,
     leagueComplete,
@@ -499,4 +552,4 @@ function diffSnapshots(prev, cur) {
 // (fréquent avec la sauvegarde automatique du jeu) ne déclenche pas d'appel à l'IA.
 const hasNews = (c) => Boolean(c.firstSync || c.transfer || c.newSeason || c.newResults.length > 0 || c.matchday || c.contractSigned || c.injury || c.newTeamRole || c.skillLearned || c.ntResults.length > 0 || c.callUp || c.ntMatchday || c.window?.event === 'close' || c.plannedMove || c.seasonComplete);
 
-module.exports = { buildSnapshot, diffSnapshots, hasNews, ratingFromRaw, ratingWord, sameMatch, gameDay };
+module.exports = { competitionNames, buildSnapshot, diffSnapshots, hasNews, ratingFromRaw, ratingWord, sameMatch, gameDay };

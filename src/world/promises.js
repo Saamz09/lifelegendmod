@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const { sameMatch } = require('./snapshot');
 const { postTexts } = require('./postTexts');
+const { winnerOf, scoreLabel } = require('./matchResult');
 
 const MATCH_KINDS = ['goal', 'assist', 'goal_or_assist', 'win', 'unbeaten', 'clean_sheet'];
 const SEASON_KINDS = ['season_goals', 'season_assists', 'title'];
@@ -64,9 +65,9 @@ function judgeMatch(p, f, J) {
     case 'goal': return individual(me?.goals ?? 0, J.goals);
     case 'assist': return individual(me?.assists ?? 0, J.assists);
     case 'goal_or_assist': return individual((me?.goals ?? 0) + (me?.assists ?? 0), J.either);
-    case 'win': return { status: gf > ga ? 'kept' : 'broken', detail: `${f.home} ${f.score[0]}-${f.score[1]} ${f.away}` };
-    case 'unbeaten': return { status: gf >= ga ? 'kept' : 'broken', detail: `${f.home} ${f.score[0]}-${f.score[1]} ${f.away}` };
-    case 'clean_sheet': return { status: ga === 0 ? 'kept' : 'broken', detail: `${f.home} ${f.score[0]}-${f.score[1]} ${f.away}` };
+    case 'win': return { status: winnerOf(f) === (side ? 'away' : 'home') ? 'kept' : 'broken', detail: `${f.home} ${scoreLabel(f, 'en')} ${f.away}` };
+    case 'unbeaten': return { status: gf >= ga ? 'kept' : 'broken', detail: `${f.home} ${scoreLabel(f, 'en')} ${f.away}` };
+    case 'clean_sheet': return { status: ga === 0 ? 'kept' : 'broken', detail: `${f.home} ${scoreLabel(f, 'en')} ${f.away}` };
     default: return null;
   }
 }

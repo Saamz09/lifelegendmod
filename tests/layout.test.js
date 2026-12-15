@@ -17,6 +17,8 @@ const date = (d, o, y, m, day) => { d.writeUInt16LE(y, o); d[o + 2] = m; d[o + 3
 // Une sauvegarde agrandie en miniature : chaque table ailleurs que dans le jeu sans modules, des jours de calendrier
 // plus longs (remplis de 0xFF après leurs événements, et du 0xFF juste avant le 1er janvier, comme dans le vrai cas).
 const AT = { coach: 0x20000, comp: 0x40002, player: 0x60000, careerStart: 0x61000, match: 0x80000, calendar: 0x100000, calendarDay: 0x6C4 };
+// Toute la table jusqu'à la fin des données : blReader y lit aussi des matchs sûrs au-delà des 512 places vides.
+const CAPACITY = Math.floor((0x200000 - AT.match) / 0x254);
 function moddedSave() {
   const d = Buffer.alloc(0x200000);
   for (let k = 0; k < 50; k++) d.writeUInt32LE(k, AT.coach + k * 0x258 - 8);
@@ -44,7 +46,7 @@ test('sauvegarde agrandie : chaque table retrouvée par sa forme', () => {
   const d = moddedSave();
   assert.strictEqual(standardFits(d, 'Iker Bravo'), false);
   const L = saveLayout(d, { playerName: 'Iker Bravo' });
-  assert.deepStrictEqual(L, { standard: false, ...AT, matchCount: 68 });
+  assert.deepStrictEqual(L, { standard: false, ...AT, matchCount: 68, matchCapacity: CAPACITY });
 });
 
 // Un joueur créé peut porter l'id 0x80000000 (bit haut + numéro), celui de ses feuilles de match et de son début de
@@ -53,7 +55,7 @@ test('sauvegarde agrandie : joueur créé à l’id au bit haut', () => {
   const d = moddedSave();
   d.writeUInt32LE(0x80000000, AT.player); d.writeUInt32LE(41126, AT.player + 4);
   d.writeUInt32LE(0x80000000, AT.careerStart + 0x1C);
-  assert.deepStrictEqual(saveLayout(d, { playerName: 'Iker Bravo' }), { standard: false, ...AT, matchCount: 68 });
+  assert.deepStrictEqual(saveLayout(d, { playerName: 'Iker Bravo' }), { standard: false, ...AT, matchCount: 68, matchCapacity: CAPACITY });
 });
 
 test('sauvegarde agrandie : pas d’écriture, et un message clair si la fiche du joueur manque', () => {
@@ -84,8 +86,31 @@ test('sauvegarde du jeu sans modules : places connues, et la détection retombe 
   assert.doesNotThrow(() => assertStandard(d, name));
   const { writePlaces } = require(path.join(ROOT, 'src/save/layout.js'));
   assert.deepStrictEqual(writePlaces(d), { standard: true, coach: STANDARD.coach, player: STANDARD.player });
-  const { matchCount, standard, ...found } = detectLayout(d, name);
+  const { matchCount, matchCapacity, standard, ...found } = detectLayout(d, name);
   const { matchCount: total, ...known } = STANDARD;
   assert.deepStrictEqual(found, known);
   assert.ok(matchCount > 0 && matchCount <= total);
+});
+
+// Football Life 2027 (SoFrench), rapport du 2026-12-15 : jours de 0x4144 octets, un compteur en tête de jour, des cases
+// vides « 3f 00 ff ff ff ff 00 00 » (la fin d'un jour vaut 0x0000FFFF, pas 0xFFFFFFFF). Le mercato était « introuvable ».
+test('Football Life 2027 : calendrier aux jours de 0x4144 octets retrouvé', () => {
+  const DAY = 0x4144, C = 0x200000;
+  const d = Buffer.alloc(C + 366 * DAY + 0x1000);
+  moddedSave().copy(d);
+  d.fill(0, AT.calendar - 0x600, AT.calendar + 365 * AT.calendarDay); // pas l'autre calendrier de la sauvegarde d'essai
+  const empty = Buffer.from([0x3F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00]);
+  empty.copy(d, C - 4);
+  for (let k = 0; k < 365; k++) {
+    const base = C + 4 + k * DAY;
+    d.writeUInt32LE((k * 7) % 300, base); // le compteur du jour
+    for (let e = base + 4; e + 8 <= base + DAY; e += 8) empty.copy(d, e);
+  }
+  // Un événement daté par jour (type 9, comme dans le jeu), et les mercatos : été 1er juillet - 31 août 2026, hiver
+  // 1er - 31 janvier 2027.
+  const put = (k, j, type, y, m, day) => { const e = C + 8 + k * DAY + j * 8; d.writeUInt16LE(type, e); d.writeUInt16LE(0xFFF5, e + 2); date(d, e + 4, y, m, day); };
+  for (let k = 0; k < 365; k++) { const t = new Date(Date.UTC(2021, 0, 1 + k)); put(k, 1, 9, k < 181 ? 2027 : 2026, t.getUTCMonth() + 1, t.getUTCDate()); }
+  for (const [k, type, y, m, day] of [[0, 6, 2027, 1, 1], [30, 8, 2027, 1, 31], [181, 3, 2026, 7, 1], [242, 5, 2026, 8, 31]]) put(k, 0, type, y, m, day);
+  const L = saveLayout(d, { playerName: 'Iker Bravo' });
+  assert.deepStrictEqual([L.calendar, L.calendarDay], [C, DAY]);
 });

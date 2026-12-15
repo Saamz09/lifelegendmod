@@ -5,7 +5,7 @@
 // Format compact (tableaux) : voir les commentaires de buildScores.
 
 const { competitionMatches, leagueTable } = require('../save/blReader');
-const { compAccount } = require('./competitions');
+const { compAccount, currentPhase } = require('./competitions');
 const { teamOfRound, playerRanking, rankingMinApps, periodEleven } = require('./awards');
 const DATA = require('../data/competitionAccounts.json');
 
@@ -55,7 +55,9 @@ function buildScores(career, { nameOf, clubRef, leagueId, playerId, today }) {
   const leagueOf = (id) => { const t = leagueTable(career.matches, id); return t.length >= 6 && competitionMatches(career.matches, id).length >= 0.9 * (t.length * (t.length - 1)) / 2; };
   const comps = [];
   for (const { acc, ids } of groups.values()) {
-    const lid = ids.find(leagueOf);
+    // Apertura et Clausura : le tournoi qui se joue (currentPhase), pas toujours le premier.
+    const leagues = ids.filter(leagueOf);
+    const lid = leagues.includes(leagueId) ? leagueId : leagues.length > 1 ? currentPhase(career.matches, leagues) : leagues[0];
     let ms;
     if (lid !== undefined) {
       // Championnat : sans les enregistrements isolés d'équipes étrangères (voir competitionMatches).
@@ -83,7 +85,7 @@ function buildScores(career, { nameOf, clubRef, leagueId, playerId, today }) {
   const used = new Set();
   const matches = all.map(([m, ci]) => {
     used.add(m.home.ref); used.add(m.away.ref);
-    return [m.date, validHour(m.hour), ci, m.round + 1, m.home.ref, m.away.ref, ...(m.played ? [m.score[0], m.score[1]] : [])];
+    return [m.date, validHour(m.hour), ci, m.round + 1, m.home.ref, m.away.ref, ...(m.played ? [m.score[0], m.score[1], ...(m.aet || m.pens ? [m.aet ? 1 : 0, ...(m.pens || [])] : [])] : [])];
   });
 
   // Matchs joués : buteurs, passeurs et homme du match ; compositions pour les matchs récents et ceux du club.

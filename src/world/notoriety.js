@@ -4,6 +4,8 @@
 // ses 5 derniers matchs), ses buts et passes, ses titularisations, et l'humeur des supporters quand elle le vise.
 // La place se mesure, pas le ton des articles : il faudrait l'IA pour le lire.
 
+const { lifeImage } = require('./lifestyle');
+
 const MAX_POINTS = 400;
 const LAST = 5;
 const EDITIONS = 3;
@@ -32,8 +34,10 @@ function mediaScore(snapshot, fanMood = null, editions = null) {
 }
 
 // Point du jour de jeu (remplacé si on resynchronise le même jour).
+// LifeStyle (src/world/lifestyle.js) : ses dons et sa fondation ajoutent un peu à son image.
 function recordNotoriety(state, snapshot) {
-  const point = { date: snapshot.gameDate, followers: state.profile?.followers ?? null, value: snapshot.player?.profile?.marketValue || null, score: mediaScore(snapshot, state.fanMood, state.editions) };
+  const score = Math.max(0, Math.min(100, mediaScore(snapshot, state.fanMood, state.editions) + lifeImage(state, snapshot.gameDate)));
+  const point = { date: snapshot.gameDate, followers: state.profile?.followers ?? null, value: snapshot.player?.profile?.marketValue || null, score };
   const list = (state.notoriety || []).filter((p) => p.date !== point.date);
   state.notoriety = [...list, point].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).slice(-MAX_POINTS);
   return point;

@@ -1,4 +1,5 @@
 'use strict';
+const { winnerOf, scoreLabel } = require('./matchResult');
 // Les derbys (idée proposée le 2026-11-13, retenue pour la 1.1.0) : quand son club va jouer un derby (dans les 7 jours)
 // ou vient d'en jouer un (depuis 4 jours au plus), tout le monde le vit : La Transversale (l'avant-match du derby, le
 // récit qui dit ce qu'il signifie), le blog et Kop (banderoles, chants, fierté de la ville), le Vestiaire. Aucune IA :
@@ -67,10 +68,10 @@ function derbyFacts(s) {
   if (!pick) return null;
   const { f, status } = pick;
   const other = opp(f);
-  const earlier = s.fixtures.filter((x) => x.played && x !== f && opp(x) === other).map((x) => ({ date: x.date, competition: x.competition, match: `${x.home} ${x.score[0]}-${x.score[1]} ${x.away}` }));
+  const earlier = s.fixtures.filter((x) => x.played && x !== f && opp(x) === other).map((x) => ({ date: x.date, competition: x.competition, match: `${x.home} ${scoreLabel(x, 'en')} ${x.away}` }));
   return {
     name: derbyOf(club, other), opponent: other, date: f.date, competition: f.competition, venue: f.home === club ? 'home' : 'away', status,
-    ...(status === 'upcoming' ? { in_days: days(s.gameDate, f.date) } : { result: `${f.home} ${f.score[0]}-${f.score[1]} ${f.away}` }),
+    ...(status === 'upcoming' ? { in_days: days(s.gameDate, f.date) } : { result: `${f.home} ${scoreLabel(f, 'en')} ${f.away}` }),
     ...(earlier.length ? { earlier_meetings_this_season: earlier } : {}),
   };
 }

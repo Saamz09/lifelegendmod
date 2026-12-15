@@ -1,4 +1,6 @@
 'use strict';
+const { winnerOf, scoreLabel } = require('./matchResult');
+const { ROMANI, crewOf } = require('./journalists');
 // Plan des posts Kop d'une édition, décidé par le code comme celui de La Transversale : qui écrit, sur quoi et dans
 // quel style ; l'IA n'écrit que les textes. Les consignes seules ne suffisaient pas (synchro du 14/01/2021 : aucun post
 // sur le joueur, aucun nouveau compte, presque tout le monde écrivait pareil). Le plan garantit des posts sur lui (avec
@@ -65,8 +67,9 @@ function playingTime(s) {
   return {
     last_appearance: last ? { date: last.date, competition: last.competition, opponent: last.venue === 'domicile' ? last.away : last.home, minutes: last.me.minutes, started: Boolean(last.me.starter) } : null,
     club_matches_without_him_since: k >= 0 ? played.length - 1 - k : played.length,
+    ...(played.slice(k + 1).some((f) => f.injured) ? { of_which_missed_through_injury: played.slice(k + 1).filter((f) => f.injured).length } : {}),
     joined_club_on: since || undefined,
-    last_5_club_matches: played.slice(-5).map((f) => (f.me?.minutes ? `${f.me.starter ? 'started' : 'came on'} (${f.me.minutes} min)` : 'did not play')),
+    last_5_club_matches: played.slice(-5).map((f) => (f.me?.minutes ? `${f.me.starter ? 'started' : 'came on'} (${f.me.minutes} min)` : f.injured ? 'did not play (injured)' : 'did not play')),
   };
 }
 
@@ -242,7 +245,7 @@ const dayPart = (h) => (!Number.isInteger(h) ? '' : h < 12 ? `${h}h, « ce matin
 
 // Rend [{ handle, name, type, new?, style, angle, tag?, supports? }] : une douzaine de posts.
 // world : le football mondial depuis la dernière édition ({ stories: [{ competition, teams, story }], take }), ou null.
-function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, clubLeague = null, rival = null, derby = null, reunion = null }) {
+function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, clubLeague = null, rival = null, derby = null, reunion = null, teammate = null }) {
   const rand = rng(`${state.careerId}|${s.gameDate}|${state.editions?.length || 0}`);
   const lang = langOf(s.league?.name);
   const langFor = (club) => (club && clubLeague?.get(club) ? langOf(clubLeague.get(club)) : lang);
@@ -252,7 +255,7 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
   const add = (who, angle, extra = {}) => {
     if (!who) return;
     used.add(who.handle.toLowerCase());
-    slots.push({ handle: who.handle, name: who.name, type: who.type, ...(who.new ? { new: true } : {}), style: who.style || styleOf(who.handle, who.type), angle, ...extra });
+    slots.push({ handle: who.handle, name: who.name, type: who.type, ...(who.new ? { new: true } : {}), ...(who.persona ? { persona: true, verified: true } : {}), ...(who.new && who.bio_hint ? { bio_hint: who.bio_hint } : {}), style: who.style || styleOf(who.handle, who.type), angle, ...extra });
   };
   const since = s.player?.history?.joinedClub || null;
   // Un supporter ou un rival marqué d'un autre club (@RennesMehdi2, @adamlyonnais95 après le départ de Rennes) : écarté.
@@ -277,7 +280,20 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
   const lastDate = state.editions?.at(-1)?.gameDate || null;
   const spokeLast = (h) => Boolean(lastDate) && state.feed.some((p) => !p.official && p.gameDate === lastDate && p.author.handle.toLowerCase() === h.toLowerCase());
   const castOf = (type) => Object.values(state.accounts || {}).filter((a) => a.type === type).length;
+  // Les journalistes « clins d'œil » du pays de son championnat (src/world/journalists.js) : celui du métier qui a parlé
+  // il y a le plus longtemps ; les journalistes inventés seulement quand l'équipe n'a plus personne de libre.
+  const crew = crewOf(s.league?.name);
+  const lastPost = new Map();
+  for (const x of state.feed) { const h = x.author?.handle?.toLowerCase(); if (h && (lastPost.get(h) || '') < (x.gameDate || '')) lastPost.set(h, x.gameDate || ''); }
+  const persona = (m) => ({ handle: m.handle, name: m.name, type: m.type, persona: true, style: m.style, ...(accountOf(m.handle) || lastPost.has(m.handle.toLowerCase()) ? {} : { new: true, bio_hint: m.bio }) });
+  const crewPick = (type) => {
+    const free = (crew || []).filter((m) => m.type === type && !used.has(m.handle.toLowerCase())).map((m) => [m, lastPost.get(m.handle.toLowerCase()) || '', rand()]);
+    free.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] - b[2]));
+    return free.length ? persona(free[0][0]) : null;
+  };
   const pro = (type) => {
+    const c = crewPick(type);
+    if (c) return c;
     const r = regular(type);
     if (r && !(castOf(type) < (CAST[type] || 1) && spokeLast(r.handle))) return r;
     return newPro({ rand, lang, type, taken }) || r;
@@ -292,32 +308,47 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
   const matchLabel = (m) => `${m.home} – ${m.away}${m.competition ? ` (${m.competition})` : ''}`;
   const today = next && next.date === s.gameDate;
   const when = next ? (today ? `today at ${dayPart(next.hour) || 'a time FACTS gives'}` : `on ${next.date}${Number.isInteger(next.hour) ? ` at ${next.hour}h` : ''}`) : '';
-  const result = res ? `${res.home} ${res.score[0]}-${res.score[1]} ${res.away}` : null;
+  const result = res ? `${res.home} ${scoreLabel(res, 'en')} ${res.away}` : null;
   const pt = playingTime(s);
   const pos = (s.table || []).find((r) => r.mine)?.pos;
+
+  // 0. Il vient de signer ailleurs : le « Here we go! » de Fabrizio Romani, en premier.
+  if (changes.transfer?.to) add(persona(ROMANI), `his transfer is done: he has signed for ${changes.transfer.to}${changes.transfer.from ? ` (from ${changes.transfer.from})` : ''}. The famous scoop format: 🚨, his name and the new club, two or three short lines with only facts from FACTS (no fee, no salary, no contract length unless FACTS gives it), and the post ends with « Here we go! ». Tag him (@${me}).`, { tag: me });
 
   // 1-2. Lui : un supporter (nouveau compte) qui le tague, puis un journaliste ou consultant sur sa place.
   let about;
   if (res?.me?.goals) about = `celebrate his ${res.me.goals > 1 ? `${res.me.goals} goals` : 'goal'} in ${result} (exact numbers from FACTS)`;
   else if (res?.me) about = `his match in ${result}: ${res.me.minutes} minutes${res.me.rating ? `, rated ${res.me.rating}` : ''}; an honest fan opinion`;
+  // Absent sur blessure (src/world/injuries.js) : un supporter qui lui souhaite un prompt retour, jamais « pourquoi ne joue-t-il pas ».
+  else if (pt.of_which_missed_through_injury && pt.club_matches_without_him_since >= 1) about = (s.player?.profile?.unavailableDays || 0) > 0
+    ? `he is out injured and has missed ${pt.of_which_missed_through_injury} club match(es): a fan who misses him and wishes him a quick recovery (no diagnosis, no cause)`
+    : `he is fit again after missing ${pt.of_which_missed_through_injury} club match(es) through injury: a fan who wants him back in the team`;
   else if (pt.club_matches_without_him_since >= 2) about = `he has not played for ${pt.club_matches_without_him_since} club matches (last appearance ${pt.last_appearance ? `${pt.last_appearance.date} against ${pt.last_appearance.opponent}` : 'none this season'}): a fan who wants to see him play again and asks why`;
   else about = next ? `what the fans expect from him in ${matchLabel(next)}` : 'what the fans expect from him';
   add(fresh('fan', club), `${about}. Tag him (@${me}) in the text.`, { tag: me });
   add(pro('journalist'), `his place in the squad and his future: playing time (FACTS.player.playing_time), contract until ${s.player.contractUntil || 'the date in FACTS'}${changes.window || /^(01|07|08)/.test(String(s.gameDate).slice(5)) ? ', the transfer window' : ''}; nothing that FACTS does not show.`);
 
+  // 2 bis. Un coéquipier dont on parle (src/world/teammates.js) : son concurrent, son partenaire d'un but, une recrue, ou
+  // les mots d'un coéquipier sur lui, avec son caractère public.
+  if (teammate) add(rand() < 0.5 ? pro('journalist') : fresh('fan', club), `his teammate ${teammate.name}${teammate.character ? ` (public character: ${teammate.character})` : ''}: ${teammate.angle}; only facts from FACTS (club_squad, position_battle), nothing private`);
+
   // 3-5. Le match (avant, après, ou rien) : un habitué, un nouveau du coin, un supporter adverse.
   if (res) {
     add(regular('fan') || fresh('fan', club), `reaction to ${result}`);
-    add(fresh('fan', club), `the best and the worst of his club in ${result}`);
+    add(fresh('fan', club), `the best and the worst of his club in ${result}`, { community: true });
     add(fresh('rival', opp(res)) || regular('rival'), `banter from a fan of ${opp(res)} after ${result}`);
-    if (!next) add(fresh('fan', club), `a fan back from the stands after ${result}: the atmosphere, a chant, the way home; nothing about the match that FACTS does not give`);
+    // Leurs mots devant la presse (sa demande du 2026-12-12) : le coach en conférence, un coéquipier en zone mixte.
+    const coachName = s.club?.coach || s.coaches?.mine;
+    if (coachName) add(pro('journalist'), `the post-match press conference of his coach ${coachName} after ${result}: one short spoken quote of the coach between quotation marks, attributed to him, about the match; only what FACTS supports (no injury, transfer or team news, no invented statistic)`);
+    add(pro('journalist'), `the mixed zone after ${result}: a few spoken words of one of his teammates who played (FACTS.last_match.clubLineup or FACTS.club_squad, never the user), quoted and attributed to him; only what FACTS supports`);
+    if (!next) add(fresh('fan', club), `a fan back from the stands after ${result}: the atmosphere, a chant, the way home; nothing about the match that FACTS does not give`, { community: true });
   } else if (next) {
     add(regular('fan') || fresh('fan', club), `build-up to ${matchLabel(next)} ${when}: a prediction or the line-up he wants`);
-    add(fresh('fan', club), `the mood before ${matchLabel(next)} ${when}`);
+    add(fresh('fan', club), `the mood before ${matchLabel(next)} ${when}`, { community: true });
     add(fresh('rival', opp(next)) || regular('rival'), `provocation from a fan of ${opp(next)} before ${matchLabel(next)} ${when}`);
   } else {
     add(regular('fan') || fresh('fan', club), `his club's form and the table (${pos ? `${pos}e` : 'FACTS'})`);
-    add(fresh('fan', club), 'life around the club this week');
+    add(fresh('fan', club), 'life around the club this week', { community: true });
     add(regular('rival') || fresh('rival', leagueRival()), "a league rival mocking his club's form");
   }
   // 6-9. Un rival habitué, le mème, les chiffres, un supporter neutre (nouveau) sur le championnat.
@@ -327,8 +358,10 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
     const away = next.venue === 'extérieur' || (next.venue !== 'domicile' && next.away === club);
     add(fresh('fan', club), away
       ? `a fan travelling to ${opp(next)}'s ground for ${matchLabel(next)} ${when}: the trip, the away end, the chants; no prediction of the score`
-      : `a fan's matchday ritual before ${matchLabel(next)} ${when}${next.stadium ? ` at ${next.stadium}` : ''}: the stadium, the chants, the people he goes with; no prediction of the score`);
+      : `a fan's matchday ritual before ${matchLabel(next)} ${when}${next.stadium ? ` at ${next.stadium}` : ''}: the stadium, the chants, the people he goes with; no prediction of the score`, { community: true });
   }
+  // La communauté des supporters (src/world/community.js) : un membre lance la discussion entre supporters.
+  add(regulars(state, 'fan', used, since, fitsFan)[0] || fresh('fan', club), 'a member of the supporters\' community asks the others a question about the club: the line-up he wants, a player of the squad (FACTS.club_squad), the goal of the season; only FACTS', { community: true });
   add(pro('meme'), 'a joke about the moment (the match, the table, his playing time)');
   add(brand('stats'), 'one number from FACTS that matters right now (table, form, scorers, his season)');
   add(fresh('fan', null), `${s.league?.name || 'the league'}: the title race, the relegation fight or another result of the round (FACTS.league_last_round, league_table)`);
@@ -362,10 +395,11 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
     add(fresh('fan', club), `the day after ${derby.name} (${derby.result}, FACTS.derby): the pride or the pain of the city, bragging rights; only facts from FACTS`);
   }
   // 10 bis. Le rival (src/world/rival.js) : un consultant compare ; quand le rival vient de jouer contre son club, de
-  // briller ou de le dépasser, un supporter du club du rival en rajoute.
+  // briller ou de le dépasser, ou qu'il l'a choisi lui-même, un supporter du club du rival en rajoute.
   if (rival) {
     add(pro('pundit'), `the duel between him (@${me}) and his rival ${rival.name} (${rival.team}) this season, only from FACTS.rival: who is better right now? Take a side with their numbers. Tag him (@${me}) in the text.`, { tag: me });
-    if (['against_us', 'big_game', 'overtaken'].includes(rival.moment)) add(fresh('rival', rival.team) || regular('rival'), `a fan of ${rival.team} says ${rival.name} is better than him (@${me}): banter with the numbers of FACTS.rival only. Tag him (@${me}) in the text.`, { tag: me });
+    if (rival.moment === 'chosen') add(fresh('rival', rival.team) || regular('rival'), `a fan of ${rival.team} reacts to him (@${me}) naming ${rival.name} his rival himself (FACTS.rival.today): amused, proud or offended, banter with the numbers of FACTS.rival only. Tag him (@${me}) in the text.`, { tag: me });
+    else if (['against_us', 'big_game', 'overtaken'].includes(rival.moment)) add(fresh('rival', rival.team) || regular('rival'), `a fan of ${rival.team} says ${rival.name} is better than him (@${me}): banter with the numbers of FACTS.rival only. Tag him (@${me}) in the text.`, { tag: me });
   }
   // 11. Les cotes avant son match (une seule fois, chiffres de FACTS).
   if (next && !res && s.next?.odds) add(brand('betting'), `the odds of ${matchLabel(next)} from FACTS.next_match.odds only; play responsibly`);

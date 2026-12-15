@@ -6,7 +6,7 @@
 
 const os = require('os');
 
-const SETTINGS = ['provider', 'model', 'language', 'theme', 'autoSync', 'factCheck', 'tribuneThreads', 'transversaleBrief', 'replays', 'offerRedirect', 'influenceWrites', 'fanVulgarity'];
+const SETTINGS = ['provider', 'model', 'language', 'theme', 'autoSync', 'factCheck', 'tribuneThreads', 'coreOnly', 'transversaleBrief', 'replays', 'offerRedirect', 'influenceWrites', 'fanVulgarity'];
 const PATHS = ['savePath', 'gameDir', 'clipsDir'];
 const LOG_TAIL = 30000;
 
@@ -42,6 +42,7 @@ function careerLines(state) {
     `Club : ${s.club?.name || '?'} · ${s.league?.name || '?'}`,
     `Éditions : ${count(state.editions)} · posts Kop : ${count(state.feed)} · mails : ${count(state.mail)} · groupes Vestiaire : ${count(state.huddles)}`,
     `Dernière synchro : ${state.lastSync ? JSON.stringify({ published: state.lastSync.published, gameDate: state.lastSync.gameDate, durations: state.lastSync.durations }) : 'aucune'}`,
+    `Contrôle de la sauvegarde : ${state.saveCheck?.numberClash ? (({ number, players, teams, nextCount }) => `numéro interne du joueur (${number}) porté aussi par ${players} joueurs de ${teams} équipes, ${nextCount} prochains matchs concernés, lignes adverses écartées : ${state.saveCheck.ghostLines || 0}`)(state.saveCheck.numberClash) : 'rien à signaler'}`,
     `Relation : palier ${state.conduct?.stage || 0}${state.conduct?.pending ? ` · mise à l'écart ${state.conduct.pending.applied ? 'écrite' : 'en attente'}` : ''} · objectifs : ${[state.objectives?.season, state.objectives?.comeback].filter(Boolean).length}`,
   ];
 }

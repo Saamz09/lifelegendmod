@@ -87,12 +87,28 @@ function findMatches(d) {
 // l'année ; puis le 1er janvier, là où 365 jours de cette taille commencent tous par leur en-tête (0xFFFFFFFF puis
 // autre chose : la fin de chaque jour est remplie de 0xFF, plus longue dans une sauvegarde agrandie, et ne doit pas
 // passer pour un début).
-const dayHeader = (d, o) => d.readUInt32LE(o) === 0xFFFFFFFF && d.readUInt32LE(o + 4) !== 0xFFFFFFFF;
+// La fin du jour d'avant : 0xFFFFFFFF dans le jeu et le GigaPack (cases vides remplies de 0xFF) ; 0x0000FFFF dans
+// Football Life 2027 (SoFrench), dont les cases vides valent « 3f 00 ff ff ff ff 00 00 » et les jours 0x4144 octets
+// (rapport du 2026-12-15 : « Introuvable dans cette sauvegarde : mercato »).
+const DAY_TAIL = new Set([0xFFFFFFFF, 0x0000FFFF]);
+const dayHeader = (d, o) => DAY_TAIL.has(d.readUInt32LE(o)) && d.readUInt32LE(o + 4) !== 0xFFFFFFFF;
 const doy = (m, day) => Math.round((Date.UTC(2021, m - 1, day) - Date.UTC(2021, 0, 1)) / 864e5);
-function calendarWindows(d, start, day) {
-  let n = 0;
-  for (let k = 0; k < 365; k++) for (let e = start + k * day + 8; e + 8 <= start + (k + 1) * day; e += 8) { const t = d.readUInt16LE(e); if (t === 0x3F) break; if (t >= 3 && t <= 8 && isDate(d, e + 4)) n++; }
-  return n;
+// Un calendrier lu à cette place, avec des jours de cette taille : chaque événement daté doit tomber le jour de sa case
+// (1er janvier = case 0). Dans Football Life 2027, les cases vides font passer bien des places pour des débuts de jour ;
+// seule la bonne place, avec la bonne taille, range chaque date dans sa case. Rend le nombre d'événements bien rangés
+// (au moins deux ouvertures ou fermetures du mercato), ou -1. Quelques écarts tolérés (un 29 février). Une case lue
+// sans date veut dire qu'on lit autre chose que des événements (une place décalée lit des centaines de milliers de cases).
+function calendarFit(d, start, day) {
+  let n = 0, bad = 0, windows = 0, other = 0;
+  for (let k = 0; k < 365; k++) for (let e = start + k * day + 8; e + 8 <= start + (k + 1) * day; e += 8) {
+    const t = d.readUInt16LE(e);
+    if (t === 0x3F || t === 0xFFFF) break; // fin des événements du jour (cases vides : 0x3F, ou 0xFF dans le GigaPack)
+    if (!isDate(d, e + 4)) { if (++other > n + 50) return -1; continue; }
+    if (doy(d[e + 6], d[e + 7]) !== k) { bad++; continue; }
+    n++;
+    if (t >= 3 && t <= 8) windows++;
+  }
+  return windows >= 2 && bad * 20 <= n && other * 4 <= n ? n : -1;
 }
 function findCalendar(d) {
   const ev = [];
@@ -106,20 +122,26 @@ function findCalendar(d) {
     const days = ev[j][1] - ev[i][1];
     if (days < 20) continue;
     const s = Math.round((ev[j][0] - ev[i][0]) / days / 4) * 4;
-    if (s >= 0x100 && s <= 0x2000) votes.set(s, (votes.get(s) || 0) + 1);
+    if (s >= 0x100 && s <= 0x8000) votes.set(s, (votes.get(s) || 0) + 1); // FL2027 : 0x4144
   }
   const strides = [...votes].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s]) => s);
+  // Pour chaque taille essayée, la première place qui tient ; on garde la taille qui range le plus d'événements (une
+  // taille un peu fausse peut tenir sur le seul 1er janvier : sauvegarde de William, 2026-12-15).
   for (const guess of strides) {
+    let best = null;
     for (let day = guess - 16; day <= guess + 16; day += 4) {
-      for (const [o, dy] of ev) {
+      found: for (const [o, dy] of ev) {
         const approx = o - dy * day;
         for (let s = approx - day; s <= approx; s += 2) {
           if (s < 0 || s + 365 * day + 8 > d.length || !dayHeader(d, s)) continue;
           let k = 1; while (k < 365 && dayHeader(d, s + k * day)) k++;
-          if (k === 365 && calendarWindows(d, s, day) >= 2) return { start: s, day };
+          if (k < 365) continue;
+          const n = calendarFit(d, s, day);
+          if (n >= 0) { if (!best || n > best.n) best = { start: s, day, n }; break found; }
         }
       }
     }
+    if (best) return { start: best.start, day: best.day };
   }
   return null;
 }
@@ -129,7 +151,8 @@ function findCareerStart(d, player, id) {
   return null;
 }
 
-// Les places des tables : { standard, coach, comp, match, matchCount, calendar, calendarDay, player, careerStart }.
+// Les places des tables : { standard, coach, comp, match, matchCount, matchCapacity (sauvegarde agrandie), calendar,
+// calendarDay, player, careerStart }.
 // playerName : le nom du joueur dans l'en-tête de la sauvegarde (pour retrouver sa fiche).
 function saveLayout(d, { playerName = null } = {}) {
   if (standardFits(d, playerName)) return { ...STANDARD, standard: true };
@@ -153,6 +176,9 @@ function detectLayout(d, playerName) {
     comp: findComp(d),
     match: matches?.start ?? null,
     matchCount: matches?.count ?? 0,
+    // Toute la table, jusqu’à la fin des données : après la suite (matchCount), le jeu range des matchs créés en cours de
+    // saison (blReader.readMatches ne les prend que sûrs).
+    matchCapacity: matches ? Math.floor((d.length - matches.start) / MATCH_STRIDE) : 0,
     calendar: cal?.start ?? null,
     calendarDay: cal?.day ?? STANDARD.calendarDay,
     careerStart: findCareerStart(d, player, d.readUInt32LE(player)),
@@ -179,4 +205,4 @@ function writePlaces(d, { enlarged = false, playerName = null } = {}) {
   return { standard: false, coach: findCoach(d), player: findPlayer(d, playerName) };
 }
 
-module.exports = { saveLayout, detectLayout, assertStandard, standardFits, writePlaces, STANDARD };
+module.exports = { saveLayout, detectLayout, assertStandard, standardFits, writePlaces, STANDARD, DAY_TAIL };

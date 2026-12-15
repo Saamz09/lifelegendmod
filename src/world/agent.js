@@ -92,6 +92,81 @@ function leagueFromMatches(career, ref) {
   return best ? career.competitions.get(best[0]) || null : null;
 }
 
+// Sa place de titulaire chez un club (demandé par un joueur le 2026-11-26), d'après les feuilles de match de la
+// sauvegarde (poste joué, minutes et note de chaque joueur de chaque club). Les notes de ses matchs (joués) et celles
+// des autres (simulés par le jeu) n'ont pas la même échelle : chaque note se lit donc par rapport à la moyenne des
+// titulaires du même match. Son poste : le groupe de postes où il a été le plus souvent titulaire sur ses 10 derniers
+// matchs ; son niveau : son écart moyen à cette moyenne quand il joue 45 minutes ou plus, corrigé du niveau du club
+// visé (un championnat plus fort, puis un club plus haut au classement). Chez le club : ses 10 derniers matchs,
+// autant de titulaires à ce poste qu'il y a de places, et l'écart du moins bon d'entre eux. Un club qui n'aligne
+// presque jamais ce poste ne lui convient pas (fits false : sa tactique n'en a pas besoin).
+// Rend { group, edge, clubs: Map ref → { chance 0-100, places, fits } }, ou null s'il n'a pas assez joué.
+const POS_GROUP = ['gk', 'cb', 'fb', 'cm', 'cm', 'wide', 'am', 'am', 'wide', 'cf'];
+const OUTLOOK_GAMES = 10, OUTLOOK_MIN = 45;
+function starterOutlook(career, snapshot, prestige) {
+  const me = career.player?.id, mineRef = snapshot.club?.ref;
+  const played = career.matches.filter((m) => m.played && m.homeLineup?.length && m.awayLineup?.length)
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const rated = (e) => e.starter && e.minutes >= OUTLOOK_MIN && e.ratingRaw > 0;
+  // Moyenne des titulaires notés d'un match (les deux équipes).
+  const meanOf = new Map();
+  const mean = (m) => {
+    if (!meanOf.has(m)) { const r = [...m.homeLineup, ...m.awayLineup].filter(rated); meanOf.set(m, r.length ? r.reduce((n, e) => n + e.ratingRaw, 0) / r.length / 10 : null); }
+    return meanOf.get(m);
+  };
+  const mine = [];
+  for (const m of played) {
+    const e = [...m.homeLineup, ...m.awayLineup].find((x) => x.playerId === me);
+    if (e?.starter) mine.push({ e, m });
+    if (mine.length >= OUTLOOK_GAMES) break;
+  }
+  const myRated = mine.filter(({ e, m }) => rated(e) && mean(m) !== null);
+  if (myRated.length < 3) return null;
+  const count = new Map();
+  for (const { e } of mine) count.set(POS_GROUP[e.pos], (count.get(POS_GROUP[e.pos]) || 0) + 1);
+  const group = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  // Peu de matchs, peu de certitude : l'écart est ramené vers zéro (n / (n + 3)).
+  const shrink = (sum, n) => (n ? (sum / n) * (n / (n + 3)) : 0);
+  const edge = shrink(myRated.reduce((n, { e, m }) => n + e.ratingRaw / 10 - mean(m), 0), myRated.length);
+  const games = new Map();
+  for (const m of played) {
+    for (const [team, lu] of [[m.home, m.homeLineup], [m.away, m.awayLineup]]) {
+      const list = games.get(team.ref) || [];
+      if (list.length < OUTLOOK_GAMES) { list.push({ lu, m }); games.set(team.ref, list); }
+    }
+  }
+  const my = prestige.get(mineRef) || { prestige: 0.45, level: DEFAULT_LEVEL };
+  const clubs = new Map();
+  for (const [ref, c] of prestige) {
+    if (ref === mineRef) continue;
+    const list = games.get(ref) || [];
+    if (list.length < 4) continue;
+    const per = new Map();
+    let slots = 0;
+    for (const { lu, m } of list) {
+      for (const e of lu) {
+        if (!e.starter || POS_GROUP[e.pos] !== group) continue;
+        slots++;
+        const p = per.get(e.playerId) || { starts: 0, sum: 0, n: 0 };
+        p.starts++;
+        if (rated(e) && mean(m) !== null) { p.sum += e.ratingRaw / 10 - mean(m); p.n++; }
+        per.set(e.playerId, p);
+      }
+    }
+    const perGame = slots / list.length;
+    if (perGame < 0.5) { clubs.set(ref, { chance: 10, places: 0, fits: false }); continue; }
+    const places = Math.max(1, Math.round(perGame));
+    const regulars = [...per.values()].sort((a, b) => b.starts - a.starts).slice(0, places).filter((p) => p.n);
+    const rival = regulars.length ? Math.min(...regulars.map((p) => shrink(p.sum, p.n))) : null;
+    const level = (c.level ?? DEFAULT_LEVEL) - (my.level ?? DEFAULT_LEVEL);
+    const standing = (c.prestige - (c.level ?? DEFAULT_LEVEL)) - (my.prestige - (my.level ?? DEFAULT_LEVEL));
+    const adj = edge - 2.5 * level - 1 * standing;
+    const chance = rival === null ? 0.85 : clamp(1 / (1 + Math.exp(-(adj - rival) / 0.3)), 0.05, 0.9);
+    clubs.set(ref, { chance: Math.round(chance * 100), places, fits: true });
+  }
+  return { group, edge: Math.round(edge * 100) / 100, clubs };
+}
+
 // Estimations brutes (sans l'attitude du joueur), recalculées à chaque synchro.
 function computeMarket(career, snapshot, state) {
   const prestige = clubPrestige(career, snapshot.league.id);
@@ -132,16 +207,27 @@ function computeMarket(career, snapshot, state) {
   const clubs = scored.slice(0, 8).map((c) => ({ ref: c.ref, team: c.team, league: c.league, base: heat * (c.score / top) ** 3 }));
 
   // Demande de transfert (« Négociations → Demande de transfert » dans le jeu) : d'après l'aide du jeu, le club
-  // accepte si le poste colle à sa tactique et si le joueur vaut au moins un remplaçant chez lui. On ne connaît
-  // pas l'effectif des autres clubs : on compare le niveau du club (championnat, classement) à celui du joueur.
+  // accepte si le poste colle à sa tactique et si le joueur vaut au moins un remplaçant chez lui. Le niveau du club
+  // (championnat, classement) comparé au sien fait les trois niveaux ; dans chacun, l'agent vise le club où il serait
+  // le plus sûrement titulaire (starterOutlook), et seulement un club qui aligne son poste. Sans assez de matchs pour
+  // en juger, l'ancien besoin estimé du club prend le relais.
+  const outlook = starterOutlook(career, snapshot, prestige);
+  const startAt = (ref) => outlook?.clubs.get(ref) || null;
+  const MIN_START = { 'titulaire probable': 50, 'au moins remplaçant': 25, ambitieux: 0 };
   const BUCKETS = [['ambitieux', 0.04, 0.13], ['au moins remplaçant', -0.03, 0.04], ['titulaire probable', -0.11, -0.03]];
   const pool = [...prestige.entries()]
     .filter(([ref]) => ref !== snapshot.club.ref)
-    .map(([ref, c]) => ({ ref, team: c.team, league: c.league, prestige: c.prestige, gap: c.prestige - target,
-      need: 0.75 + (hash(`${ref}|need|${halfSeason}`) % 400) / 1000 }));   // besoin du club à ce poste (0,75 à 1,15)
+    .map(([ref, c]) => {
+      const st = startAt(ref);
+      return { ref, team: c.team, league: c.league, prestige: c.prestige, gap: c.prestige - target, starter: st ? st.chance : null, fits: st ? st.fits : !outlook,
+        // besoin du club à ce poste (0,75 à 1,15) : sa place de titulaire là-bas, sinon estimé
+        need: st ? 0.75 + 0.4 * (st.chance / 100) : 0.75 + (hash(`${ref}|need|${halfSeason}`) % 400) / 1000 };
+    });
+  const usable = (c, role) => (outlook ? c.fits && c.starter !== null && c.starter >= MIN_START[role] : c.need >= 0.9);
+  const best = (a, b) => (outlook ? b.starter - a.starter || b.prestige - a.prestige : b.prestige - a.prestige);
   const targets = [];
   for (const [role, lo, hi] of BUCKETS) {
-    const pick = pool.filter((c) => c.gap > lo && c.gap <= hi && c.need >= 0.9).sort((a, b) => b.prestige - a.prestige)[0];
+    const pick = pool.filter((c) => c.gap > lo && c.gap <= hi && usable(c, role)).sort(best)[0];
     if (!pick) continue;
     targets.push({
       ref: pick.ref,
@@ -149,6 +235,7 @@ function computeMarket(career, snapshot, state) {
       league: pick.league,
       role,
       chance: Math.round(clamp((0.62 - 3.2 * pick.gap + 0.3 * (form - 0.5)) * pick.need, 0.05, 0.9) * 100),
+      starter: pick.starter,
     });
   }
 
@@ -157,10 +244,13 @@ function computeMarket(career, snapshot, state) {
   const offerClubs = new Set((snapshot.player.offers || []).map((o) => o.clubRef));
   const redirectTargets = [];
   for (const [role, lo, hi] of BUCKETS) {
-    pool.filter((c) => c.gap > lo && c.gap <= hi && c.need >= 0.9 && !offerClubs.has(c.ref))
-      .sort((a, b) => b.prestige - a.prestige).slice(0, 2)
-      .forEach((c) => redirectTargets.push({ ref: c.ref, team: c.team, league: c.league, role }));
+    pool.filter((c) => c.gap > lo && c.gap <= hi && usable(c, role) && !offerClubs.has(c.ref))
+      .sort(best).slice(0, 2)
+      .forEach((c) => redirectTargets.push({ ref: c.ref, team: c.team, league: c.league, role, starter: c.starter }));
   }
+  // Les clubs à sa portée où il serait le plus sûrement titulaire, pour le rapport de l'agent.
+  const starterClubs = outlook ? pool.filter((c) => c.fits && c.starter >= 60 && c.gap > -0.15 && c.gap <= 0.13).sort(best).slice(0, 3)
+    .map((c) => ({ ref: c.ref, team: c.team, league: c.league, starter: c.starter })) : [];
 
   // Prolongation : le club veut garder un joueur en forme, surtout si le contrat approche de sa fin.
   const urgency = monthsLeft === null ? 0.7 : monthsLeft <= 12 ? 1.2 : monthsLeft <= 24 ? 0.9 : 0.45;
@@ -202,6 +292,8 @@ function computeMarket(career, snapshot, state) {
     lockReason,
     targets,
     redirectTargets,
+    starterClubs,
+    position: outlook ? { group: outlook.group, edge: outlook.edge } : null,
     form: Math.round(form * 100),
     extensionBase,
     clubs: clubs.slice(0, 6),
@@ -233,13 +325,13 @@ function applyStance(market, stance, previous) {
 // Le mail « point mercato » part au premier rapport, à l'ouverture d'un mercato, à une nouvelle offre, à un nouveau
 // club intéressé, sur un vrai changement de l'estimation de prolongation (20 points), et sinon toutes les six semaines
 // de jeu : un agent n'écrit pas pour ne rien dire.
-function reportDue(agent, view) {
+function reportDue(agent, view, every = 42) {
   if (!view) return false;
   const last = agent.reported;
   if (!last || !agent.lastReportOn) return true;
   if (view.windowOpen && !last.windowOpen) return true;
   const days = (Date.parse(view.computedOn) - Date.parse(agent.lastReportOn)) / 86400000;
-  if (days >= 42) return true;
+  if (days >= every) return true; // 28 jours pour un agent ambitieux (La Licence, src/world/licence.js)
   const offerKey = (o) => `${o.club}|${o.salary}|${o.contractUntil}`;
   const reportedOffers = new Set((last.offers || []).map(offerKey));
   if ((view.offers || []).some((o) => !reportedOffers.has(offerKey(o)))) return true;
@@ -247,12 +339,14 @@ function reportDue(agent, view) {
 }
 
 // Ce que les rédacteurs reçoivent (pour le mail de l'agent seulement).
-function agentFacts(agent) {
+// style : son entourage dans La Licence (src/world/licence.js), le ton de ses mails.
+function agentFacts(agent, style = null) {
   const v = agent?.view;
   if (!v) return null;
   const extensionOffer = (v.offers || []).some((o) => o.kind === 'extension');
   return {
     agent: `${agent.name} (${agent.agency})`,
+    agent_personality: style || undefined,
     player_stance: STANCES[agent.stance] || STANCES.open,
     contract_until: v.contractUntil,
     current_salary_eur: v.salary ?? undefined,
@@ -271,7 +365,9 @@ function agentFacts(agent) {
     agreed_move: agent.plannedMove ? { club: agent.plannedMove.club, new_contract_until: agent.plannedMove.contractUntil, salary_eur: agent.plannedMove.salary, effective_from: agent.plannedMove.effective } : undefined,
     transfer_request: agent.request ? { club: agent.request.club, since: agent.request.on, status: 'sent in the game, waiting for the club' } : undefined,
     last_transfer_request: agent.lastRequest ? { club: agent.lastRequest.club, outcome: agent.lastRequest.outcome } : undefined,
-    transfer_request_targets: (v.targets || []).map((c) => ({ club: c.team, league: c.league, likely_role: c.role, acceptance_chance_pct: c.chance })),
+    transfer_request_targets: (v.targets || []).map((c) => ({ club: c.team, league: c.league, likely_role: c.role, acceptance_chance_pct: c.chance, starter_chance_pct: c.starter ?? undefined })),
+    // Où il serait titulaire, d'après les feuilles de match : ceux qui jouent à son poste là-bas et leurs notes.
+    clubs_where_he_would_start: v.starterClubs?.length ? v.starterClubs.map((c) => ({ club: c.team, league: c.league, starter_chance_pct: c.starter })) : undefined,
     offers_closed_until_next_window: v.lockedUntilNextWindow ? { debut: 'first transfer window of his career', moved: 'he has just joined his new club', signed: 'he has just signed' }[v.lockReason] : undefined,
     offers_received: (v.offers || []).map((o) => ({
       club: o.club,
@@ -287,4 +383,4 @@ function agentFacts(agent) {
   };
 }
 
-module.exports = { ensureAgent, computeMarket, applyStance, extensionByStance, reportDue, agentFacts, STANCES, clubPrestige, formIndex, monthsBetween, hash };
+module.exports = { starterOutlook, ensureAgent, computeMarket, applyStance, extensionByStance, reportDue, agentFacts, STANCES, clubPrestige, formIndex, monthsBetween, hash };

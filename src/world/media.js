@@ -10,6 +10,7 @@ const { listReplays } = require('../save/replays');
 const { prettyName } = require('../save/blReader');
 const { sameMatch } = require('./snapshot');
 const { postTexts } = require('./postTexts');
+const { winnerOf, scoreLabel } = require('./matchResult');
 
 const VIDEO_EXT = /\.(mp4|webm|m4v|mov)$/i;
 const GAME_CLIP = /pes|efootball|football ?life|\bfl_?\d/i; // dans le dossier par défaut, seulement les captures du jeu
@@ -26,7 +27,7 @@ function findFixture(snapshot, home, away) {
   return (snapshot?.fixtures || []).filter((f) => f.played && norm(f.home) === h && norm(f.away) === a).at(-1) || null;
 }
 
-const matchLabel = (f) => `${f.home} ${f.score[0]}-${f.score[1]} ${f.away}`;
+const matchLabel = (f) => `${f.home} ${scoreLabel(f, 'en')} ${f.away}`;
 
 function pick(list, key) {
   let h = 0;

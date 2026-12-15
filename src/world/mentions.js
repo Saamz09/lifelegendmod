@@ -10,17 +10,20 @@ const slugHandle = (name) => String(name || '').normalize('NFD').replace(/[̀-ͯ
 // Vrai compte du club quand il est connu, sinon un pseudo fabriqué.
 const clubHandle = (club) => realClubHandle(club) || `${slugHandle(club.short || club.name)}_officiel`;
 
-// Comptes mentionnables : coéquipiers, adversaire du prochain match, coachs, clubs officiels, comptes connus.
+// Comptes mentionnables : coéquipiers, adversaire du prochain match, coachs, clubs officiels, stars, comptes connus.
 function mentionDirectory(state) {
   const s = state?.snapshot;
   if (!s) return [];
   const out = new Map();
   const add = (e) => { if (e.handle && !out.has(e.handle.toLowerCase())) out.set(e.handle.toLowerCase(), e); };
   const opponent = s.rosters?.opponent || null;
+  // Les stars (src/world/stars.js) gardent leur compte Kop « …KOP », même coéquipières ou adversaires.
+  const starHandle = new Map((state.stars || []).map((x) => [x.name, x.handle]));
+  const playerHandle = (name) => starHandle.get(name) || slugHandle(name);
   for (const name of s.rosters?.mine || []) {
-    if (name !== s.player.name) add({ handle: slugHandle(name), name, kind: 'player', side: 'teammate', team: s.club.name, verified: true });
+    if (name !== s.player.name) add({ handle: playerHandle(name), name, kind: 'player', side: 'teammate', team: s.club.name, verified: true });
   }
-  for (const name of opponent?.players || []) add({ handle: slugHandle(name), name, kind: 'player', side: 'opponent', team: opponent.team, verified: true });
+  for (const name of opponent?.players || []) add({ handle: playerHandle(name), name, kind: 'player', side: 'opponent', team: opponent.team, verified: true });
   if (s.club.coach) add({ handle: slugHandle(s.club.coach), name: s.club.coach, kind: 'coach', side: 'teammate', team: s.club.name, verified: true });
   if (opponent?.coach) add({ handle: slugHandle(opponent.coach), name: opponent.coach, kind: 'coach', side: 'opponent', team: opponent.team, verified: true });
   add({ handle: clubHandle(s.club), name: s.club.name, kind: 'club', side: 'teammate', team: s.club.name, verified: true });
@@ -33,6 +36,8 @@ function mentionDirectory(state) {
   for (const c of state.competitionAccounts || []) add({ handle: c.handle.replace(/^@/, ''), name: c.competition, kind: 'competition', side: null, team: null, verified: true });
   // Tous les comptes officiels qui ont une fiche (clubs, compétitions, sélections) : mentionnables aussi.
   for (const pg of Object.values(state.clubPages || {})) if (pg.handle) add({ handle: pg.handle, name: pg.name, kind: pg.kind || 'club', side: null, team: pg.kind ? null : pg.name, verified: true });
+  // Les stars du football de son monde, avec leur club du moment : mentionnables, certifiées.
+  for (const x of state.stars || []) add({ handle: x.handle, name: x.name, kind: 'player', side: 'star', team: x.club, verified: true, tier: x.tier });
   for (const [handle, a] of Object.entries(state.accounts || {})) {
     // Les vraies personnes viennent des effectifs ci-dessus ; un compte noté « joueur » par l'IA n'en fait pas une.
     if (a.type === 'player' || a.type === 'coach') continue;

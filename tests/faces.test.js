@@ -98,3 +98,56 @@ test('Entraîneurs : un seul de ce nom, le sien ; deux du même nom ou inconnu, 
   assert.deepStrictEqual(coachIdsFor(null, ['Jean Essai']), []);
   assert.deepStrictEqual(coachIdsFor(coaches, null), []);
 });
+
+// Nettoyage du détourage (cutout.js). Un visage de synthèse de 40 × 40 : une tête (disque) et des épaules (le bas de l'image).
+const { cleanCutout } = require('../src/save/cutout');
+function portrait({ head = [90, 50, 30], ring = null, alpha = 255 } = {}) {
+  const w = 40, h = 40, px = Buffer.alloc(w * h * 4);
+  const put = (x, y, c, a) => { const q = (y * w + x) * 4; px[q] = c[0]; px[q + 1] = c[1]; px[q + 2] = c[2]; px[q + 3] = a; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const r = Math.hypot(x - 20, y - 15);
+    if (y >= 32) put(x, y, [20, 90, 50], alpha);
+    else if (r < 11) put(x, y, head, alpha);
+    else if (ring && r < 13) put(x, y, ring, alpha);
+    else if (ring && r < 14) put(x, y, ring, 110);
+    else if (!ring && r < 12) put(x, y, head, 110);
+  }
+  return { w, h, px };
+}
+const at = (px, w, x, y) => [...px.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)];
+
+test('détourage : le liseré blanc autour de la tête disparaît, le visage reste', () => {
+  const { w, h, px } = portrait({ ring: [250, 250, 250] });
+  const out = cleanCutout(w, h, px);
+  for (let y = 0; y < 29; y++) for (let x = 0; x < w; x++) {
+    const [r, g, b, a] = at(out, w, x, y);
+    assert.ok(a < 40 || Math.min(r, g, b) < 180, `pixel clair restant en ${x},${y}`);
+  }
+  assert.deepStrictEqual(at(out, w, 20, 15), [90, 50, 30, 255]);
+});
+
+test('détourage : les épaules coupées en bas de l’image ne sont pas rognées', () => {
+  const { w, h, px } = portrait({ ring: [250, 250, 250] });
+  const out = cleanCutout(w, h, px);
+  for (let x = 0; x < w; x++) assert.strictEqual(at(out, w, x, h - 1)[3], 255);
+});
+
+test('détourage : des cheveux blonds ne sont pas pris pour le fond', () => {
+  const { w, h, px } = portrait({ head: [235, 215, 150] });
+  const out = cleanCutout(w, h, px);
+  let before = 0, after = 0;
+  for (let y = 0; y < 29; y++) for (let x = 0; x < w; x++) { if (at(px, w, x, y)[3] >= 128) before++; if (at(out, w, x, y)[3] >= 128) after++; }
+  assert.ok(after >= before * 0.6, `${after} / ${before}`);
+  assert.deepStrictEqual(at(out, w, 20, 15), [235, 215, 150, 255]);
+});
+
+test('détourage : un visage un peu transparent partout redevient plein', () => {
+  const { w, h, px } = portrait({ alpha: 230 });
+  assert.strictEqual(at(cleanCutout(w, h, px), w, 20, 15)[3], 255);
+});
+
+test('détourage : une image sans transparence ne change pas', () => {
+  const w = 8, h = 8, px = Buffer.alloc(w * h * 4);
+  for (let p = 0; p < w * h; p++) px.set([p * 3, 255 - p * 3, 120, 255], p * 4);
+  assert.deepStrictEqual(cleanCutout(w, h, px), px);
+});

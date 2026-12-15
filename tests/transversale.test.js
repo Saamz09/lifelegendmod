@@ -12,7 +12,7 @@ const ROOT = path.join(__dirname, '..');
 const world = require(path.join(ROOT, 'src/world/world.js'));
 const prompts = require(path.join(ROOT, 'src/ai/prompts.js'));
 const { TOUR_KIND, competitionStories, tourAngle, longViewAngle, debateAngle, clubWords, coverageOf, coverageProblems } = require(path.join(ROOT, 'src/world/competitionDesk.js'));
-const { worldFootball, worldStories, worldDebate, potmSummary, worldTotw } = require(path.join(ROOT, 'src/world/worldFootball.js'));
+const { worldFootball, worldStories, worldDebate, potmSummary, worldTotw, worldBrief } = require(path.join(ROOT, 'src/world/worldFootball.js'));
 const WORLD = 'le foot ailleurs';
 
 const desk = ['A. Lead', 'B. Tactique', 'C. Édito', 'D. Consultant', 'E. Reporter', 'F. Compétitions'].map((name) => ({ name, role: '' }));
@@ -197,6 +197,13 @@ test('football mondial : résultats, classements, buteurs, équipe type et joueu
   // Rien de neuf : rien.
   assert.strictEqual(worldFootball(scores, { since: '2026-11-07', today: '2026-11-08', seen: w.marks }), null);
   assert.strictEqual(worldFootball(scores, { today: '2026-11-07' }).since, '2026-10-31', 'première édition : les 7 derniers jours');
+  // « Contenu de base seulement » (retour d'un joueur, 2026-12-15) : rien des autres compétitions ; l'équipe type de son
+  // championnat reste, et rien n'est plus raconté du football ailleurs, ni dans le journal ni sur Kop.
+  const core = worldFootball(scores, { since: '2026-11-01', today: '2026-11-07', league: 'Ligue 2 BKT', core: true });
+  assert.deepStrictEqual([core.competitions, core.standouts], [[], []]);
+  assert.deepStrictEqual(Object.keys(core.awards), ['team_of_the_round_in_his_league'], 'ni le joueur du mois des autres championnats');
+  assert.deepStrictEqual([worldStories(core), worldBrief(core)], [[], null]);
+  assert.strictEqual(core.marks.month, '2026-10', 'le mois passe quand même');
 });
 
 test('relecture : la chronique d’une grande compétition nomme ses clubs', () => {

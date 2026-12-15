@@ -267,3 +267,59 @@ test('vestiaire : les coéquipiers peuvent nommer leur vrai jeu vidéo (sa deman
   assert.strictEqual(group.messages.at(-1).text, 'tournoi FIFA au club house ce soir');
   assert.doesNotMatch(prompts.editionSystem({ language: 'fr' }, { huddle: true }), /Never name a real video game/);
 });
+
+// ---- Les liens du groupe avec sa vie en ligne (demandés par un joueur le 2026-11-26) ----
+const { huddleLinks, notePostsSeen, dmGroupChat } = require(path.join(ROOT, 'src/world/huddle.js'));
+
+test('liens : ses posts Kop récents (une fois), ses messages privés avec des membres, la rumeur et son départ', () => {
+  const { state, group } = start();
+  state.feed = [
+    { id: 'p0', author: { isMe: true }, gameDate: '2026-09-01', text: 'trop ancien' },
+    { id: 'p1', author: { isMe: true }, gameDate: '2026-10-18', text: 'Quel match hier soir !', replies: [{}, {}] },
+    { id: 'p2', author: { handle: 'fan' }, gameDate: '2026-10-19', text: 'pas de lui' },
+    { id: 'p3', author: { isMe: true }, gameDate: '2026-10-19', text: 'Metz samedi, on sera prêts.' },
+  ];
+  state.dms = [
+    { kind: 'teammate', name: 'Enzo Basilio', messages: [{ who: 'me', text: 'tu viens au resto jeudi ?', gameDate: '2026-10-19', at: 2 }, { who: 'them', text: 'grave', gameDate: '2026-10-19', at: 3 }] },
+    { kind: 'teammate', name: 'Joueur Parti', messages: [{ who: 'me', text: 'salut', gameDate: '2026-10-19', at: 4 }] },
+    { kind: 'fan', name: 'Un Supporter', messages: [{ who: 'me', text: 'merci', gameDate: '2026-10-19', at: 5 }] },
+  ];
+  const links = huddleLinks(state, group, { rumour: { club: 'FC Metz', seen_on_kop: '@MercatoSecret' }, move: { club: 'RC Lens', effective_from: '2027-01-02' } });
+  assert.deepStrictEqual(links.his_kop_posts.map((p) => p.id), ['p1', 'p3']);
+  assert.strictEqual(links.his_kop_posts[0].replies, 2);
+  assert.deepStrictEqual(links.private_chats.map((c) => c.with), ['Enzo Basilio']);
+  assert.deepStrictEqual(links.private_chats[0].messages.map((m) => m.from), ['THE PLAYER', 'Enzo Basilio']);
+  assert.strictEqual(links.rumour_about_him.club, 'FC Metz');
+  assert.strictEqual(links.his_move.club, 'RC Lens');
+  notePostsSeen(group, links);
+  assert.strictEqual(huddleLinks(state, group).his_kop_posts, undefined);
+  // Rien à relier : pas de champ du tout.
+  assert.strictEqual(huddleLinks({ snapshot: state.snapshot, feed: [], dms: [] }, group), undefined);
+});
+
+test('liens : la sélection ne parle ni de la rumeur de son club ni de son transfert', () => {
+  const { state, group } = start();
+  const national = { ...group, scope: 'national', postsSeen: [] };
+  state.feed = [{ id: 'p1', author: { isMe: true }, gameDate: '2026-10-19', text: 'Fier d’être appelé !' }];
+  const links = huddleLinks(state, national, { rumour: { club: 'FC Metz' }, move: { club: 'RC Lens' } });
+  assert.deepStrictEqual(Object.keys(links), ['his_kop_posts']);
+});
+
+test('messages privés : le coéquipier connaît la fin de leur groupe Vestiaire', () => {
+  const { state, group } = start();
+  addMessage(group, { who: 'them', from: 'Enzo Basilio', text: 'qui vient au resto jeudi ?', gameDate: '2026-10-19' });
+  addMessage(group, { who: 'me', text: 'moi !', gameDate: '2026-10-19' });
+  const chat = dmGroupChat(state, 'Enzo Basilio');
+  assert.strictEqual(chat.group, 'AS Nancy Lorraine');
+  assert.deepStrictEqual(chat.recent.slice(-2).map((m) => [m.from, m.text]), [['Enzo Basilio', 'qui vient au resto jeudi ?'], ['THE PLAYER', 'moi !']]);
+  assert.strictEqual(dmGroupChat(state, 'Inconnu'), undefined);
+});
+
+test('consignes : les liens expliqués dans l’édition, les réponses du groupe et les messages privés', () => {
+  const ed = prompts.editionSystem({ language: 'fr' }, { huddle: true, huddleNational: true });
+  assert.match(ed, /his_kop_posts/);
+  assert.match(ed, /his_move, when present, always gets its goodbyes/);
+  assert.match(ed, /MEMORY\.huddle_national\.links/);
+  assert.match(prompts.huddleSystem({ language: 'fr' }), /rumour_about_him/);
+  assert.match(prompts.dmSystem({ language: 'fr' }), /THREAD\.group_chat/);
+});

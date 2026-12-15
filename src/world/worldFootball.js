@@ -62,8 +62,10 @@ function playersOfMonth(scores, month, { league = null } = {}) {
 
 // scores : le résultat de buildScores ; since : date de la dernière édition (sinon les 7 derniers jours) ; today : date
 // du jeu ; seen : ce qui a déjà été annoncé ({ month, rounds: { championnat: journée } }) ; league : son championnat.
+// core (réglage « Contenu de base seulement », retour d'un joueur 2026-12-15) : rien des autres compétitions ; restent
+// l'équipe type et le joueur du mois de son championnat, et le footballeur de l'année s'il est dans le classement.
 // Rend null s'il n'y a rien de neuf ; sinon le résumé, avec « marks » à retenir une fois l'édition parue.
-function worldFootball(scores, { since = null, today, seen = {}, league = null } = {}) {
+function worldFootball(scores, { since = null, today, seen = {}, league = null, core = false } = {}) {
   if (!scores?.comps?.length || !Array.isArray(scores.matches) || !today) return null;
   const from = since && since < today ? since : addDays(today, -7);
   const team = (ref) => scores.teams?.[ref]?.[0] || null;
@@ -72,7 +74,7 @@ function worldFootball(scores, { since = null, today, seen = {}, league = null }
   scores.matches.forEach((m, i) => {
     const [date, , ci, , h, a, gh, ga] = m;
     const c = scores.comps[ci];
-    if (!c || !c.big || c.mine || gh == null || ga == null || !(date > from && date <= today)) return;
+    if (core || !c || !c.big || c.mine || gh == null || ga == null || !(date > from && date <= today)) return;
     const home = team(h), away = team(a);
     if (!home || !away) return;
     const d = scores.details?.[i] || {};
@@ -116,15 +118,17 @@ function worldFootball(scores, { since = null, today, seen = {}, league = null }
 
   // Le joueur du mois : le mois fini, une seule fois.
   const prev = monthBefore(today.slice(0, 7));
-  const potm = seen.month !== prev && !(seen.month > prev) ? playersOfMonth(scores, prev, { league }) : null;
+  const potmAll = seen.month !== prev && !(seen.month > prev) ? playersOfMonth(scores, prev, { league }) : null;
+  const potmOwn = potmAll && core ? potmAll.leagues.filter((x) => x.competition === league) : null;
+  const potm = !core ? potmAll : potmOwn?.length ? { ...potmAll, overall: null, leagues: potmOwn } : null;
   // Le footballeur de l'année, la récompense du jeu (lue dans la sauvegarde) : la dernière décernée, une seule fois, et
   // seulement si elle est de cette année ou de la précédente (pas le palmarès d'avant la carrière).
-  const lastPoty = (scores.poty || [])[0];
+  const lastPoty = (scores.poty || []).filter((p) => !core || p.podium.some((x) => x[3]))[0];
   const year = Number(today.slice(0, 4));
   const poty = lastPoty && lastPoty.year >= year - 1 && seen.poty !== lastPoty.year && !(seen.poty > lastPoty.year) ? {
     year: lastPoty.year,
     ranking: lastPoty.podium.filter(([player]) => player).map(([player, ref, points, me], i) => ({ rank: i + 1, player, team: team(ref), points, ...(me ? { is_the_user: true } : {}) })),
-    ...((scores.poty || [])[1] ? { previous: { year: scores.poty[1].year, winner: scores.poty[1].podium[0]?.[0] || null, team: team(scores.poty[1].podium[0]?.[1]) } } : {}),
+    ...(!core && (scores.poty || [])[1] ? { previous: { year: scores.poty[1].year, winner: scores.poty[1].podium[0]?.[0] || null, team: team(scores.poty[1].podium[0]?.[1]) } } : {}),
   } : null;
   const awards = {
     ...(poty?.ranking.length ? { player_of_the_year: poty } : {}),
@@ -139,7 +143,7 @@ function worldFootball(scores, { since = null, today, seen = {}, league = null }
     standouts: standouts.slice(0, MAX_STANDOUTS).map(({ europe, ...s }) => s),
     competitions,
     ...(Object.keys(awards).length ? { awards } : {}),
-    marks: { month: potm ? prev : seen.month || null, rounds, poty: poty?.ranking.length ? poty.year : seen.poty || null },
+    marks: { month: potmAll ? prev : seen.month || null, rounds, poty: poty?.ranking.length ? poty.year : seen.poty || null },
   };
 }
 

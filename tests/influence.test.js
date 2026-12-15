@@ -280,6 +280,61 @@ test('style de jeu : sauvegarde agrandie, table des entraîneurs déplacée', ()
   assert.throws(() => styleInData(d, { clubRef: ref, values: wanted, coachTable: null }), /entraîneurs introuvables/);
 });
 
+// Les 3 curseurs (octets 41, 43, 44 après les consignes), vus en jeu le 2026-12-15 : la tactique affichée prend les
+// valeurs voulues, les autres bougent d'autant (la 2e de l'entraîneur et la B du club sont la variante défensive).
+test('style de jeu : les 3 curseurs, lus, chiffrés et écrits avec le décalage de la variante défensive', () => {
+  const { styleInData } = require(path.join(ROOT, 'src/save/influenceWrite.js'));
+  const { readStyle, styleCost, styleWithCost, maxStyleCost, styleChangesEn } = require(path.join(ROOT, 'src/save/playStyle.js'));
+  const ref = (4321 << 14) | 5, name = 0x133A38 + 0x258 * 5;
+  const d = Buffer.alloc(name + 0x258);
+  d.writeUInt32LE(ref, 0x50);
+  const tactic = (at, [a, b, c]) => { for (let p = 0; p < 3; p++) P433.copy(d, at + 33 * p); Buffer.from(STYLE_NOW).copy(d, at + 99); d[at + 140] = a; d[at + 142] = b; d[at + 143] = c; d[at + 141] = 2; };
+  d.write('Jong KAA Gent', 0x54);
+  const MAIN = [5, 6, 6], DEF = [6, 4, 7];
+  tactic(0x4B0, MAIN); tactic(0x550, DEF);
+  d.writeUInt32LE(5, name - 8);
+  const coach = [0x48, 0xE8, 0x188].map((t) => name - 0x10 + t);
+  [MAIN, DEF, MAIN].forEach((sl, k) => tactic(coach[k], sl));
+  const now = readStyle(d, coach[0]);
+  assert.deepStrictEqual(now, [...STYLE_NOW, ...MAIN]);
+  // Le coût : 1 par consigne, 1 à 3 par curseur selon les crans ; une table des chances qui tombe juste.
+  assert.strictEqual(styleCost([...STYLE_NOW, 6, 6, 6], now), 1);
+  assert.strictEqual(styleCost([...flip(STYLE_NOW, 2), 1, 10, 6], now), 2 + 2 + 2);
+  assert.strictEqual(maxStyleCost(now), 7 + 2 + 2 + 2);
+  for (let n = 0; n <= maxStyleCost(now); n++) assert.strictEqual(styleCost(styleWithCost(now, n), now), n, `coût ${n}`);
+  assert.strictEqual(styleWithCost(now, 14), null);
+  assert.deepStrictEqual(styleChangesEn([...STYLE_NOW, 5, 8, 6], now), ['defensive line: 8/10 (was 6/10)']);
+  // Écrits : 2, 9, 4 voulus (l'essai en jeu) ; la variante défensive suit, sans sortir de 1 à 10.
+  const r = styleInData(d, { clubRef: ref, values: [...STYLE_NOW, 2, 9, 4] });
+  const sl = (at) => readStyle(r.data, at).slice(7);
+  assert.deepStrictEqual([sl(coach[0]), sl(coach[1]), sl(coach[2]), sl(0x4B0), sl(0x550)], [[2, 9, 4], [3, 7, 5], [2, 9, 4], [2, 9, 4], [3, 7, 5]]);
+  let diff = 0; for (let i = 0; i < d.length; i++) if (d[i] !== r.data[i]) diff++;
+  assert.strictEqual(diff, 3 * 5, 'les 3 curseurs des 5 tactiques, pas un octet de plus');
+  const edge = styleInData(d, { clubRef: ref, values: [...STYLE_NOW, 1, 10, 6] }).data;
+  assert.deepStrictEqual([readStyle(edge, coach[0]).slice(7), readStyle(edge, 0x550).slice(7)], [[1, 10, 6], [2, 8, 7]]);
+  // Un ancien style à 7 valeurs n'écrit pas les curseurs.
+  const old = styleInData(d, { clubRef: ref, values: flip(STYLE_NOW, 1) });
+  assert.deepStrictEqual(readStyle(old.data, coach[1]), [...flip(STYLE_NOW, 1), ...DEF]);
+});
+
+test('style de jeu : un curseur se demande comme une consigne, et compte selon ses crans', () => {
+  const ctx = career();
+  const now = [...STYLE_NOW, 5, 6, 6];
+  syncInfluence(ctx.state, ctx.s, { formation: null, style: now, clubs: {} });
+  const one = assess('style', { values: flip(now, 1) }, ctx), nudge = assess('style', { values: [...STYLE_NOW, 5, 7, 6] }, ctx);
+  const far = assess('style', { values: [...STYLE_NOW, 5, 1, 6] }, ctx);
+  assert.deepStrictEqual([one.changes, nudge.changes, far.changes], [1, 1, 2]);
+  assert.ok(nudge.difficulty === one.difficulty && far.difficulty > nudge.difficulty, `${nudge.difficulty} = ${one.difficulty} < ${far.difficulty}`);
+  assert.strictEqual(assess('style', { values: [...STYLE_NOW, 5, 11, 6] }, ctx).blocked, 'unknown', 'un curseur va de 1 à 10');
+  assert.strictEqual(assess('style', { values: STYLE_NOW }, ctx).blocked, 'unknown', 'les curseurs sont lus : il faut les 10 réglages');
+  const wanted = [...STYLE_NOW, 5, 8, 6];
+  const { effect } = decide(ctx.state, ctx.s, 'style', { values: wanted }, { ...assess('style', { values: wanted }, ctx), chance: 100 }, ctx.aux);
+  Object.assign(effect, { status: 'applied', appliedOn: '2021-02-28' });
+  const news = syncInfluence(ctx.state, { ...ctx.s, gameDate: '2021-03-06' }, { formation: null, style: wanted, clubs: {} });
+  assert.strictEqual(effect.status, 'confirmed');
+  assert.deepStrictEqual(news[0].changes, ['defensive line: 8/10 (was 6/10)']);
+});
+
 test('style de jeu : lu et écrit dans une copie de la sauvegarde', { skip: !(fs.existsSync(SAVE) && fs.existsSync(KEY)) && 'fichiers de référence absents' }, (ctx) => {
   const { decryptSave, setSaveKeys } = require(path.join(ROOT, 'src/save/pesCrypt.js'));
   ctx.after(() => setSaveKeys([]));
@@ -288,7 +343,7 @@ test('style de jeu : lu et écrit dans une copie de la sauvegarde', { skip: !(fs
   const { readCareer } = require(path.join(ROOT, 'src/save/blReader.js'));
   const c = readCareer(SAVE);
   const now = c.teams.get(c.club.ref).style;
-  assert.ok(now && now.length === 7, 'le style du club est lu');
+  assert.ok(now && now.length === 10, 'le style du club est lu, curseurs compris');
   assert.ok([...c.teams.values()].every((t) => t.style), 'et celui de chaque club');
   const r = styleInData(decryptSave(fs.readFileSync(SAVE)).data, { clubRef: c.club.ref, values: flip(now, 7) });
   assert.deepStrictEqual(r.changes, ['consignes du club', 'consignes de l’entraîneur (3)']);

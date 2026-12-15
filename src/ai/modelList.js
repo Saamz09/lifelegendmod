@@ -44,7 +44,18 @@ async function getJson(url, headers, name, fetchImpl) {
 async function listModels({ provider, apiKey, baseUrl = '', fetchImpl = fetch }) {
   const p = PROVIDERS[provider];
   if (!p) throw new AIError(`Fournisseur inconnu : ${provider}`);
-  if (!apiKey && provider !== 'custom') throw new AIError("Aucune clé d'IA enregistrée. Ajoute-la dans les réglages.");
+  if (!apiKey && provider !== 'custom' && !p.keyless) throw new AIError("Aucune clé d'IA enregistrée. Ajoute-la dans les réglages.");
+  if (provider === 'ollama') {
+    // Les modèles téléchargés sur ce PC (ollama pull), donnés sans clé par Ollama à son adresse locale.
+    let body;
+    try {
+      body = await getJson(`${p.baseUrl}/api/tags`, {}, 'Ollama', fetchImpl);
+    } catch (err) {
+      if (err.network) throw new AIError('Ollama ne répond pas sur ce PC : ouvre Ollama, puis réessaie.', { network: true });
+      throw err;
+    }
+    return textModels(provider, (body.models || []).map((m) => m?.name || m?.model));
+  }
   if (provider === 'anthropic') {
     const client = new Anthropic({ apiKey, timeout: TIMEOUT, maxRetries: 1, fetch: fetchImpl });
     const ids = [];

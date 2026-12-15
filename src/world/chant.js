@@ -1,4 +1,5 @@
 'use strict';
+const { winnerOf, scoreLabel } = require('./matchResult');
 // Son chant de supporters (idée proposée le 2026-11-13, retenue pour la 1.1.0) : quand il devient le chouchou d'un club,
 // les supporters lui inventent un chant, une fois par club. Le code décide quand (un triplé, son but dans un derby gagné,
 // le vote du joueur du mois, trois matchs de suite avec un but) ; l'édition l'écrit, dans la même requête (le blog le
@@ -10,12 +11,12 @@ function chantDue(state, s, changes, { won_vote = false, derby = null } = {}) {
   if (ref == null || state.chants?.[ref]) return null;
   const club = s.club.name;
   const mine = (changes?.newResults || []).filter((r) => (r.home === club || r.away === club) && r.me);
-  const label = (r) => `${r.home} ${r.score[0]}-${r.score[1]} ${r.away}`;
+  const label = (r) => `${r.home} ${scoreLabel(r, 'en')} ${r.away}`;
   const hat = mine.find((r) => (r.me.goals || 0) >= 3);
   if (hat) return { why: `his hat-trick in ${label(hat)}` };
   if (derby?.status === 'just_played') {
     const r = mine.find((x) => x.date === derby.date && (x.me.goals || 0) > 0);
-    const won = r && (r.home === club ? r.score[0] > r.score[1] : r.score[1] > r.score[0]);
+    const won = r && winnerOf(r) === (r.home === club ? 'home' : 'away');
     if (won) return { why: `his goal in the derby win, ${label(r)} (${derby.name})` };
   }
   if (won_vote) return { why: "he has just been elected the fans' player of the month" };

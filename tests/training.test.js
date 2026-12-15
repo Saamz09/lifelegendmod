@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const { readTraining, skillForAi, SKILLS } = require(path.join(ROOT, 'src/save/training.js'));
+const { readTraining, trainingAt, skillForAi, SKILLS } = require(path.join(ROOT, 'src/save/training.js'));
 const { diffSnapshots, hasNews } = require(path.join(ROOT, 'src/world/snapshot.js'));
 const FIXTURES = process.env.LIFELEGEND_FIXTURES || path.join(__dirname, 'fixtures');
 const SAVE = path.join(FIXTURES, 'BL00000000'), KEY = path.join(FIXTURES, 'key.bin');
@@ -38,8 +38,35 @@ test('entraînement : barres, geste et poste en cours, comme sur l’écran du j
   assert.strictEqual(readTraining(save({ position: [5, 3] }), PROFILE).position.name, 'Milieu offensif', 'rang dans la fiche du joueur');
   assert.strictEqual(readTraining(save({ position: [13, 3] }), PROFILE).position.name, 'Gardien');
   assert.strictEqual(readTraining(save({ position: [14, 3] }), PROFILE).position.name, null, 'au-delà des 13 postes : inconnu');
-  assert.strictEqual(readTraining(save({ total: 30 }), PROFILE), null, 'les points ne font pas le total');
+  assert.strictEqual(readTraining(save({ total: 30 }), PROFILE).total, 30, 'les points peuvent ne pas faire le total (Robek : 42 pour 21)');
+  assert.strictEqual(readTraining(save({ skill: [60, 0], total: 30 }), PROFILE), null, 'ni la forme ni la somme');
   assert.strictEqual(readTraining(save({ bars: [9, 0, 0, 0, 0, 0, 0, 0], skill: [108, 6], position: [108, 6], total: 21 }), PROFILE), null, 'barre au-delà de 6');
+});
+
+// Sauvegarde agrandie par des modules : la fiche est ailleurs et le bloc n'est plus à l'écart habituel.
+const MOD_PLAYER = 0x100;
+function modSave(blocks, size = 0x220000) {
+  const d = Buffer.alloc(size);
+  for (let i = 0; i < size; i += 7) d[i] = (i * 31) & 0xff; // du bruit, pour que la forme seule départage
+  for (const [gap, bytes] of blocks) { Buffer.alloc(0x14).copy(d, MOD_PLAYER + gap); Buffer.from(bytes).copy(d, MOD_PLAYER + gap); }
+  return d;
+}
+// Les octets de l'écran Entraînement : 8 barres, points geste, points poste, restants, total, geste (u8 + 3 zéros), poste.
+const HIS = [4, 4, 4, 0, 4, 4, 0, 0, 0, 0, 1, 21, 108, 0, 0, 0, 108];
+const ROBEK = [6, 6, 6, 0, 6, 6, 6, 0, 6, 0, 0, 21, 106, 0, 0, 0, 108];
+
+test('entraînement : sauvegarde agrandie par des modules, bloc à sa place GigaPack ou cherché par sa forme', () => {
+  assert.strictEqual(trainingAt(modSave([[0x11BF48, HIS]]), MOD_PLAYER), MOD_PLAYER + 0x11BF48, 'place GigaPack');
+  const robek = readTraining(modSave([[0x11BF48, ROBEK]]), MOD_PLAYER - 48);
+  assert.deepStrictEqual(Object.values(robek.focus), [6, 6, 6, 0, 6, 6, 6, 0]);
+  assert.deepStrictEqual([robek.skill.code, robek.skill.points, robek.position, robek.remaining, robek.total], [106, 6, null, 0, 21],
+    'lu tel quel, même si les points ne font pas le total');
+  assert.strictEqual(trainingAt(modSave([[0x1F0000, HIS]]), MOD_PLAYER), MOD_PLAYER + 0x1F0000, 'une seule forme : retenue');
+  assert.strictEqual(trainingAt(modSave([[0x1F0000, HIS], [0x200000, ROBEK]]), MOD_PLAYER), -1, 'deux formes : on ne devine pas');
+  assert.strictEqual(trainingAt(modSave([]), MOD_PLAYER), -1, 'aucune');
+  assert.strictEqual(readTraining(modSave([]), MOD_PLAYER - 48), null);
+  const broken = [...HIS]; broken[14] = 3;
+  assert.strictEqual(trainingAt(modSave([[0x1F0000, broken]]), MOD_PLAYER), -1, 'champ du geste pas à zéro : pas la forme');
 });
 
 // Instantané minimal pour diffSnapshots.

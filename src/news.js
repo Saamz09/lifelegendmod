@@ -8,6 +8,19 @@ const { compareVersions } = require('./update');
 
 const NEWS = [
   {
+    version: '1.4.0',
+    items: [
+      { icon: 'sparkles', title: 'LifeStyle : ta vie hors du terrain', text: 'Un nouvel espace : ton argent et tes placements, une boutique aux vraies marques, tes proches, ta vie amoureuse et un bilan à chaque fin de saison. Tes décisions (une soirée la veille d’un match, un club qui t’approche en secret…) font réagir la presse, Kop et ton club.' },
+      { icon: 'clipboard', title: 'Influence refaite, avec un onglet Tactique', text: 'Influence a sa place dans la barre de gauche. L’onglet Tactique montre le plan de jeu de ton club : 7 consignes et 3 curseurs à demander à ton entraîneur. Ce qu’il accepte, un repos ou un bonus de points d’entraînement peut s’écrire dans le jeu, avec une copie de ta sauvegarde.' },
+      { icon: 'hashtag', title: 'Kop devient une communauté', text: 'Les supporters de ton club ont leur communauté, comme sur X. Les stars du football réagissent à tes posts, tu peux écrire en privé à n’importe quel joueur du jeu, et des journalistes inspirés de figures connues suivent ton championnat, Fabrizio Romani en tête pour le mercato.' },
+      { icon: 'pencil', title: 'La Licence : l’histoire de ton joueur créé', text: 'Un questionnaire, de sa naissance à son premier vestiaire : sa famille, sa première licence, ses rêves, son caractère. L’IA en écrit son histoire, que la presse tient pour vraie, et ses rêves sont suivis toute sa carrière.' },
+      { icon: 'bolt', title: 'L’IA sur ton PC avec Ollama', text: 'Le modèle gemma4 tourne sur ton ordinateur, gratuitement et sans clé. Il peut aussi prendre le relais quand ton IA habituelle ne peut plus écrire (Réglages › Intelligence artificielle).' },
+      { icon: 'mic', title: 'Presse, coéquipiers et proches', text: 'Ton coach t’emmène parfois en conférence d’avant-match, un coéquipier t’accompagne après le match, et chacun a son caractère dans les médias. Ta famille et ton ami d’enfance t’écrivent, et tu peux écrire le premier dans Mails.' },
+      { icon: 'trophy', title: 'Panthéon : score, succès et retraite', text: 'Un score de carrière sur 1000 avec ses paliers, 26 succès, ta retraite racontée jusqu’à l’épilogue « Cinq ans plus tard », et une nouvelle carrière qui peut être le fils ou le protégé de l’ancienne.' },
+      { icon: 'check', title: 'Plus fidèle à ta sauvegarde', text: 'Les prolongations et les tirs au but, l’ordre des buts, le titre fêté dès qu’il est mathématiquement acquis, toutes les équipes de Football Life 2027 avec leur écusson, l’Apertura et la Clausura, les dates du mercato.' },
+    ],
+  },
+  {
     version: '1.3.0',
     items: [
       { icon: 'language', title: 'LifeLegend parle russe et vietnamien', text: 'Deux nouvelles langues : русский et Tiếng Việt, pour l’interface, les textes de LifeLegend et tout ce que l’IA écrit. À choisir dans Réglages › Apparence.' },

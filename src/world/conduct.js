@@ -8,9 +8,11 @@
 // Le temps apaise : sans nouvel écart, les points s'effacent au bout de deux semaines de jeu et chaque mois enlève un palier.
 
 const { postTexts } = require('./postTexts');
+const { triggerFor } = require('./coachStyle');
 
 const TARGETS = ['coach', 'teammates', 'club'];
 const SOURCES = ['press', 'kop', 'huddle'];
+// Un écart de sa vie hors du terrain (src/world/lifestyleEvents.js) : pas des mots, un comportement ; public ou non.
 const WEIGHT = [0, 1, 3, 5];                  // un écart de niveau 1, 2 ou 3 → des points
 const TRIGGER = 3;                            // points qui déclenchent le palier suivant
 const POINTS_DAYS = 14, CALM_DAYS = 30, KEEP = 40;
@@ -57,6 +59,35 @@ function recordConduct(state, raw, { source, text, gameDate }) {
   return incident;
 }
 
+// Un écart de sa vie hors du terrain (LifeStyle, étape 3) : une décision qui s'est vue, ou une discipline au plus bas.
+// quote : « titre de la décision : sa réponse ». Il compte comme les autres écarts (points, paliers), visant le club.
+function recordLifeIncident(state, { level, quote, public: isPublic = false, gameDate }) {
+  const lvl = Math.max(1, Math.min(3, Math.round(Number(level) || 0)));
+  if (!gameDate) return null;
+  const c = ensureConduct(state);
+  settle(c, gameDate);
+  const incident = { date: gameDate, source: 'lifestyle', level: lvl, target: 'club', quote: String(quote || '').slice(0, 200), public: Boolean(isPublic), counted: false };
+  c.incidents = [...c.incidents, incident].slice(-KEEP);
+  c.points += WEIGHT[lvl];
+  c.lastIncident = gameDate;
+  c.calmFrom = gameDate;
+  return incident;
+}
+
+// Il refuse le repos que le coach lui impose (src/world/bench.js, son choix du 2026-12-09 « 2b ») : le coach le prend
+// mal. Un petit écart privé (niveau 1) envers le coach : la relation se tend, comme les autres écarts.
+function recordRestRefusal(state, { quote, gameDate }) {
+  if (!gameDate) return null;
+  const c = ensureConduct(state);
+  settle(c, gameDate);
+  const incident = { date: gameDate, source: 'rest', level: 1, target: 'coach', quote: String(quote || '').slice(0, 200), public: false, counted: false };
+  c.incidents = [...c.incidents, incident].slice(-KEEP);
+  c.points += WEIGHT[1];
+  c.lastIncident = gameDate;
+  c.calmFrom = gameDate;
+  return incident;
+}
+
 // La relation du moment avec chacun (coach, coéquipiers, club), d'après les écarts des deux derniers mois et le palier.
 function relationOf(state, date) {
   const c = state.conduct;
@@ -94,13 +125,16 @@ function conductAtSync(state, snapshot, { language = 'fr', newId, director = nul
     c.pending = null;
   }
   settle(c, date);
-  if (c.points < TRIGGER || c.pending) return out;
+  // L'exigeant réagit à 2 points, le protecteur à 4, les autres à 3 (src/world/coachStyle.js).
+  if (c.points < triggerFor(snapshot.club?.coach || snapshot.coaches?.mine, TRIGGER) || c.pending) return out;
 
   const incidents = c.incidents.filter((x) => !x.counted);
   if (!incidents.length) { c.points = 0; return out; }
   const target = mainTarget(incidents);
   const quotes = incidents.slice(-3).map(({ source, quote, date: d }) => ({ source, quote, date: d }));
-  const isPublic = incidents.some((x) => x.source !== 'huddle');
+  // Public : dit en conférence ou sur Kop, ou une décision de sa vie qui s'est vue (LifeStyle).
+  const isPublic = incidents.some((x) => (typeof x.public === 'boolean' ? x.public : x.source !== 'huddle'));
+  const life = quotes.at(-1)?.source === 'lifestyle';
   const P = postTexts(language), L = P.conduct;
   const club = snapshot.club?.name || '';
   const stage = c.stage + 1;
@@ -118,7 +152,7 @@ function conductAtSync(state, snapshot, { language = 'fr', newId, director = nul
     if (!coach) return out;
     out.change = { kind: 'warning', target, quotes, public: isPublic, next: 'left out of the squad for one match' };
     out.mail = { id: newId(), from: coach, role: 'coach', club, subject: L.warningSubject(), unread: true, closed: false, conduct: 'warning',
-      messages: [{ who: 'them', body: L.warning({ quote: quotes.at(-1), target }), gameDate: date }] };
+      messages: [{ who: 'them', body: (life ? L.warningLife : L.warning)({ quote: quotes.at(-1), target }), gameDate: date }] };
   } else {
     const count = stage === 2 ? 1 : 2;
     const upcoming = (snapshot.fixtures || []).filter((f) => !f.played && f.date >= date).sort((a, b) => a.date.localeCompare(b.date)).slice(0, count);
@@ -127,7 +161,7 @@ function conductAtSync(state, snapshot, { language = 'fr', newId, director = nul
     c.pending = { id: newId(), decided: date, count, matches, days: daysBetween(date, matches.at(-1).date) + 1, applied: null, target, quotes, public: isPublic };
     out.change = { kind: 'left_out', matches: matches.map(({ id, ...m }) => m), target, quotes, public: isPublic };
     out.mail = { id: newId(), from: director || club, role: 'club', club, subject: L.leftOutSubject(count), unread: true, closed: false, conduct: c.pending.id,
-      messages: [{ who: 'them', body: L.leftOut({ quote: quotes.at(-1), labels: matches.map((m) => `${m.home} – ${m.away}, ${P.date(m.date, { weekday: 'long', day: 'numeric', month: 'long' })}`) }), gameDate: date }] };
+      messages: [{ who: 'them', body: (life ? L.leftOutLife : L.leftOut)({ quote: quotes.at(-1), labels: matches.map((m) => `${m.home} – ${m.away}, ${P.date(m.date, { weekday: 'long', day: 'numeric', month: 'long' })}`) }), gameDate: date }] };
   }
   incidents.forEach((x) => { x.counted = true; });
   c.points = 0;
@@ -159,4 +193,4 @@ function conductFacts(state, date) {
   };
 }
 
-module.exports = { SANCTIONS_IN_GAME, ensureConduct, recordConduct, relationOf, conductAtSync, conductFacts, sanctionActive, endedRecently, settle, TRIGGER, WEIGHT };
+module.exports = { SANCTIONS_IN_GAME, ensureConduct, recordConduct, recordLifeIncident, recordRestRefusal, relationOf, conductAtSync, conductFacts, sanctionActive, endedRecently, settle, TRIGGER, WEIGHT };

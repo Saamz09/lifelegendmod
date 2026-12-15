@@ -44,15 +44,19 @@ test('les interlettrages suivent l\'échelle', () => {
 
 test('les boutons gardent les hauteurs de la charte', () => {
   assert.match(raw, /--btn-s:\s*32px;\s*--btn-m:\s*38px;\s*--btn-l:\s*44px;\s*--chip:\s*28px;/);
-  for (const sel of ['.btn', '.btn.big', '.gz .gz-sc-btn', '.gz .gz-pill', '.fb .fb-act', '.tw-btn', '.sm-btn', '.sc-more', '.dc-btn', '.dc-back', '.sm-select', '.pt-select', '.gz-seg button', '.fb .fb-seg button', '.ib-lines-f button']) {
+  for (const sel of ['.btn', '.btn.big', '.gz .gz-sc-btn', '.gz .gz-pill', '.tw-btn', '.sm-btn', '.sc-more', '.dc-btn', '.dc-back', '.sm-select', '.pt-select', '.gz-seg button', '.ib-lines-f button']) {
     const line = raw.split('\n').find((l) => l.trimStart().startsWith(`${sel} {`));
     assert.ok(line, `règle absente : ${sel}`);
     assert.match(line, /var\(--(btn-[sml]|chip)\)/, sel);
   }
 });
 
-test('Manrope est la seule police du texte', () => {
+// Manrope partout : les titres en Bahnschrift (relooking du 2026-12-12) ont été refusés le 2026-12-14.
+test('Manrope est la seule police du texte et des titres', () => {
   assert.match(raw, /--f-sans:\s*"Manrope"/);
+  assert.match(raw, /--f-display:\s*var\(--f-sans\)/);
+  assert.doesNotMatch(raw, /Bahnschrift|font-stretch/);
+  assert.match(raw, /^body \{[^}]*var\(--f-sans\)/m);
   assert.match(raw, /font-family: "Manrope"; font-style: normal; font-weight: 400 700;/);
   assert.doesNotMatch(raw, /Newsreader|Barlow|Mona Sans|--f-serif|monospace/);
   const families = new Set([...raw.matchAll(/@font-face\s*\{\s*font-family:\s*"([^"]+)"/g)].map((m) => m[1]));

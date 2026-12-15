@@ -1,10 +1,11 @@
-LifeLegend 1.3.0 — mode d'emploi
+LifeLegend 1.4.0 — mode d'emploi
 =======================================
 
 LifeLegend lit ta sauvegarde Become a Legend de SP Football Life 2027 et en tire un monde qui réagit à chaque match :
-un quotidien national (La Transversale), le blog des supporters de ton club, un réseau social (Kop), une boîte mail
-(Mails : ton agent, ton coach, la presse, tes proches), le groupe privé de ton club (Vestiaire), un site de statistiques
-(Scoreline) et ta page d'encyclopédie (Panthéon).
+un quotidien national (La Transversale, ou le nom que tu lui donnes), un réseau social (Kop, avec la communauté des
+supporters de ton club), une boîte mail (Mails : ton agent, ton coach, la presse, tes proches), ton dossier de carrière
+et Influence (convaincre ton entraîneur et ton club), le groupe privé de ton club (Vestiaire), ta vie hors du terrain
+(LifeStyle), un site de statistiques (Scoreline) et ta page d'encyclopédie (Panthéon).
 
 LIFELEGEND EST UNE FICTION. Les vrais joueurs, entraîneurs et clubs viennent de ton jeu, mais tout ce qu'on leur fait
 dire ou faire (citations, posts, réactions, mails) est écrit par l'IA : ce ne sont pas leurs propos. Ne présente
@@ -15,25 +16,22 @@ Konami, Football Life, les clubs, les compétitions ni les joueurs.
 
 NOUVEAU DANS CETTE VERSION
 --------------------------
-- Une nouvelle version ne passe plus inaperçue : à l'ouverture, une petite fenêtre l'annonce, avec le lien pour la
-  télécharger (décochable dans Réglages › À propos).
-- Les emojis sur Kop : le clavier du Vestiaire, sous le champ de post et sous tes réponses.
-- Ta blessure compte : La Transversale lui consacre un article, ton entraîneur ou le médecin du club t'écrit, le
-  Vestiaire, Kop et le blog des supporters en parlent, et ton retour est salué.
-- Les carrières faites avec FL Mod Studio et un joueur créé sont lues (avant : « fiche introuvable »).
-- Plus de « Invalid time value » à la synchro : la date de la sauvegarde est lue quelle que soit la langue du jeu.
-
-Dans la 1.1.0 :
-- Un rival pour la saison : « le duel » dans La Transversale, Kop qui débat « lui ou toi ? », un onglet Rival dans
-  Scoreline.
-- Les derbys, les retrouvailles avec un ancien club, le joueur du mois de ton club élu par les supporters, et ton chant
-  de supporters quand tu deviens leur chouchou.
-- Les rumeurs reprises par la presse (ton agent confirme ou dément) et l'interview exclusive, environ une fois par mois.
-- Partager en image un article, un post Kop ou une carte de Scoreline, prêt à coller sur X ou Discord ; le comparateur
-  de joueurs dans Scoreline.
-- La synchro de secours : quand le quota gratuit d'IA du jour est épuisé, tout ce qui se fait sans IA est gardé.
-- Les sauvegardes agrandies par des modules du jeu (FL Mod Studio, GigaPack…) sont lues.
-- Les questions de la conférence de presse arrivent dans la langue choisie.
+- LifeStyle : ta vie hors du terrain. Ton argent et tes placements, une boutique aux vraies marques, tes proches, ta
+  vie amoureuse, un bilan à chaque fin de saison, et des décisions qui font réagir la presse, Kop et ton club.
+- Influence a sa page, avec un onglet Tactique : le plan de jeu de ton club (7 consignes et 3 curseurs) à demander à
+  ton entraîneur. Ce qu'il accepte, un repos ou un bonus de points d'entraînement peut s'écrire dans le jeu.
+- Kop devient une communauté : celle des supporters de ton club, les stars du football qui réagissent à tes posts, des
+  messages privés à n'importe quel joueur du jeu, des journalistes « clins d'œil » dans 12 pays.
+- La Licence : l'histoire de ton joueur créé, de sa naissance à son premier vestiaire, écrite par l'IA ; ses rêves
+  sont suivis toute sa carrière.
+- Ollama : l'IA sur ton PC, gratuite et sans clé, ou en relais quand ton IA habituelle ne peut plus écrire.
+- Conférence d'avant-match avec ton coach, un coéquipier en salle de presse, le caractère de tes coéquipiers, les mails
+  de ta famille et de ton ami d'enfance.
+- Panthéon : un score de carrière sur 1000, 26 succès, ta retraite racontée, l'héritier d'une ancienne carrière.
+- Plus fidèle à ta sauvegarde : prolongations et tirs au but, ordre des buts, titre fêté dès qu'il est acquis, toutes
+  les équipes de Football Life 2027 avec leur écusson, Apertura et Clausura, dates du mercato.
+Le détail de chaque version est dans CHANGELOG.md. À l'ouverture, une fenêtre « Nouveautés » le résume aussi
+(Réglages › À propos pour la revoir).
 
 
 CE QU'IL TE FAUT
@@ -45,15 +43,18 @@ CE QU'IL TE FAUT
   sur le site de PES Smoke Patch, rubrique « Edit File Encryption », lien « Download FL27 Encryption Key » :
   https://www.pessmokepatch.com/p/customizations-and-mods.html
   Sans elle, ta sauvegarde reste verrouillée. PES 2021 n'en a pas besoin.
-- Une clé d'IA. Gratuites : Google AI Studio (https://aistudio.google.com) ou Groq (https://console.groq.com).
-  Payantes : Anthropic (Claude), OpenAI, Mistral AI, DeepSeek, xAI (Grok), Cerebras, OpenRouter, ou tout service
-  compatible OpenAI.
-- Une connexion Internet pendant les synchros.
+- Une IA pour écrire ton monde :
+  - une clé gratuite : Google AI Studio (https://aistudio.google.com) ou Groq (https://console.groq.com) ;
+  - ou une clé payante : Anthropic (Claude), OpenAI, Mistral AI, DeepSeek, xAI (Grok), Cerebras, OpenRouter, ou tout
+    service compatible OpenAI ;
+  - ou, sans clé, Ollama sur ton PC (https://ollama.com), gratuit, avec le modèle gemma4:12b (environ 8 Go à
+    télécharger avec la commande « ollama pull gemma4:12b »). Il écrit moins bien que Gemini, mais sans quota.
+- Une connexion Internet pendant les synchros (sauf avec Ollama seul).
 
 
 INSTALLER
 ---------
-1. Décompresse le dossier LifeLegend-1.3.0-win-x64 où tu veux (Documents, Bureau, une clé USB…), mais pas dans
+1. Décompresse le dossier LifeLegend-1.4.0-win-x64 où tu veux (Documents, Bureau, une clé USB…), mais pas dans
    « Program Files ». Rien n'est installé dans Windows.
 2. Lance LifeLegend.exe.
 3. Windows peut afficher « Windows a protégé votre ordinateur » : LifeLegend n'est pas signé numériquement.
@@ -67,43 +68,53 @@ Une fenêtre de configuration te guide :
 1. Ta sauvegarde : dans le jeu, lance Vers une Légende, crée ton joueur et sauvegarde ta carrière. LifeLegend cherche
    tes carrières dans Documents\SPGAME\Football Life\2027\save. Choisis la tienne (BL00000000 pour « Vers une Légende
    01 », BL00000001 pour la 02…). Si elle est verrouillée, ajoute la clé de sauvegarde avec le bouton qui s'affiche.
-2. L'IA qui écrit ton monde : choisis le fournisseur, colle ta clé.
-3. Ton joueur : si tu veux, dis s'il est créé ou réel, et écris la biographie de ton joueur créé.
-4. Clique sur « Publier la première édition ». La première synchro prend quelques minutes : l'IA écrit toute la
+2. Ton jeu : le dossier du jeu (pour les noms des joueurs et les écussons), trouvé tout seul ou à choisir, et
+   l'écriture dans la sauvegarde (décochée : laisse-la ainsi si tu ne veux prendre aucun risque).
+3. Ta clé d'IA : choisis le fournisseur, colle ta clé (rien à coller avec Ollama).
+4. Sa biographie : dis si ton joueur est créé ou réel. Pour un joueur créé, La Licence te pose ses questions et l'IA
+   écrit son histoire. Tu peux aussi le faire plus tard : Réglages › Ton joueur › Ton histoire.
+5. Clique sur « Publier la première édition ». La première synchro prend quelques minutes : l'IA écrit toute la
    première édition.
-La langue se change dans les Réglages (la roue dentée en haut à droite). Elle vaut pour l'interface et pour tout ce que
-l'IA écrit.
+La langue se change dans les Réglages (la roue dentée en haut à droite), onglet Apparence. Elle vaut pour l'interface
+et pour tout ce que l'IA écrit.
 
 
 ENSUITE
 -------
-- Après chaque match : sauvegarde dans le jeu, puis synchronise avec le bouton doré en bas à gauche. Sans nouveauté, aucune requête n'est envoyée à l'IA.
-- Synchro automatique (Réglages › Ta sauvegarde) : LifeLegend synchronise tout seul dès que le jeu sauvegarde.
+- Après chaque match : sauvegarde dans le jeu, puis synchronise avec le bouton doré en bas à gauche. Sans nouveauté,
+  aucune requête n'est envoyée à l'IA.
+- Synchro automatique (Réglages › Sauvegarde) : LifeLegend synchronise tout seul dès que le jeu sauvegarde.
   Active aussi la sauvegarde automatique du jeu pour ne plus rien avoir à faire.
 - Sur Kop, tu peux poster quand tu veux : les réponses arrivent tout de suite.
-- Après tes matchs, les journalistes t'attendent parfois en conférence de presse : une fenêtre s'ouvre sur La Transversale.
+- Avant et après certains matchs, les journalistes t'attendent en conférence de presse : une fenêtre s'ouvre sur
+  La Transversale.
+- Ce que tu demandes à ton entraîneur ou à ton club passe par Influence ; leurs réponses arrivent dans Mails.
 
 
 TA SAUVEGARDE ET TES DONNÉES
 ----------------------------
-- LifeLegend LIT ta sauvegarde, il ne la modifie pas. Seules exceptions, désactivées par défaut : la « Réorientation
-  d'offres » (expérimentale) et « Influence : effets réels dans le jeu » (formation et style de jeu vérifiés dans
-  Football Life 2027, transfert expérimental), dans Réglages › Ta sauvegarde. Si tu les actives, LifeLegend peut écrire dans ta sauvegarde (jeu fermé uniquement) et en garde une copie. Laisse-les décochées
-  si tu ne veux prendre aucun risque.
-- Quand ton club te met à l'écart pour tes propos, le bouton « Appliquer dans le jeu » sous son mail écrit ta
-  suspension (1 ou 2 matchs) dans ta sauvegarde, comme après un carton rouge. Rien n'est écrit si tu ne cliques pas.
+- LifeLegend LIT ta sauvegarde. Il n'y écrit que dans les cas suivants, toujours jeu fermé et avec une copie de ta
+  sauvegarde à chaque fois :
+  - quand tu cliques sur « Appliquer dans le jeu » sous un mail de ton club ou de ton coach : ta mise à l'écart
+    (1 ou 2 matchs, comme après un carton rouge), un repos ou le banc (ton coach règle tes postes dans « Poste
+    préféré »), ton bonus de points d'entraînement. Rien n'est écrit si tu ne cliques pas ;
+  - avec l'option « Influence : effets réels dans le jeu » (Réglages › Sauvegarde, décochée par défaut) : une
+    formation ou une tactique (consignes et curseurs) acceptées par ton entraîneur, quand tu cliques sur « Écrire dans
+    le jeu » (Influence › Décisions) ; un transfert accepté par ton club (expérimental) ;
+  - avec l'option « Réorientation d'offres » (expérimentale, décochée par défaut) : une vraie offre reçue dans le jeu,
+    passée au nom d'un autre club par ton agent.
 - Une sauvegarde agrandie par des modules du jeu (FL Mod Studio, GigaPack…) est lue normalement. LifeLegend n'y écrit
-  que le style de jeu accepté par ton entraîneur et la suspension d'une mise à l'écart (essayés en jeu sur le
-  GigaPack) ; le reste n'y est jamais écrit, même avec ces options cochées.
+  que la tactique, la mise à l'écart, les points d'entraînement et le repos ; jamais la formation, les transferts ni
+  les offres, même avec ces options cochées.
 - Tes réglages et tes carrières sont dans %APPDATA%\LiveTweet\data (colle ce chemin dans l'Explorateur).
 - Ta clé d'IA est chiffrée avec ton compte Windows et n'est envoyée qu'au fournisseur choisi. Ta clé de sauvegarde reste
   sur ce PC et n'est envoyée nulle part.
 - À chaque synchro, LifeLegend envoie à ce fournisseur les faits de ta carrière (matchs, statistiques, noms des
-  joueurs et des clubs) et tes posts, pour qu'il écrive. Ce que tu écris sur Kop, dans Mails et dans le Vestiaire lui est
-  envoyé aussi, pour qu'on te réponde. Si tu dictes une réponse en conférence de presse, ta voix part chez Google
-  (Gemini) pour être transcrite, et seulement quand tu utilises le micro. À l'ouverture, LifeLegend demande aussi à sa
-  page GitHub le numéro de la dernière version, sans rien envoyer de toi (décochable dans Réglages › À propos). Rien
-  d'autre ne quitte ton ordinateur.
+  joueurs et des clubs) et tes posts, pour qu'il écrive. Ce que tu écris sur Kop, dans Mails, dans le Vestiaire et dans
+  La Licence lui est envoyé aussi, pour qu'on te réponde. Avec Ollama, tout reste sur ton PC. Si tu dictes une réponse
+  en conférence de presse, ta voix part chez Google (Gemini) pour être transcrite, et seulement quand tu utilises le
+  micro. À l'ouverture, LifeLegend demande aussi à sa page GitHub le numéro de la dernière version, sans rien envoyer
+  de toi (décochable dans Réglages › À propos). Rien d'autre ne quitte ton ordinateur.
 - LifeLegend ne contient aucun fichier du jeu : noms, écussons, visages et chaussures sont lus dans ton jeu et restent chez toi.
 
 
@@ -117,7 +128,7 @@ LifeLegend.
 
 DÉSINSTALLER
 ------------
-Supprime le dossier LifeLegend-1.3.0-win-x64, et si tu veux effacer tes carrières, le dossier %APPDATA%\LiveTweet.
+Supprime le dossier LifeLegend-1.4.0-win-x64, et si tu veux effacer tes carrières, le dossier %APPDATA%\LiveTweet.
 
 
 SI QUELQUE CHOSE NE VA PAS
@@ -125,11 +136,14 @@ SI QUELQUE CHOSE NE VA PAS
 - « Clé refusée » : vérifie ta clé d'IA dans les réglages.
 - Modèles surchargés : c'est passager, réessaie dans quelques minutes. LifeLegend change déjà de modèle tout seul.
 - Quota du jour épuisé : une clé Google gratuite a une limite de requêtes par jour, renouvelée vers 9 h (heure de Paris).
-  En attendant, tu peux prendre une clé Groq, gratuite elle aussi.
-- Aucune sauvegarde trouvée : dans Réglages › Ta sauvegarde, « Choisir un autre fichier… ».
+  En attendant, tu peux prendre une clé Groq, gratuite elle aussi, ou cocher « Relais sur ton PC » (Réglages ›
+  Intelligence artificielle) si Ollama est installé.
+- La synchro est lente ou l'IA est souvent surchargée : coche « Contenu de base seulement » (Réglages › Intelligence
+  artificielle). LifeLegend ne raconte plus que toi, ton club et ton championnat.
+- Aucune sauvegarde trouvée : Réglages › Sauvegarde › « Choisir un autre fichier… ».
 - « Sauvegarde verrouillée » : il manque la clé de sauvegarde de Football Life 2027 (voir CE QU'IL TE FAUT).
-- Noms des joueurs absents : Réglages › Noms des joueurs › « Choisir le dossier du jeu… » (celui de Football Life,
-  ou de PES 2021).
+- Noms des joueurs absents : Réglages › Sauvegarde › Noms des joueurs › « Choisir le dossier du jeu… » (celui de
+  Football Life, ou de PES 2021).
 - Un problème : Réglages › À propos › « Préparer le rapport ». LifeLegend enregistre un fichier texte (version,
   réglages utiles, derniers messages d'erreur), sans ta clé d'IA, ton adresse e-mail ni tes textes. Relis-le, puis
   envoie-le avec ta version du jeu et ce que tu faisais. Rien ne part tout seul.
@@ -138,4 +152,5 @@ SI QUELQUE CHOSE NE VA PAS
 LICENCE
 -------
 LifeLegend est publié sous licence MIT (LICENSE.txt). Polices, icônes, mises en page reprises et logiciels inclus
-ont leurs propres licences : THIRD-PARTY-NOTICES.txt, LICENSE.electron.txt et LICENSES.chromium.html.
+ont leurs propres licences : THIRD-PARTY-NOTICES.txt, LICENSE.electron.txt et LICENSES.chromium.html. Les photos de
+la boutique de LifeStyle viennent de pngimg.com (CC BY-NC 4.0) et de pngegg.com : usage non commercial seulement.

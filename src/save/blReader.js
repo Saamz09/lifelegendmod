@@ -10,11 +10,13 @@ const { readPlayerProfile } = require('./playerProfile');
 const { readPhase } = require('./formations');
 const { readStyle } = require('./playStyle');
 const { readTraining } = require('./training');
-const { saveLayout } = require('./layout');
+const { readPreferredPositions } = require('./preferredPositions');
+const { saveLayout, DAY_TAIL } = require('./layout');
 
 const TEAM_STRIDE = 0x690;      // bloc équipe : ref u32 à +0x50, nom à +0x54, sigle à +0x9A, stade à +0xA0
 const ROSTER_OFFSET = 0x19C;    // effectif : paires [u32 numéro interne][u32 id joueur], 40 places au plus
 const ROSTER_MAX = 40;
+const SHIRTS_OFFSET = 0x2EA;  // numéros de maillot : u16 par place de l'effectif, dans le même ordre (influenceWrite.js les écrit)
 const rosterIdOk = (id) => (id >= 1000 && id < 4000000) || (id >= 0x80000000 && id - 0x80000000 < 4000000);
 const TACTIC_A = 0x4B0;         // tactiques A et B du club (+0x4B0, +0x550) : 3 phases de 33 octets puis 61 octets de réglages
 const COACH_TABLE = 0x133A38;   // nom de l'entraîneur de l'équipe 0 ; slot u32 à nom-8
@@ -97,10 +99,15 @@ function headerDates(text) {
 
 function readTeams(d, L) {
   const teams = new Map();
-  for (let k = 0; k < 4096; k++) {
+  // Le jeu de base a 4 096 places ; une sauvegarde agrandie en a plus (Football Life 2027 : 5 225 équipes, signalé le
+  // 2026-11-30 : 125 compétitions sans noms d'équipes dans Scoreline). Au-delà des 4 096, la table continue tant que
+  // chaque fiche a un nom et porte son propre numéro de place (les 14 bits bas de sa ref), comme les 5 225 de sa
+  // sauvegarde ; en deçà, rien ne change.
+  for (let k = 0; k < 0x4000; k++) {
     const o = TEAM_STRIDE * k;
     if (o + 0x9A > d.length || d[o + 0x54] === 0 || d[o + 0x54] === 0xFF) break;
     const ref = d.readUInt32LE(o + 0x50);
+    if (k >= 4096 && (ref & 0x3FFF) !== k) break;
     const team = {
       ref,
       id: ref >>> 14,
@@ -113,14 +120,22 @@ function readTeams(d, L) {
     // Écusson importé par l'option file : numéro du fichier TEMBLEM de la sauvegarde (0xFFFF = aucun).
     const slot = d.readUInt16LE(o + 0x2E8);
     team.emblemSlot = slot === 0xFFFF ? null : slot;
+    // Sélection nationale : bit 2 de l'octet +0x473 (2026-12-09 : 143 sélections dans sa sauvegarde du GigaPack, 137 dans
+    // celle de FL Mod Studio, 143 dans la sauvegarde de référence ; aucun club ne l'a).
+    team.national = Boolean(d[o + 0x473] & 0x04);
     // Effectif : la liste s'arrête à la première place sans id de joueur. Le numéro interne ne compte pas : dans une
     // sauvegarde du GigaPack, il vaut 0xFFFF pour tous les joueurs (seul le joueur créé en a un), et s'y arrêter vidait
     // 1 839 effectifs sur 4 096, dont celui du joueur (2026-11-23). Un joueur créé a un id au bit haut (0x80000000 + n).
     team.roster = [];
+    team.shirts = [];
+    team.numbers = [];
     for (let r = 0; r < ROSTER_MAX; r++) {
       const pid = d.readUInt32LE(o + ROSTER_OFFSET + 8 * r + 4);
       if (!rosterIdOk(pid)) break;
       team.roster.push(pid);
+      team.shirts.push(d.readUInt16LE(o + SHIRTS_OFFSET + 2 * r));
+      // Numéro interne : les 16 bits bas du u32 avant l'id (les 16 bits hauts varient d'une sauvegarde à l'autre).
+      team.numbers.push(d.readUInt16LE(o + ROSTER_OFFSET + 8 * r));
     }
     team.index = k;
     // Formation de la tactique A (1re phase), celle du plan de jeu : voir formations.js.
@@ -203,9 +218,17 @@ function sheetEntry(playerId, events, packed) {
   };
 }
 
+// Dernière place de la table des matchs. Sauvegarde agrandie (FL Mod Studio) : toute la table, pas seulement la suite
+// trouvée par sa forme (matchCount, qui s'arrête après 512 places vides), au cas où le jeu range plus loin des matchs
+// créés en cours de saison (2026-12-11, retour d'un joueur du GigaPack en 2e division mexicaine : plus aucun match lu
+// après l'Apertura). Dans deux vraies sauvegardes agrandies, au-delà de la suite il n'y avait que d'autres données (des
+// dates sans équipes), écartées par le contrôle de readMatches.
+const matchEnd = (L) => (L.standard ? L.matchCount : Math.max(L.matchCount || 0, L.matchCapacity || 0));
+
 function readMatches(d, teams, comps, L) {
   const matches = [];
-  for (let i = 0; L.match != null && i < L.matchCount; i++) {
+  const end = matchEnd(L);
+  for (let i = 0; L.match != null && i < end; i++) {
     const o = L.match + i * MATCH_STRIDE;
     if (o + MATCH_STRIDE > d.length) break;
     const year = d.readUInt16LE(o);
@@ -214,6 +237,10 @@ function readMatches(d, teams, comps, L) {
     // (+0x250), c'est-à-dire celui du match suivant : une journée sur deux héritait d'un match de la précédente.
     const comp = d.readUInt32LE(o - 4);
     const homeRef = d.readUInt32LE(o + 0x0C), awayRef = d.readUInt32LE(o + 0x10);
+    // Après la suite : seulement une fiche sûre (date valide, deux équipes connues et différentes, compétition connue),
+    // pas les restes d'autres données.
+    if (i >= L.matchCount && !(d[o + 2] >= 1 && d[o + 2] <= 12 && d[o + 3] >= 1 && d[o + 3] <= 31 && homeRef !== awayRef
+      && teams.has(homeRef) && teams.has(awayRef) && comps.has(comp & 0xFFFF))) continue;
     const teamOf = (ref) => teams.get(ref) || { ref, id: ref >>> 14, slot: ref & 0x3FFF, name: null, coach: null };
     const m = {
       key: i,
@@ -231,7 +258,13 @@ function readMatches(d, teams, comps, L) {
     const homeLineup = readLineup(d, o + 0x1C), awayLineup = readLineup(d, o + 0x1C + 16 * SLOTS_PER_SIDE);
     m.played = homeLineup.length >= 7 && awayLineup.length >= 7;
     if (m.played) {
-      m.score = [d[o + 0x14], d[o + 0x17]];
+      // Score final, prolongation comprise : +0x15 / +0x18 sont les buts de la prolongation (jamais remplis en championnat,
+      // comptés par les buteurs des feuilles de match), +0x16 / +0x19 la séance de tirs au but. Vérifié le 2026-11-30 sur
+      // 57 334 matchs d'une vraie sauvegarde après le rapport d'un joueur (src/world/matchResult.js).
+      const ext = [d[o + 0x15], d[o + 0x18]], pens = [d[o + 0x16], d[o + 0x19]];
+      m.score = [d[o + 0x14] + ext[0], d[o + 0x17] + ext[1]];
+      if (ext[0] || ext[1]) m.aet = true;
+      if (pens[0] || pens[1]) m.pens = pens;
       m.homeLineup = homeLineup;
       m.awayLineup = awayLineup;
     }
@@ -239,6 +272,66 @@ function readMatches(d, teams, comps, L) {
   }
   matches.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.hour - b.hour));
   return matches;
+}
+
+// Son joueur aligné aussi par l'adversaire. Signalé le 2026-12-07 (Football Life 2027, carrière d'un joueur à Lecce) :
+// 400 joueurs des effectifs y portent le numéro interne 0, celui du joueur créé ; quand l'adversaire de son club en
+// aligne un, le jeu charge le joueur créé, qui joue alors pour les deux équipes (Como 2-3 Lecce : 90 minutes et 3 buts
+// pour Lecce, 45 minutes et une passe décisive pour Como). Le jeu lui-même s'y perd (ses « Résultats de la saison » et
+// son « Palmarès » ne donnent pas le même nombre de buts). La fiche du joueur, l'effectif, les buteurs et les
+// classements de LifeLegend divergeaient de même : sa ligne chez l'adversaire n'est pas lui. Elle devient celle d'un
+// joueur inconnu (un id par ligne, hors de toute base), et seule compte celle de son camp.
+// Dans un match de son club : sa ligne dans l'autre équipe, s'il joue aussi pour son club ou si le match a lieu après
+// son arrivée au club (avant, il a pu affronter son futur club). En sélection : seulement s'il est des deux côtés.
+const GHOST_ID_BASE = 0xFF000000;
+function dropGhostLines(matches, playerId, { clubRef, nationalRef = null, joinedClub = null } = {}) {
+  let count = 0;
+  for (const m of matches) {
+    if (!m.played) continue;
+    const own = [clubRef, nationalRef].find((ref) => ref != null && (ref === m.home.ref || ref === m.away.ref));
+    if (own === undefined) continue;
+    const [mine, other] = m.home.ref === own ? [m.homeLineup, m.awayLineup] : [m.awayLineup, m.homeLineup];
+    if (!other.some((e) => e.playerId === playerId)) continue;
+    const withUs = mine.some((e) => e.playerId === playerId);
+    const afterJoining = own === clubRef && Boolean(joinedClub) && m.date >= joinedClub;
+    if (!withUs && !afterJoining) continue;
+    for (const e of other) if (e.playerId === playerId) { e.playerId = GHOST_ID_BASE + (m.key & 0xFFFFFF); e.ghost = true; count++; }
+  }
+  return count;
+}
+
+// Les joueurs des effectifs qui portent le numéro interne de son joueur : la cause des lignes de dropGhostLines. Dans
+// une sauvegarde saine, un numéro ne désigne qu'un joueur (vérifié le 2026-12-07 sur 4 carrières : Football Life 2027
+// standard, FL Mod Studio et GigaPack, aucun numéro partagé hors 0xFFFF, « sans numéro »). Dans celle du joueur de
+// Lecce, 400 joueurs de 190 équipes portaient le 0 de son joueur créé. ownRefs : son club (et sa sélection) ; from :
+// la date de la sauvegarde. Rend null si rien, sinon le numéro, le nombre de joueurs et d'équipes, et les prochains
+// matchs de son équipe contre l'une d'elles (5 au plus, et leur nombre).
+const NEXT_CLASHES = 5;
+function numberClash(teams, matches, playerId, { ownRefs = [], from = '' } = {}) {
+  const own = ownRefs.filter((ref) => ref != null);
+  const mine = new Set();
+  const ordered = [...own.map((ref) => teams.get(ref)).filter(Boolean), ...teams.values()];
+  for (const t of ordered) (t.roster || []).forEach((id, r) => { if (id === playerId && t.numbers?.[r] != null) mine.add(t.numbers[r]); });
+  mine.delete(0xFFFF);
+  if (!mine.size) return null;
+  const players = new Set(), byTeam = new Map();
+  for (const t of teams.values()) {
+    (t.roster || []).forEach((id, r) => {
+      if (id === playerId || !mine.has(t.numbers?.[r])) return;
+      players.add(id);
+      byTeam.set(t.ref, (byTeam.get(t.ref) || 0) + 1);
+    });
+  }
+  if (!players.size) return null;
+  const next = [];
+  for (const m of matches) {
+    if (m.played || (from && m.date < from)) continue;
+    const side = own.find((ref) => ref === m.home.ref || ref === m.away.ref);
+    if (side === undefined) continue;
+    const opp = m.home.ref === side ? m.away : m.home;
+    if (byTeam.has(opp.ref)) next.push({ date: m.date, competition: m.competition || null, opponent: opp.name || null, players: byTeam.get(opp.ref) });
+  }
+  return { number: [...mine][0], players: players.size, teams: byTeam.size, next: next.slice(0, NEXT_CLASHES), nextCount: next.length };
 }
 
 // Matchs d'une compétition entre ses vraies équipes. La sauvegarde contient parfois un
@@ -294,28 +387,44 @@ function scorers(matches, competitionId) {
   return [...goals.values()].sort((a, b) => b.goals - a.goals);
 }
 
-// Journal des buts du dernier match joué (le jeu n'en garde qu'un). Enregistrement de 40 octets :
-// u32 ?, u32 minute, u32 ?, u32 type, u32 slot+u32 id du buteur, u32 slot+u32 id du passeur (0xFFFF/0 si aucun),
-// f32 distance du tir en mètres, u32 drapeaux.
-function readLastMatchEvents(d, L) {
+// Journal des buts du dernier match joué (le jeu n'en garde qu'un). Il reste jusqu'au match suivant du club, les jours
+// qui passent n'y touchent pas ; un match du club où le joueur ne joue pas l'efface (n° de match 0xFFFF) : vérifié sur
+// 11 sauvegardes Football Life 2027 le 2026-12-07. Enregistrement de 40 octets : u32 ?, u32 minute, u32 période, u32 type,
+// u32 numéro+u32 id du buteur, u32 numéro+u32 id du passeur (0xFFFF/0 si aucun), f32 distance du tir en mètres,
+// u32 drapeaux.
+// Le buteur et le passeur doivent figurer sur la feuille de ce match. Le filtre d'avant (numéros internes 0x900 à
+// 0x2FFF, ids sous 1 000 000) était celui du jeu sans patch : en Football Life 2027 les numéros valent 0x429 à 0x510
+// et le joueur créé a le numéro 0 et l'id 0x80000000 + n, si bien qu'aucun but n'y avait jamais été lu (relevé le
+// 2026-12-07 : 8 buts dans le compte rendu d'un 8-0, 0 retenu).
+// La minute compte depuis le début de sa période (le 8-0 : 3, 26, 37 en période 0, puis 5, 18, 23, 29, 37 en
+// période 1, dans l'ordre des buts) : on ajoute le début de la période (45, 90, 105). Le jeu sans patch n'a pas été
+// revu : si aucun but d'une période après la première n'a une minute plus petite que son début, le compte rendu est
+// pris comme écrit en minutes du match.
+const PERIOD_START = [0, 45, 90, 105];
+function readLastMatchEvents(d, L, matches = null) {
   const LAST = L.player + (LAST_MATCH - PLAYER_REC);
   if (LAST + LAST_MATCH_SPAN > d.length) return null;
   const matchKey = d.readUInt32LE(LAST);
   const year = d.readUInt16LE(LAST + 4);
-  if (matchKey >= L.matchCount || year < 2000 || year > 2100) return null;
+  if (matchKey >= matchEnd(L) || year < 2000 || year > 2100) return null;
+  const m = matches?.find((x) => x.key === matchKey);
+  if (!m?.played) return { matchKey, goals: [] };
+  const onSheet = new Set([...m.homeLineup, ...m.awayLineup].map((e) => e.playerId));
   const goals = [];
   for (let o = LAST + 8; o + 40 <= LAST + LAST_MATCH_SPAN; o += 4) {
-    const [first, minute, third, type, sSlot, sId, aSlot, aId] = [0, 4, 8, 12, 16, 20, 24, 28].map((k) => d.readUInt32LE(o + k));
+    const [first, minute, period, type, , sId, aSlot, aId] = [0, 4, 8, 12, 16, 20, 24, 28].map((k) => d.readUInt32LE(o + k));
     const distance = d.readFloatLE(o + 32);
-    if (first > 1 || minute > 130 || third > 5 || type > 15) continue;
-    if (sSlot < 0x900 || sSlot > 0x2FFF || sId < 1000 || sId > 1000000) continue;
+    if (first > 1 || minute > 130 || period > 5 || type > 15) continue;
+    if (!onSheet.has(sId)) continue;
     const noAssist = aSlot === 0xFFFF && aId === 0;
-    if (!noAssist && (aSlot < 0x900 || aSlot > 0x2FFF || aId < 1000 || aId > 1000000)) continue;
+    if (!noAssist && !onSheet.has(aId)) continue;
     if (!(distance > 0.3 && distance < 80)) continue;
-    goals.push({ minute, scorerId: sId, assistId: noAssist ? null : aId, distance: Math.round(distance), type });
+    goals.push({ minute, period, scorerId: sId, assistId: noAssist ? null : aId, distance: Math.round(distance), type });
     o += 36; // enregistrement suivant
   }
-  goals.sort((a, b) => a.minute - b.minute);
+  const start = (p) => PERIOD_START[p] ?? 0;
+  if (goals.some((g) => g.period > 0 && g.minute < start(g.period))) for (const g of goals) g.minute += start(g.period);
+  goals.sort((a, b) => a.minute - b.minute); // tri stable : l'ordre du jeu à minute égale
   return { matchKey, goals };
 }
 
@@ -443,7 +552,7 @@ function readTransferWindows(d, L = { calendar: CALENDAR, calendarDay: CALENDAR_
   if (L.calendar == null) return [];
   for (let k = 0; k < 365; k++) {
     const o = L.calendar + k * L.calendarDay;
-    if (o + L.calendarDay > d.length || d.readUInt32LE(o) !== 0xFFFFFFFF) return [];
+    if (o + L.calendarDay > d.length || !DAY_TAIL.has(d.readUInt32LE(o))) return [];
     for (let e = o + 8; e + 8 <= o + L.calendarDay; e += 8) {
       const type = d.readUInt16LE(e);
       if (type === 0x3F) break;
@@ -456,7 +565,11 @@ function readTransferWindows(d, L = { calendar: CALENDAR, calendarDay: CALENDAR_
       windows.set(key, w);
     }
   }
-  return [...windows.values()].filter((w) => w.open && w.close).sort((a, b) => a.open.localeCompare(b.open));
+  // Été ou hiver d'après le mois d'ouverture : en MLS (sauvegarde de William, 2026-12-15), le jeu range le mercato de
+  // janvier dans les types 3 à 5, ceux de l'été en Europe.
+  return [...windows.values()].filter((w) => w.open && w.close)
+    .map((w) => ({ ...w, kind: [5, 6, 7, 8, 9].includes(Number(w.open.slice(5, 7))) ? 'été' : 'hiver' }))
+    .sort((a, b) => a.open.localeCompare(b.open));
 }
 
 // Clubs qui suivent le joueur (liste cachée du jeu, ~« Clubs intéressés ») : 0x56294 octets après la table des
@@ -541,6 +654,9 @@ function readCareer(savePath) {
   }
   const clubRef = d.readUInt32LE(PC);
   const nationalTeam = teams.get(d.readUInt32LE(PC + 4));
+  const history = readPlayerHistory(d, teams, competitions, PC);
+  const ghostLines = dropGhostLines(matches, d.readUInt32LE(P), { clubRef, nationalRef: nationalTeam?.ref ?? null, joinedClub: history?.joinedClub || null });
+  const clash = numberClash(teams, matches, d.readUInt32LE(P), { ownRefs: [clubRef, nationalTeam?.ref], from: save.date || '' });
   return {
     game: file.gameVersion,
     save,
@@ -552,11 +668,13 @@ function readCareer(savePath) {
       nationality: nationalTeam?.name || null,
       contractUntil: readDate(d, PC + 0x0C),
       salary: readSalary(d, PC),
-      history: readPlayerHistory(d, teams, competitions, PC),
+      history,
       offers: readOffers(d, teams, d.readUInt32LE(P), clubRef, Math.min(OFFER_SEARCH_FROM, P)),
       interests: readInterests(d, teams, d.readUInt32LE(P), Math.min(OFFER_SEARCH_FROM, P)),
       profile: readPlayerProfile(d, P),
       training: readTraining(d, P - 48),
+      // Écran « Poste préféré » du jeu (13 postes : 0 aucune préférence, 1 souhaité, 2 non souhaité) ; null si introuvable.
+      positionPrefs: readPreferredPositions(d, P),
       careerStart: L.careerStart != null && d.readUInt32LE(L.careerStart + 0x1C) === d.readUInt32LE(P) ? readDate(d, L.careerStart + 4) : null,
     },
     club: teams.get(clubRef) || { ref: clubRef, name: null },
@@ -566,7 +684,11 @@ function readCareer(savePath) {
     competitions,
     competitionLogos,
     matches,
-    lastMatchEvents: readLastMatchEvents(d, L),
+    // Lignes de son joueur retirées des équipes adverses (dropGhostLines) : noté dans le journal de la synchro.
+    ghostLines,
+    // Des joueurs d'autres équipes portent son numéro interne (numberClash) : Réglages › Sauvegarde le signale.
+    numberClash: clash,
+    lastMatchEvents: readLastMatchEvents(d, L, matches),
     transferWindows: readTransferWindows(d, L),
     playerOfYear: readPlayerOfYear(d, L),
   };
@@ -578,4 +700,25 @@ function peekSave(savePath) {
   return { fileType: file.fileType, game: file.gameVersion, ...readDescription(file.description) };
 }
 
-module.exports = { readCareer, peekSave, competitionMatches, leagueTable, scorers, prettyName, readPlayerOfYear, headerDates, readTeams, sheetEntry, readCompetitions, PLAYER_REC };
+// Le nom d'un pays tel que le jeu l'écrit, à la typographie près : « Pays-bas » → « Pays-Bas », « Afrique Du Sud » →
+// « Afrique du Sud », « Côte D'Ivoire » → « Côte d'Ivoire ».
+const NATION_PARTICLES = new Set(['du', 'de', 'des', 'et', 'la', 'le', 'of', 'and', 'the', 'y', 'e', 'da', 'do', 'dos', 'del']);
+function nationLabel(name) {
+  const s = String(name || '').trim();
+  if (!s) return s;
+  let first = true;
+  return s.replace(/[\p{L}]+('|’)?/gu, (word, apos, at) => {
+    const lead = first; first = false;
+    const bare = word.replace(/['’]$/, '').toLowerCase();
+    if (!lead && (apos ? bare === 'd' || bare === 'l' : NATION_PARTICLES.has(bare))) return word.toLowerCase();
+    return s[at - 1] === '-' || s[at - 1] === ' ' || s[at - 1] === '\'' || s[at - 1] === '’' || lead ? word[0].toUpperCase() + word.slice(1) : word;
+  });
+}
+// Les pays du jeu, pour les listes de La Licence : ses sélections nationales, par ordre alphabétique.
+function nationNames(teams) {
+  const names = new Set();
+  for (const t of teams?.values?.() || []) if (t.national && t.name) names.add(nationLabel(t.name));
+  return [...names].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+}
+
+module.exports = { nationLabel, nationNames, readCareer, peekSave, competitionMatches, leagueTable, scorers, prettyName, readPlayerOfYear, headerDates, readTeams, sheetEntry, readCompetitions, dropGhostLines, numberClash, readLastMatchEvents, PLAYER_REC, LAST_MATCH };

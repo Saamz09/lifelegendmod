@@ -1,9 +1,13 @@
 'use strict';
-// Messages privés sur Kop : avec ses coéquipiers et les supporters, pas avec la presse ni les comptes officiels.
+// Messages privés sur Kop : avec ses coéquipiers, les supporters et n'importe quel joueur du jeu (idée d'un joueur,
+// 2026-11-07 : « écrire à Mbappé, qui nous ignore si on n'est pas assez connu »), pas avec la presse ni les comptes officiels.
+// Un joueur d'un autre club répond ou non selon sa notoriété face à la sienne, décidé par le code (pas de requête quand il
+// l'ignore) ; une fois qu'il a répondu, la conversation continue.
 // L'IA ne répond que lorsqu'il écrit (comme Mails), jamais à la synchro. Ce qui arrive tout seul après un match vient
 // du code, sans IA : un message tous les 14 jours au plus. Ce qui se dit ici reste privé : rien n'en part vers l'édition.
 
-const { mentionDirectory } = require('./mentions');
+const { mentionDirectory, slugHandle } = require('./mentions');
+const { starOdds } = require('./stars');
 const { postTexts } = require('./postTexts');
 
 const FAN_TYPES = new Set(['fan', 'rival']);
@@ -27,13 +31,64 @@ function dmContacts(state) {
   return [...out.values()];
 }
 
+// Les joueurs du monde (effectifs des clubs dans les scores du jeu) : nom, pseudo Kop (« …KOP » pour une star), club.
+const plainOf = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function worldPlayers(state, scores) {
+  const clubs = new Set();
+  for (const c of scores?.comps || []) if (c.kind === 'league') for (const row of c.table || []) clubs.add(row[0]);
+  const stars = new Map((state.stars || []).map((x) => [x.name, x]));
+  const me = state.snapshot?.player?.name;
+  const out = new Map();
+  for (const [ref, t] of Object.entries(scores?.teams || {})) {
+    if (!clubs.has(Number(ref))) continue; // sélections nationales et équipes sans championnat : écartées
+    for (const name of t[4] || []) {
+      if (!name || name === me || out.has(name)) continue;
+      const star = stars.get(name);
+      out.set(name, { handle: star?.handle || slugHandle(name), name, type: 'player', kind: 'player', team: t[0], verified: true, ...(star ? { star: star.tier } : {}) });
+    }
+  }
+  // Les stars dont le club n'a pas encore de match dans la sauvegarde (MLS en août) : relevées à la synchro avec leur club.
+  for (const x of stars.values()) if (!out.has(x.name) && x.name !== me) out.set(x.name, { handle: x.handle, name: x.name, type: 'player', kind: 'player', team: x.club, verified: true, star: x.tier });
+  return out;
+}
+
+// Recherche d'un joueur à qui écrire (au moins 3 lettres) : ses coéquipiers sont déjà dans dmContacts.
+function dmSearch(state, scores, query, limit = 20) {
+  const q = plainOf(query).trim();
+  if (q.length < 3) return [];
+  const mates = new Set(dmContacts(state).filter((c) => c.kind === 'teammate').map((c) => c.name));
+  // Sur le nom seulement (le pseudo collé mélangerait les mots : « messi » dans « EdedemEssien ») ; « @… » cherche le pseudo.
+  const byHandle = q.startsWith('@'), qq = byHandle ? q.slice(1) : q;
+  const word = (p) => (` ${plainOf(p.name)}`).includes(` ${qq}`);
+  const hits = [...worldPlayers(state, scores).values()].filter((p) => !mates.has(p.name) && (byHandle ? plainOf(p.handle).startsWith(qq) : plainOf(p.name).includes(qq)));
+  return hits.sort((a, b) => (b.star || 0) - (a.star || 0) || word(b) - word(a) || a.name.localeCompare(b.name)).slice(0, limit);
+}
+
+// Répondra-t-il ? Une star : comme sur Kop (src/world/stars.js). Un autre joueur : plus volontiers, davantage s'il est
+// connu ou du même championnat. Tiré une fois par jour de jeu : réessayer le même jour ne change rien.
+function playerAnswers(state, thread, rand = Math.random) {
+  if (thread.accepted) return true;
+  const today = state.snapshot?.gameDate || null;
+  if (thread.seenOn && thread.seenOn === today) return false;
+  const s = state.snapshot || {};
+  const followers = state.profile?.followers || 0;
+  const star = (state.stars || []).find((x) => x.name === thread.name);
+  const league = (s.table || []).some((r) => r.team === thread.team);
+  const odds = star ? starOdds(star, { followers, league: league ? star.league : null }).reply
+    : Math.min(0.95, (followers >= 2e5 ? 0.85 : followers >= 2e4 ? 0.65 : 0.45) * (league ? 1.3 : 1));
+  if (rand() < odds) { thread.accepted = true; delete thread.seenOn; return true; }
+  thread.seenOn = today;
+  thread.ignored = (thread.ignored || 0) + 1;
+  return false;
+}
+
 const findDm = (state, handle) => (state.dms || []).find((t) => same(t.handle, handle)) || null;
 
-// Sa conversation avec ce compte, créée au premier message s'il peut lui écrire.
-function dmThread(state, handle, newId) {
+// Sa conversation avec ce compte, créée au premier message s'il peut lui écrire (scores : pour un joueur du monde).
+function dmThread(state, handle, newId, scores = null) {
   const known = findDm(state, handle);
   if (known) return known;
-  const c = dmContacts(state).find((x) => same(x.handle, handle));
+  const c = dmContacts(state).find((x) => same(x.handle, handle)) || [...worldPlayers(state, scores).values()].find((x) => same(x.handle, handle));
   if (!c) throw new Error('Ce compte ne reçoit pas de messages privés.');
   const thread = { id: newId(), ...c, unread: false, closed: false, messages: [] };
   state.dms = [...(state.dms || []), thread];
@@ -88,10 +143,11 @@ function dmContext(state, thread) {
   const key = Object.keys(state.accounts || {}).find((k) => same(k, thread.handle));
   const former = thread.kind === 'teammate' && !dmContacts(state).some((c) => c.kind === 'teammate' && same(c.handle, thread.handle));
   return {
-    with: { name: thread.name, handle: thread.handle, kind: thread.kind, type: thread.type, bio: key ? state.accounts[key].bio || undefined : undefined, former_teammate: former || undefined },
+    with: { name: thread.name, handle: thread.handle, kind: thread.kind, type: thread.type, bio: key ? state.accounts[key].bio || undefined : undefined, former_teammate: former || undefined,
+      ...(thread.kind === 'player' ? { club: thread.team, star: thread.star ? ['', 'star', 'superstar', 'global icon'][thread.star] : undefined, same_league: (state.snapshot?.table || []).some((r) => r.team === thread.team) || undefined } : {}) },
     their_public_posts: said.slice(-6),
     messages: thread.messages.slice(-MAX_CONTEXT).map((m) => ({ who: m.who, text: m.text, date: m.gameDate })),
   };
 }
 
-module.exports = { dmContacts, findDm, dmThread, addDmMessage, dmInbound, dmContext };
+module.exports = { dmContacts, dmSearch, worldPlayers, playerAnswers, findDm, dmThread, addDmMessage, dmInbound, dmContext };

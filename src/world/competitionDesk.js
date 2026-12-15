@@ -1,4 +1,5 @@
 'use strict';
+const { winnerOf, scoreLabel } = require('./matchResult');
 // La Transversale suit le joueur et son club, et aussi les compétitions où ils jouent. Ce que racontent le classement,
 // la dernière journée et les coupes est calculé ici d'après la sauvegarde : les articles sur le reste du championnat
 // partent de chiffres exacts, et le sujet de chacun est décidé par le code, sans requête de plus.
@@ -8,7 +9,7 @@ const TOUR_KIND = 'le tour des terrains';
 const days = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 864e5);
 // Série en cours : la forme va du plus ancien match au plus récent, sur 5 matchs au plus.
 const run = (row, letter) => { let n = 0; for (let i = (row.form || []).length - 1; i >= 0 && row.form[i] === letter; i--) n++; return n; };
-const line = (m) => `${m.home} ${m.score[0]}-${m.score[1]} ${m.away}`;
+const line = (m) => `${m.home} ${scoreLabel(m, 'en')} ${m.away}`;
 
 // La dernière journée : le plus gros écart et la surprise (le mal classé qui bat un club loin devant lui).
 function roundStory(s, position) {

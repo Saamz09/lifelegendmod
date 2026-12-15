@@ -4,11 +4,11 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { readCareer, competitionMatches } = require('../save/blReader');
+const { readCareer, competitionMatches, nationNames } = require('../save/blReader');
 const { detectGameFolders, loadGameDb, matchRate } = require('../save/gameDb');
-const { buildSnapshot, diffSnapshots, hasNews, sameMatch } = require('./snapshot');
+const { buildSnapshot, diffSnapshots, hasNews, sameMatch, competitionNames } = require('./snapshot');
 const { complete: completeRaw, transcribe, parseJson, isDailyQuota } = require('../ai/providers');
-const { updateRival, rivalFacts, rivalInNews } = require('./rival');
+const { updateRival, rivalFacts, rivalInNews, leagueRoster } = require('./rival');
 const { derbyFacts } = require('./derby');
 const { reunionFacts, formerClubs } = require('./reunion');
 const { fanVote } = require('./fanVote');
@@ -36,25 +36,50 @@ const { archiveSeason, careerFacts } = require('./seasons');
 const { clubMap, detectTransfers, windowOpen } = require('./mercato');
 const { bindPromise, resolvePromises, openPromises } = require('./promises');
 const { mentionDirectory, findMentions, playerReaction, clubHandle, slugHandle } = require('./mentions');
+const { worldStars, starsIn, starReactions, supportCast } = require('./stars');
 const { ensureAgent, extensionByStance, computeMarket, applyStance, reportDue, agentFacts, clubPrestige } = require('./agent');
 const { ensureInfluence, influenceScore, assess, decide, syncInfluence, influenceFacts, buildAux, requestFacts, fallbackReply, currentWindow, nextWindow, directorOf, playingTimeKnown } = require('./influence');
 const { usualTimes, addTimes, slowAfter } = require('./syncTimes');
 const { applyFormation, applyStyle, applyTransfer } = require('../save/influenceWrite');
+const { maxStyleCost, styleWithCost } = require('../save/playStyle');
 const { applySuspension } = require('../save/conductWrite');
+const { applyTrainingBonus } = require('../save/trainingWrite');
+const { trainingBonusAtSync, markApplied: markTrainingApplied, withValues: trainingWithValues } = require('./trainingBonus');
+const { benchAtSync, markBenchApplied, markBenchRestored, refuseRest, benchFacts } = require('./bench');
+const { applyPreferredPositions, BENCH } = require('../save/preferredPositions');
 const { recordConduct, conductAtSync, conductFacts, sanctionActive, endedRecently } = require('./conduct');
+const { trackInjuries, markInjuredFixtures, injuryFacts } = require('./injuries');
+const { familyMailDue, takeFamilyMail } = require('./familyMail');
+const { teammatesToProfile, applyTeammateTraits, characterOf, charactersOf, teammateAngle } = require('./teammates');
+const { battleTick, battleFacts, whyPlaying } = require('./positionBattle');
+const { clubStatusTick, clubStatusFacts } = require('./clubStatus');
+const { longPostDue, billetPosts, migrateCommunity, capFeed } = require('./community');
+const { coachFacts, coachStyleOf } = require('./coachStyle');
+const { achievementsTick, toAnnounce, tierOf, achievementsFacts } = require('./achievements');
+const { achievementPost } = require('./achievementTexts');
+const { careerScore } = require('./careerScore');
+const { linkHeir, heirFacts } = require('./heir');
+const { isRetired, farewellTick, farewellDone, comebackFacts, comebackDone } = require('./retirement');
 const { objectivesAtSync, objectivesFacts } = require('./objectives');
 const { describe: describeFormation, loadTemplates, formationOptions } = require('../save/formations');
 const { clubFollowers } = require('./clubFollowers');
 const { buildSeasonReview, noteSeasonStart } = require('./seasonReview');
 const { pantheonEvents, addChapter, chapterTitles, setBio } = require('./pantheon');
+const { licenceFacts, agentStyle, agentReportDays, dreamAtSync, dreamsAtSync, huddlePersonality, identityAtSync, setLicence, storyPrompt, storyFromReply, storyLooksRight, cleanLicence } = require('./licence');
 const { awardsNews } = require('./awards');
 const { recordNotoriety } = require('./notoriety');
+const { personaOf } = require('./journalists');
 const { pickRumor, rumorSlot, settleRumors, noteRumorPost, INSIDERS } = require('./rumors');
 const { coachAdvice } = require('./coachAdvice');
 const { sponsorTick, sponsorFacts } = require('./sponsors');
+const { lifestyleTick } = require('./lifestyle');
+const { seasonTick } = require('./lifestyleSeasons');
+const { loveFacts } = require('./lifestyleLove');
+const { eventsTick, eventsForEdition, eventsBrief, attachEventTexts, lifestyleNews, lifestyleNewsSent } = require('./lifestyleEvents');
+const { clinchTick } = require('./clinch');
 const boots = require('../save/boots');
-const { dmThread, addDmMessage, dmInbound, dmContext } = require('./dms');
-const { activeHuddle, nationalHuddle, syncHuddle, addMessage: addHuddleMessage, addGroupMessages, huddleContext, huddleToday, REPLY_MESSAGES, NATIONAL_MESSAGES } = require('./huddle');
+const { dmThread, addDmMessage, dmInbound, dmContext, dmSearch, playerAnswers } = require('./dms');
+const { activeHuddle, nationalHuddle, syncHuddle, addMessage: addHuddleMessage, addGroupMessages, huddleContext, huddleToday, huddleLinks, notePostsSeen, dmGroupChat, REPLY_MESSAGES, NATIONAL_MESSAGES } = require('./huddle');
 const { prettyName } = require('../save/blReader');
 const { ABILITIES, isGoalkeeper } = require('../save/playerProfile');
 const { barLabel, skillForAi } = require('../save/training');
@@ -74,6 +99,7 @@ const { postTexts } = require('./postTexts');
 const { TOUR_KIND, competitionStories, tourAngle, longViewAngle, debateAngle, coverageOf, coverageProblems } = require('./competitionDesk');
 const { tidyArticle, fixArticle, ruleFlags, flagsProblem, paperProblems } = require('./paperRules');
 const { isNationalTeam, realTeam, matchesOf, compAccount, setCompetitionNames, competitionPosts, previewPosts, competitionAccountsFacts, isCompetitionHandle, fakeLogos, competitionAccountsRev } = require('./competitions');
+const { winnerOf, scoreLabel } = require('./matchResult');
 
 const newId = () => crypto.randomBytes(6).toString('hex');
 const slug = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -173,7 +199,7 @@ function nationalTeamFacts(n) {
 // La Transversale : les compétitions du club en détail, les autres grandes compétitions en bref (résultats des dix
 // derniers jours, leaders, prochain tour). Son championnat est déjà dans league_table / league_last_round / league_next_round.
 function competitionsFacts(s) {
-  const line = (m) => (m.played ? `${m.home} ${m.score[0]}-${m.score[1]} ${m.away}` : `${m.home} – ${m.away}`);
+  const line = (m) => (m.played ? `${m.home} ${scoreLabel(m, 'en')} ${m.away}` : `${m.home} – ${m.away}`);
   const since = new Date(`${s.gameDate}T12:00:00Z`); since.setUTCDate(since.getUTCDate() - 10);
   const recent = (m) => m.date > since.toISOString().slice(0, 10);
   // Seulement les compétitions du club : La Transversale ne couvre qu'elles (règle 6 des prompts).
@@ -192,6 +218,14 @@ function competitionsFacts(s) {
 // Faits d'une réponse courte (messages privés, Vestiaire) : ni ce qui est privé (agent, influence), ni le détail des matchs
 // des autres clubs et les comptes officiels, qui pèsent lourd pour un message de deux phrases. Le dernier et le prochain
 // match de son club, le classement et l'effectif restent.
+// La rumeur de transfert sur lui que ses coéquipiers ont pu voir sur Kop (Vestiaire) : celle de l'édition en cours, sinon
+// la dernière des 30 derniers jours que le mercato n'a pas encore tranchée.
+function rumourLink(state, snapshot, current = null) {
+  if (current) return { club: current.club, seen_on_kop: current.insider, note: 'posted on Kop today' };
+  const r = (state.rumors || []).filter((x) => !x.outcome && snapshot?.gameDate && (Date.parse(snapshot.gameDate) - Date.parse(x.gameDate)) / 864e5 <= 30).at(-1);
+  return r ? { club: r.club, seen_on_kop: `@${INSIDERS[r.tier]?.handle || 'MercatoSecret'}`, date: r.gameDate } : null;
+}
+
 function chatFacts(state) {
   const { agent, influence, league_last_round, league_next_round, club_recent_results, club_accounts, competition_accounts, ...facts } = factsFor(state.snapshot, state.profile, state);
   return facts;
@@ -206,7 +240,7 @@ function factsFor(s, profile = {}, state = null) {
   return {
     game_date: s.gameDate,
     season: s.season,
-    player: { name: s.player.name, ...(state?.playerKind === 'created' ? { created_player: true } : state?.playerKind === 'real' ? { real_player: true } : {}), national_team: s.player.nationality, position: profile.position || null, contract_until: s.player.contractUntil || null, game_profile: profileFacts(s.player.profile, Boolean(state) && sanctionActive(state, s.gameDate)), training: trainingFacts(s.player.training), playing_time: playingTime(s) },
+    player: { name: s.player.name, ...(state?.playerKind === 'created' ? { created_player: true } : state?.playerKind === 'real' ? { real_player: true } : {}), national_team: s.player.nationality, position: profile.position || null, contract_until: s.player.contractUntil || null, game_profile: profileFacts(s.player.profile, Boolean(state) && sanctionActive(state, s.gameDate)), training: trainingFacts(s.player.training), playing_time: playingTime(s), injury_record: (state && injuryFacts(state, s)) || undefined, relationship: (state && loveFacts(state)) || undefined },
     club: { name: s.club.name, short_name: s.club.short, stadium: s.club.stadium },
     ...(state?.rival ? { rival: rivalFacts(state.rival) } : {}),
     ...(derby ? { derby } : {}),
@@ -218,12 +252,18 @@ function factsFor(s, profile = {}, state = null) {
     saved_replays: state ? savedReplaysFacts(state) : [],
     career: state ? careerFacts(state) : null,
     biography: state?.bio?.text || undefined,
+    licence: licenceFacts(state), // ses origines, choisies dans La Licence (src/world/licence.js)
     mercato: state ? { transfer_window_open: windowOpen(s.gameDate), window: windowFacts(s), recent_transfers: (state.transfers || []).slice(-12) } : null,
-    agent: state ? agentFacts(state.agent) : null,
+    agent: state ? agentFacts(state.agent, agentStyle(state)) : null,
     discipline: state ? conductFacts(state, s.gameDate) : undefined,
+    bench: benchFacts(state), // repos décidé par le coach ou banc tant que leur relation est rompue (src/world/bench.js)
+    position_battle: battleFacts(state, s), // son concurrent au poste et ce qui explique son temps de jeu (src/world/positionBattle.js)
+    club_status: state ? clubStatusFacts(state, s) : undefined, // Cadre, Pilier, Légende du club (src/world/clubStatus.js)
+    coach_personality: coachFacts(s.club?.coach || s.coaches?.mine), // formateur, exigeant, tacticien ou protecteur (src/world/coachStyle.js)
+    heir: heirFacts(state, s), // fils ou protégé du joueur d'une ancienne carrière (src/world/heir.js)
     objectives: state ? objectivesFacts(state, s) : undefined,
     equipment_deal: state ? sponsorFacts(state) : undefined,
-    club_squad: (s.squad || []).filter((p) => p.name && !p.me).slice(0, 16).map(({ me, ...p }) => p),
+    club_squad: (s.squad || []).filter((p) => p.name && !p.me).slice(0, 16).map(({ me, ...p }) => ({ ...p, ...(state ? characterOf(state, s, p.name) : {}) })),
     league_table: s.table.map((r) => ({ pos: r.pos, team: r.team, p: r.p, w: r.w, d: r.d, l: r.l, gd: r.gf - r.ga, pts: r.pts, form: r.form.join('') })),
     last_match: s.last && strip(s.last),
     next_match: s.next && { ...strip(s.next), kickoff: kickoffLabel(s.next, s.gameDate) },
@@ -382,7 +422,7 @@ function migrateAccountIdentities(state, backup = null) {
 // state.clubPages : pseudo du compte (minuscules) -> club { handle, name, emblem, stadium, league }
 // (+ follows : ses compétitions = ses abonnements) ou compétition { kind: 'competition', handle, name, emblem, teams,
 // clubs (pseudos des clubs engagés = ses abonnements) }. Toutes les compétitions réelles et tous leurs clubs ont leur fiche.
-function refreshEmblems({ state, career, settings, store }) {
+function refreshEmblems({ state, career, settings, store, worldTeams }) {
   if (!settings.savePath || !state.snapshot) return;
   const gameDir = gameDirFor(career, settings);
   const outDir = path.join(store.dir, 'careers', state.careerId, 'emblems');
@@ -413,8 +453,13 @@ function refreshEmblems({ state, career, settings, store }) {
 
   // Clubs : ceux dont on parle, et tous les clubs engagés dans ces compétitions (elles les suivent).
   const byHandle = new Map();
-  // Pseudo du club, et pseudo fabriqué d'après le seul nom (clubs cités par leur nom, sans sigle).
-  for (const t of career.teams.values()) {
+  // Pseudo du club, et pseudo fabriqué d'après le seul nom (clubs cités par leur nom, sans sigle). Deux clubs peuvent
+  // fabriquer le même pseudo (même sigle : CS Sedan Ardennes et CSM Slatina, « CSS_officiel », avec le GigaPack le
+  // 2026-12-11) : le club du joueur passe d'abord, puis ceux de son championnat.
+  const mineRef = state.snapshot.club?.ref;
+  const leagueRefs = new Set((state.snapshot.table || []).map((r) => r.ref));
+  const rank = (t) => (t.ref === mineRef ? 0 : leagueRefs.has(t.ref) ? 1 : 2);
+  for (const t of [...career.teams.values()].sort((a, b) => rank(a) - rank(b))) {
     if (!t.name) continue;
     for (const h of [clubHandle(t), clubHandle({ name: t.name })]) if (!byHandle.has(h.toLowerCase())) byHandle.set(h.toLowerCase(), t);
   }
@@ -454,6 +499,23 @@ function refreshEmblems({ state, career, settings, store }) {
     for (const [h, n] of counts) if (state.clubPages[h]) state.clubPages[h].followers = n;
   } catch { /* faute de calcul, Kop garde ses ordres de grandeur */ }
   delete state.emblems;
+
+  // Écussons des autres équipes du monde, par nom (state.crests) : celles qui n'ont pas de compte sur Kop (pseudo pris
+  // par un autre club, compétition sans club connu). Scoreline en montre beaucoup : 3 795 équipes dont 1 077 avec un
+  // compte, avec le GigaPack le 2026-12-11.
+  const withPage = new Set(Object.values(state.clubPages).filter((p) => p.emblem && p.kind !== 'competition').map((p) => p.name));
+  const others = new Map();
+  for (const ref of worldTeams ? worldTeams() : []) {
+    const t = career.teams.get(ref) || career.teams.get(Number(ref));
+    if (t?.name && !withPage.has(t.name) && !others.has(t.name)) others.set(t.name, t);
+  }
+  const otherFiles = others.size ? ensureEmblems({
+    gameDir,
+    savePath: settings.savePath,
+    clubs: [...others.values()].map((t) => ({ id: t.id, emblemSlot: t.emblemSlot, fakeOk: !realClubHandle(t) })),
+    outDir,
+  }) : {};
+  state.crests = Object.fromEntries([...others].filter(([, t]) => otherFiles[t.id]).map(([n, t]) => [n, otherFiles[t.id]]));
 
   // Logos des compétitions : celui du jeu (un faux logo de PES seulement si la compétition n'a pas de vrai compte). Pour
   // toutes, même sans compte sur Kop : une ligue ajoutée par un pack (le GigaPack : Bahreïn, Inde, Algérie…) n'a aucun
@@ -563,7 +625,9 @@ function loadState(store) {
   const backup = () => { try { fs.copyFileSync(store.careerFile(state.careerId), store.careerFile(state.careerId).replace(/state\.json$/, 'state.avant-transversale.json')); } catch { /* pas encore de fichier */ } };
   const backupIds = () => { try { fs.copyFileSync(store.careerFile(state.careerId), store.careerFile(state.careerId).replace(/state\.json$/, `state.avant-identites-v${IDENTITY_REV}.json`)); } catch { /* pas encore de fichier */ } };
   const a = migrateClubAccounts(state), b = migratePaperName(state, backup), c = flagLocalPaperRename(state), d = migrateCompetitionAccounts(state), e = migrateAccountIdentities(state, backupIds), g = migratePageNames(state);
-  if (a || b || c || d || e || g) store.saveCareer(state);
+  // Le blog des supporters devenu une communauté sur Kop (2026-12-14) : ses billets deviennent des posts longs.
+  const h = migrateCommunity(state, { newId, likesFor: (author) => postLikes(author, state, 1.5) });
+  if (a || b || c || d || e || g || h) store.saveCareer(state);
   // Carrière pas encore resynchronisée : la vue de l'agent n'a pas encore les chiffres par attitude.
   if (state?.agent?.view && state.agent.market && !state.agent.view.extensionByStance) state.agent.view.extensionByStance = extensionByStance(state.agent.market);
   return state;
@@ -615,8 +679,15 @@ function memoryFor(state) {
 
 function editionKind(changes, mercato = false, biography = false) {
   if (changes.firstSync) return `FIRST EDITION: introduce this world from the current state of the career (season so far, club, table, next match).${biography ? ' FACTS.biography is how the press and the fans discover who he is: tell his story from it.' : ''}`;
+  if (changes.retirement) return `FAREWELL: the player has announced the end of his playing career (CHANGES.retirement). This whole edition is his farewell. His statement (CHANGES.retirement.statement) is published on Kop under his name: quote only words from it, exactly. The local paper looks back on his whole career at its clubs with exact numbers (CHANGES.retirement.career) and reports the tribute of CHANGES.retirement.honour when there is one (already announced by that club on Kop: never change it, never add another); Kop reacts: fans of each of his clubs, rivals with respect, pundits; his coach (FACTS.coaches.mine), his club and people close to him say goodbye by email. Nobody tries to talk him out of it.${changes.newResults.length ? ' His last results (CHANGES.newResults) are mentioned briefly.' : ''}`;
+  if (changes.comeback) return `COMEBACK: the player had retired (CHANGES.comeback.retired_on) and has decided to play again for ${changes.comeback.club} (CHANGES.comeback). Lead with his return: surprise, joy, doubts about his level, what it means for the club.${changes.newResults.length ? ' Also cover the new results in CHANGES.newResults.' : ''}`;
   if (changes.transfer) return `TRANSFER: the player has moved from ${changes.transfer.from} to ${changes.transfer.to}. Everyone knows he arrived from ${changes.transfer.from}.`;
   if (changes.newSeason) return 'NEW SEASON: season preview edition, with a short look back at the season just finished (FACTS.career.seasons: his last archived season, exact numbers).';
+  // Titre ou montée de son club acquis d'avance (src/world/clinch.js) : le sujet du jour, même sans match ce jour-là.
+  const won = (changes.clinched || []).find((c) => c.yours && c.what !== 'relegation');
+  if (won) return `${won.what === 'title' ? 'TITLE WON' : 'PROMOTION SECURED'}: ${won.team} can no longer be caught: the ${won.what === 'title' ? 'league title is' : 'direct promotion is'} mathematically won with ${won.matches_left} match(es) left (CHANGES.league_clinched). Lead with it: the celebration, what it means for the club, the players and the fans, his part in it (exact numbers only). The season is not over: never write that it is.${changes.newResults.length ? ' Also cover the new results in CHANGES.newResults.' : ''}`;
+  const down = (changes.clinched || []).find((c) => c.yours && c.what === 'relegation');
+  if (down) return `RELEGATION: ${down.team} is mathematically relegated with ${down.matches_left} match(es) left (CHANGES.league_clinched). Lead with it, soberly: the disappointment, the fans, what comes next; the remaining matches still count.${changes.newResults.length ? ' Also cover the new results in CHANGES.newResults.' : ''}`;
   if (changes.seasonComplete) return `SEASON REVIEW: the league season is over (CHANGES.season_review). The national paper reviews the league (champion, relegated clubs, top scorers, surprises); the local paper reviews the club's season and grades the player (use season_review.player.grade and his exact numbers), presents the Trophées de La Transversale of the club (season_review.awards, exact winners) and looks ahead (contract, clubs following him, the summer window).${changes.newResults.length ? ' Also cover the last results in CHANGES.newResults.' : ''}`;
   if (changes.plannedMove) return `AGREED TRANSFER: the player has accepted an offer from ${changes.plannedMove.club}; the move is agreed and ${changes.plannedMove.immediate ? 'goes through now, during the transfer window' : `will take effect when the next transfer window opens${changes.plannedMove.effective ? ` (${changes.plannedMove.effective})` : ''}`} (CHANGES.plannedMove). Lead with it: the agreement, what it means for him, the reactions at his current club and at ${changes.plannedMove.club}.${changes.newResults.length ? ' Also cover the new results in CHANGES.newResults.' : ''}`;
   if (changes.ntResults.length && !changes.newResults.length) return 'INTERNATIONAL: cover his national team match(es) in CHANGES.ntResults (his minutes, rating, goals exactly), then the club news.';
@@ -648,7 +719,7 @@ function rememberAccount(state, author, bio = null) {
   Object.assign(author, noBrand(author));
   // Une bio qui recopie la consigne de style du plan (« tout en minuscules… ») est écartée.
   const text = isStyleText(bio) ? '' : String(bio || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-  state.accounts[author.handle] = { name: author.name, type: author.type, ...(prev?.bio || text ? { bio: prev?.bio || text } : {}), ...(prev?.supports ? { supports: prev.supports } : {}) };
+  state.accounts[author.handle] = { name: author.name, type: author.type, ...(prev?.bio || text ? { bio: prev?.bio || text } : {}), ...(prev?.supports ? { supports: prev.supports } : {}), ...(prev?.verified || (author.verified && personaOf(author.handle)) ? { verified: true } : {}) };
 }
 
 // Abonnés : grandissent avec les matchs joués et les buts, selon la taille du marché.
@@ -807,7 +878,7 @@ function threadReplies(state, root, list, { people, gameDate, defaultTo = null, 
     if (k) Object.assign(author, { handle: k.handle, name: k.name, type: k.type, ...(k.verified ? { verified: true } : {}) });
     // Un compte déjà connu de Kop garde son nom et son type, même si l'IA les écrit autrement.
     const known1 = !k && Object.keys(state.accounts || {}).find((h) => h.toLowerCase() === author.handle.toLowerCase());
-    if (known1 && author.type !== 'player' && author.type !== 'coach') Object.assign(author, { handle: known1, name: state.accounts[known1].name || author.name, type: state.accounts[known1].type || author.type });
+    if (known1 && author.type !== 'player' && author.type !== 'coach') Object.assign(author, { handle: known1, name: state.accounts[known1].name || author.name, type: state.accounts[known1].type || author.type, ...(state.accounts[known1].verified ? { verified: true } : {}) });
     if (people.some((e) => e.kind === 'club' && same({ handle: e.handle }))) Object.assign(author, { type: 'club', verified: true });
     // L'auteur du post ne se répond pas à lui-même pour redire son post : il ne revient que pour répondre à quelqu'un.
     const target = replyTarget(root, out, r.reply_to, author, defaultTo);
@@ -850,6 +921,7 @@ function addEditionPosts(state, out, { people, gameDate, now, plan = [] }) {
     if (slot?.tag && p.text && !String(p.text).toLowerCase().includes(`@${slot.tag.toLowerCase()}`)) p.text = `${String(p.text).trim()} @${slot.tag}`;
     const author = p && typeof p === 'object' && String(p.text || '').trim() && !oddScript(p.text) ? realPersonAuthor(toAuthor(p), people) : null;
     if (!author || speaksAsUser(state, author) || isCompetitionAuthor(state, author)) { added.push(null); continue; } // personne n'écrit à la place du joueur ni d'une compétition
+    if (slot?.persona) author.verified = true; // les journalistes « clins d'œil » (src/world/journalists.js) : certifiés
     rememberAccount(state, author, p.bio);
     if (slot?.supports && state.accounts[author.handle]) state.accounts[author.handle].supports = slot.supports;
     const n = (perAccount.get(author.handle.toLowerCase()) || 0) + 1;
@@ -859,6 +931,8 @@ function addEditionPosts(state, out, { people, gameDate, now, plan = [] }) {
     const ratio = q && q.target === q.root && q.root.ratio;
     const likes = ratio ? Math.round(((q.root.likes || 0) + 300) * roast * (1 + Math.random() * 2)) : postLikes(author, state);
     const item = { id: newId(), author, text: String(p.text).trim(), gameDate, createdAt: now, aboutPost: q ? q.root.id : null, ...(q && q.target !== q.root ? { aboutReply: q.target.id } : {}), replies: [], likes, reposts: Math.round(likes * (0.05 + Math.random() * 0.15)) };
+    // Un créneau de la communauté des supporters (src/world/community.js) : le post y paraît.
+    if (slot?.community && state.localPaper?.name) item.community = state.localPaper.name;
     item.replies = threadReplies(state, item, Array.isArray(p.replies) ? p.replies.slice(0, 5) : [], { people, gameDate });
     if (q) q.target.reposts = (q.target.reposts || 0) + 1; // une citation est aussi un partage
     state.feed.push(item);
@@ -932,7 +1006,7 @@ async function writeDiscussions({ state, settings, apiKey, facts, fresh, people,
     }),
     maxTokens: 12000,
     onProgress,
-  }));
+  }), { salvage: true }); // coupée par la limite de longueur : les fils complets sont gardés
   // Comptes inventés par l'IA malgré la consigne : renommés avant d'entrer dans Kop (les réponses qui les visent suivent).
   const renamed = state.snapshot ? renameInventedAccounts(state, out, { voices, people, clubLeague }) : 0;
   // Un fil par post (chaque nouveau post a ses réponses, comme sur X) : jusqu'à 8 messages, 14 au plus sous un post.
@@ -1034,7 +1108,7 @@ function pressMoments(snapshot, changes) {
 // tous pareils. Chaque article a son « focus » : « club » suit son club et le joueur, « competition » raconte la
 // compétition tout entière (src/world/competitionDesk.js), « lead » porte la grande nouvelle.
 const LONG_KINDS = ['récit du match', 'chronique']; // la longue lecture d'abord à eux, quand l'édition en a une
-const SPECIAL_EDITION = /^(FIRST EDITION|TRANSFER|NEW SEASON|SEASON REVIEW|AGREED TRANSFER|CALL-UP|CONTRACT EXTENSION|INJURY|TEAM ROLE|MERCATO)/;
+const SPECIAL_EDITION = /^(FIRST EDITION|TRANSFER|NEW SEASON|SEASON REVIEW|AGREED TRANSFER|CALL-UP|CONTRACT EXTENSION|INJURY|TEAM ROLE|MERCATO|FAREWELL|COMEBACK)/;
 const WORLD_KIND = 'le foot ailleurs';
 const AWARDS_KIND = 'les récompenses';
 const PAPER_MIN = 5, PAPER_MAX = 7; // le journal mondial : 5 à 7 articles par édition, dans une seule requête
@@ -1190,7 +1264,7 @@ function transversalePlan(desk, press, kind, editions = 0, angles = {}) {
   const w = (i) => desk[i]?.name || desk[0].name;
   const n = editions;
   const { after, before } = press;
-  if ((angles.world?.stories?.length || angles.world?.awards?.player_of_the_year) && !/^SEASON REVIEW/.test(kind)) return worldPaperPlan(desk, press, kind, n, angles);
+  if ((angles.world?.stories?.length || angles.world?.awards?.player_of_the_year) && !/^(SEASON REVIEW|FAREWELL)/.test(kind)) return worldPaperPlan(desk, press, kind, n, angles);
   const big = Boolean(angles.big) || SPECIAL_EDITION.test(kind);
   const debate = { author: w(2), kind: 'édito', focus: 'competition', subject: angles.debate || "ONE debate of the moment in his competitions, about other clubs or the competition as a whole (the title race, the relegation fight, a club on a run, a coach's choice elsewhere): take a side. An opinion piece, NOT a match report and NOT a preview" };
   const room = (m, topics) => { const list = m ? topics(m) : null; return { author: w(3), kind: 'regard de consultant', focus: 'club', subject: list ? `the dressing-room view: ${list[n % list.length]}` : "the mood of his club's dressing room right now, from what FACTS shows (results, form, playing time)" }; };
@@ -1198,7 +1272,15 @@ function transversalePlan(desk, press, kind, editions = 0, angles = {}) {
   const lead = { author: w(0), kind: 'chronique', focus: 'lead', subject: 'the lead story of this edition (EDITION TYPE)' };
   const numbers = { author: w(1), kind: 'les chiffres', focus: 'competition', subject: "the numbers of his competitions right now, only from FACTS: the table, the scorer race, the form of the clubs, his club's place among them" };
   let plan;
-  if (/^SEASON REVIEW/.test(kind)) {
+  if (/^FAREWELL/.test(kind)) {
+    // Numéro spécial de sa retraite (src/world/retirement.js) : l'annonce, sa carrière, ses chiffres, ce qu'il laisse.
+    plan = [
+      { author: w(0), kind: 'chronique', focus: 'lead', subject: 'the lead story, a special issue: he announces the end of his playing career (CHANGES.retirement): his statement (quote only from CHANGES.retirement.statement, exactly), the reactions, the tribute of his club (CHANGES.retirement.honour, when present)' },
+      { author: w(3), kind: 'portrait', focus: 'club', subject: 'his whole career in this world, club by club (CHANGES.retirement.career: seasons, appearances, goals, trophies, exactly as given), the moments that made him, the player he was' },
+      { author: w(1), kind: 'les chiffres', focus: 'club', subject: 'his career in numbers, only from CHANGES.retirement.career and FACTS.career: appearances, goals, assists and trophies per club and in total' },
+      { author: w(2), kind: 'édito', focus: 'club', subject: 'what he leaves behind: his place in the history of his clubs and of this league, with only the given numbers and trophies. An opinion, never an invented fact' },
+    ];
+  } else if (/^SEASON REVIEW/.test(kind)) {
     // Numéro spécial de fin de saison : la saison de son championnat, ses chiffres, les trophées, la saison de son club
     // et la sienne (CHANGES.season_review et CHANGES.season_awards, chiffres exacts).
     plan = [
@@ -1236,9 +1318,9 @@ function transversalePlan(desk, press, kind, editions = 0, angles = {}) {
     if (big) plan.push(room(null));
   }
   if (!SPECIAL_EDITION.test(kind)) injuryPiece(plan, angles.injury, w(4));
-  if (angles.rival && !/^SEASON REVIEW/.test(kind)) plan.push(duelPiece(angles.rival, w(1)));
-  if (!/^SEASON REVIEW/.test(kind)) derbyPieces(plan, angles.derby, plan.some((p) => p.author === w(0)) ? w(5) : w(0));
-  if (!/^SEASON REVIEW/.test(kind)) { reunionPieces(plan, angles.reunion, w(3)); rumourPiece(plan, angles.rumour, w(5)); }
+  if (angles.rival && !/^(SEASON REVIEW|FAREWELL)/.test(kind)) plan.push(duelPiece(angles.rival, w(1)));
+  if (!/^(SEASON REVIEW|FAREWELL)/.test(kind)) derbyPieces(plan, angles.derby, plan.some((p) => p.author === w(0)) ? w(5) : w(0));
+  if (!/^(SEASON REVIEW|FAREWELL)/.test(kind)) { reunionPieces(plan, angles.reunion, w(3)); rumourPiece(plan, angles.rumour, w(5)); }
   capExtras(plan);
   // Grande nouvelle (transfert, prolongation, bilan de saison…) : le chroniqueur l'ouvre, à la place de son article habituel.
   if (SPECIAL_EDITION.test(kind) && !plan.some((p) => p.author === w(0) && p.kind === 'chronique' && p.focus === 'lead')) {
@@ -1349,7 +1431,23 @@ function transversaleOutline({ state, snapshot, rawChanges, kind, world = null, 
   const names = [...(world?.competitions || []).map((c) => c.competition), league].filter(Boolean);
   const rival = rivalInNews(state.rival, n, 5) ? state.rival : null;
   const angles = { injury: rawChanges?.injury || null, rival, derby: derbyFacts(snapshot), reunion: reunionFacts(state, snapshot), rumour: rumor && rumor.reliability !== 'unverified' ? rumor : null, tour: tourAngle(snapshot, press, stories), story: longViewAngle(stories, n), debate, big: bigEdition(snapshot, rawChanges, press), world: stories2.length || world?.awards?.player_of_the_year ? { stories: stories2, debates: worldDebates(world, { recent: recentDebates(state, names, league), extra: own }), awards: world.awards || null } : null };
-  return { desk, press, plan: transversalePlan(desk, press, kind, n, angles) };
+  const plan = transversalePlan(desk, press, kind, n, angles);
+  return { desk, press, plan: rawChanges?.childhood_promise_kept ? withDreamPiece(plan, desk, n) : rawChanges?.dream_kept ? withDreamPiece(plan, desk, n, DREAM_SUBJECT) : plan };
+}
+
+// La Licence (src/world/licence.js) : son rêve de gosse réalisé a son article, à la place du dernier article ordinaire
+// (jamais l'ouverture, le récit du match, la conférence de presse ni un portrait) ; s'il n'y en a pas, il s'ajoute.
+// Un de ses rêves réalisé (CHANGES.boyhood_dreams) : le même article, avec son sujet.
+const DREAM_SUBJECT = 'a dream he had as a boy came true (CHANGES.boyhood_dreams, his origins in FACTS.licence): the boy who dreamed it, where he comes from, who believed in him, and this moment; only the given facts';
+function withDreamPiece(plan, desk, n, subject = null) {
+  const piece = { author: desk[3]?.name || desk[0].name, kind: 'portrait', focus: 'club', lead: leadOf('portrait', n), size: 'medium',
+    subject: subject || 'he kept the promise he made as a boy (CHANGES.childhood_promise_kept, his origins in FACTS.licence): the boy he was, who he promised, where he comes from, who believed in him, and this moment; only the given facts' };
+  const keep = (p) => p.focus === 'lead' || ['récit du match', 'conférence de presse', 'portrait'].includes(p.kind);
+  let at = plan.length - 1;
+  while (at > 0 && keep(plan[at])) at--;
+  const out = [...plan];
+  if (at > 0 && out.length >= 4) out[at] = piece; else out.push(piece);
+  return out;
 }
 
 // Les championnats des éditos déjà parus, du plus récent au plus ancien : sa compétition ; pour un ancien édito qui n'en
@@ -1561,19 +1659,32 @@ function logSaveLayout(layout, log) {
   // readCareer rend déjà les grandes places en texte (« 0x3073a34 ») ; les petites (taille d'un jour) en nombre.
   const hex = (n) => (n == null ? 'introuvable' : typeof n === 'number' ? `0x${n.toString(16).toUpperCase()}` : String(n).toUpperCase().replace(/^0X/, '0x'));
   log(`Sauvegarde agrandie par des modules (FL Mod Studio ou un autre pack) : tables retrouvées par leur forme · joueur ${hex(layout.player)} · matchs ${hex(layout.match)} × ${layout.matchCount} · compétitions ${hex(layout.comp)} · entraîneurs ${hex(layout.coach)} · calendrier ${hex(layout.calendar)} (jour ${hex(layout.calendarDay)}) · début de carrière ${hex(layout.careerStart)}.`);
-  log('Écritures : dans une sauvegarde agrandie, LifeLegend n’écrit que le style de jeu (Influence) et la mise à l’écart. Formation, transferts et offres redirigées : pas encore.');
+  log('Écritures : dans une sauvegarde agrandie, LifeLegend écrit le style de jeu (Influence), la mise à l’écart, les points d’entraînement et le repos (Poste préféré). Formation, transferts et offres redirigées : pas encore.');
   const missing = [layout.match == null && 'matchs', layout.calendar == null && 'mercato', layout.coach == null && 'entraîneurs', layout.comp == null && 'compétitions'].filter(Boolean);
   if (missing.length) log(`Introuvable dans cette sauvegarde : ${missing.join(', ')}. Envoie un rapport (Réglages › À propos) : on regardera.`);
 }
 
 // La sauvegarde choisie est-elle une carrière encore jamais synchronisée ? Rend qui elle est, sinon null (sauvegarde
 // illisible : la synchro le dira avec son message).
+// Les clubs qui jouent des matchs dans la sauvegarde (pas les sélections), par nom.
+function clubNamesOf(career) {
+  const refs = new Set(career.matches.flatMap((m) => [m.home.ref, m.away.ref]));
+  return [...new Set([...refs].map((r) => career.teams.get(r)).filter((t) => t && !t.national && t.name).map((t) => t.name))].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+}
+
 function newCareerInfo({ store, settings }) {
   if (!settings.savePath) return null;
   let career;
   try { career = readSave(settings.savePath); } catch { return null; }
   if (store.loadCareer(careerIdOf(career))) return null;
-  return { player: career.player.name, club: career.club?.name || null };
+  // Ce que le jeu sait déjà de lui et ses pays : la carte d'identité de La Licence, dès la création de carrière.
+  const prof = career.player.profile || {};
+  return {
+    player: career.player.name, club: career.club?.name || null,
+    game: { name: career.player.name, nationality: career.player.nationality || null, age: prof.age, height: prof.height, weight: prof.weight, foot: prof.strongFoot, position: prof.position || null, gameDate: career.save?.date || null, nations: nationNames(career.teams),
+      // Les rêves de La Licence : les compétitions de la sauvegarde et les clubs qui y jouent, en suggestions.
+      competitionNames: competitionNames(career), clubNames: clubNamesOf(career), playingStyle: prof.playingStyle || null, teamRole: prof.teamRole || null },
+  };
 }
 
 async function syncInner({ store, settings, log, t }) {
@@ -1585,6 +1696,9 @@ async function syncInner({ store, settings, log, t }) {
   log('Lecture et déchiffrement de la sauvegarde…');
   const career = readSave(settings.savePath);
   logSaveLayout(career.layout, log);
+  if (career.ghostLines) log(`Feuilles de match : le jeu a aussi aligné ton joueur dans l’équipe adverse (${career.ghostLines} fois) ; ces lignes ne comptent pas dans ses statistiques.`);
+  const clash = career.numberClash;
+  if (clash) log(`Contrôle de la sauvegarde : ${clash.players} joueur(s) de ${clash.teams} équipe(s) portent le numéro interne de ton joueur (${clash.number}) ; le jeu peut l’aligner chez l’adversaire (${clash.nextCount} prochain(s) match(s) concerné(s)). Voir Réglages › Sauvegarde.`);
   const names = playerNames(career, settings, log);
   const snapshot = buildSnapshot(career, names);
   const nameOf = (id) => (id === career.player.id ? career.player.name : (names?.has(id) ? prettyName(names.get(id)) : null));
@@ -1593,8 +1707,27 @@ async function syncInner({ store, settings, log, t }) {
   const careerId = careerIdOf(snapshot);
   const state = store.loadCareer(careerId) || newCareerState(snapshot);
   store.setActiveCareer(careerId);
+  // Carrière close par sa retraite (src/world/retirement.js) : plus rien n'est écrit, jusqu'à ce qu'il la reprenne.
+  if (isRetired(state)) {
+    log(`Ta carrière est terminée : retraite annoncée le ${state.retirement.announcedOn}, édition d’adieu publiée le ${state.retirement.farewellOn}. LifeLegend n’écrit plus rien pour elle (aucune requête envoyée à l’IA).`);
+    log('Pour la reprendre : Panthéon › Fin de carrière › « Reprendre ma carrière », puis synchronise.');
+    return state;
+  }
+  // Contrôle de la sauvegarde (blReader.numberClash), refait à chaque synchro : Réglages › Sauvegarde le montre tant
+  // qu'il trouve quelque chose, et l'interface prévient quand c'est nouveau.
+  state.saveCheck = clash ? { numberClash: clash, ghostLines: career.ghostLines || 0, gameDate: snapshot.gameDate } : null;
   // Biographie écrite dans la fenêtre de configuration, avant que la carrière existe : elle nourrit sa première édition.
   if (!state.snapshot && settings.pendingBio?.savePath === settings.savePath) setBio(state, settings.pendingBio.text, settings.pendingBio.kind);
+  // La Licence remplie dans la même fenêtre (src/world/licence.js) : ses origines, avant que LifeStyle ne commence.
+  if (!state.snapshot && settings.pendingBio?.savePath === settings.savePath && settings.pendingBio.licence && state.playerKind !== 'real') {
+    try { setLicence(state, settings.pendingBio.licence, snapshot.gameDate, snapshot); log('La Licence : ses origines sont enregistrées.'); } catch (err) { log(`La Licence : ${err.message}`); }
+  }
+  // L'héritier (src/world/heir.js) : le fils ou le protégé du joueur d'une ancienne carrière, choisi dans la même fenêtre.
+  const heir = settings.pendingBio?.savePath === settings.savePath ? settings.pendingBio.heir : null;
+  if (!state.snapshot && heir?.careerId && heir.careerId !== careerId) {
+    const linked = linkHeir(state, store.loadCareer(heir.careerId), heir.relation, snapshot.gameDate);
+    if (linked) log(`Héritier de ${linked.name} (${linked.relation}).`);
+  }
   migrateClubAccounts(state);
   migrateCompetitionAccounts(state);
   relinkCompetitionAuthors(state);
@@ -1605,9 +1738,13 @@ async function syncInner({ store, settings, log, t }) {
   // Nom affiché resté identique au nom du jeu (ex. ancien « M. DEPAY ») : on suit la nouvelle mise en forme.
   if (state.profile.displayName.toUpperCase() === snapshot.player.name.toUpperCase()) state.profile.displayName = snapshot.player.name;
 
+  const prevGameDate = state.snapshot?.gameDate || null; // pour son anniversaire (La Licence)
   const changes = diffSnapshots(state.snapshot, snapshot);
   // Mise à l'écart écrite par LifeLegend (src/world/conduct.js) : ces jours d'indisponibilité ne sont pas une blessure.
   if (sanctionActive(state, snapshot.gameDate) || endedRecently(state, snapshot.gameDate)) { changes.injury = null; changes.recovered = false; }
+  // Ses blessures gardées d'une synchro à l'autre (src/world/injuries.js) : les matchs manqués restent « blessé ».
+  trackInjuries(state, state.snapshot, snapshot, { sanction: sanctionActive(state, snapshot.gameDate) });
+  markInjuredFixtures(state, snapshot);
   // Le jeu n'efface pas tout de suite le journal du match précédent : on archive chaque chronologie.
   state.timelines ||= {};
   if (snapshot.lastTimeline) state.timelines[snapshot.lastTimeline.matchId] = snapshot.lastTimeline.goals;
@@ -1633,6 +1770,10 @@ async function syncInner({ store, settings, log, t }) {
   // Panthéon : un chapitre de sa biographie seulement si la carrière a un événement (premier match ou premier but au
   // club, transfert, prolongation, trophée, palier, fin de saison ; ses débuts pour la toute première page).
   const chapterEvents = pantheonEvents({ state, before: seasonsBefore, snapshot, changes, seasonNews, seasonReview });
+  if (state.clinched?.chapter && state.clinched.title === snapshot.club.ref) {
+    const i = chapterEvents.findIndex((e) => e.kind === 'trophy' && e.competition === snapshot.league?.name);
+    if (i >= 0) chapterEvents.splice(i, 1);
+  }
   // Récompenses de son championnat sur les notes du jeu : l'équipe type de la journée (s'il y est), les trophées de la
   // saison finie ; les comptes officiels les publient, l'édition et le Panthéon les racontent.
   const awards = snapshot.league?.id != null
@@ -1643,6 +1784,24 @@ async function syncInner({ store, settings, log, t }) {
     log(`Récompenses de la saison : ${awards.season.won.join(', ')}.`);
     chapterEvents.push({ kind: 'season_awards', competition: awards.season.competition, awards: awards.season.won });
   }
+  // La Licence (src/world/licence.js) : son rêve de gosse, suivi sans IA. Réalisé dès la première synchro (il signe dans
+  // son club de cœur) : la première édition le sait par FACTS.licence ; plus tard, un article et un chapitre du Panthéon.
+  let dreamNews = null;
+  try { dreamNews = dreamAtSync(state, snapshot, { career }); } catch (err) { log(`La Licence : ${err.message}`); }
+  if (dreamNews) log(`La Licence : sa promesse d’enfant est tenue (${dreamNews.detail}).`);
+  if (dreamNews && !changes.firstSync) chapterEvents.push({ kind: 'milestone', milestone: `kept his childhood promise: ${dreamNews.dream} (${dreamNews.detail})` });
+  // Ses rêves (jusqu'à 3) : réalisés, ou devenus impossibles (joueur d'un seul club parti ailleurs).
+  let dreamsNews = [];
+  try { dreamsNews = dreamsAtSync(state, snapshot, { career }); } catch (err) { log(`La Licence : ${err.message}`); }
+  for (const d of dreamsNews) {
+    log(`La Licence : ${d.kind === 'kept' ? 'un de ses rêves est réalisé' : 'un de ses rêves ne peut plus se réaliser'} (${d.detail}).`);
+    if (!changes.firstSync) chapterEvents.push({ kind: 'milestone', milestone: d.kind === 'kept' ? `a boyhood dream came true: ${d.dream} (${d.detail})` : `a boyhood dream is over: ${d.dream} (${d.detail})` });
+  }
+  const dreamsShown = changes.firstSync ? [] : dreamsNews;
+  // Sa carte d'identité : son anniversaire tombé depuis la synchro d'avant, son premier match officiel avec sa sélection.
+  let idNews = {};
+  try { idNews = identityAtSync(state, snapshot, prevGameDate); } catch (err) { log(`La Licence : ${err.message}`); }
+  if (idNews.birthday) log(`La Licence : son anniversaire (${idNews.birthday.date}).`);
   // Nouveau club, nouveau journal local (et son journaliste) ; le chroniqueur national reste.
   // Les anciens journaux n'ont pas de club noté : celui du premier club suivi par LifeLegend.
   if (state.localPaper) {
@@ -1680,7 +1839,7 @@ async function syncInner({ store, settings, log, t }) {
   const windowMoment = changes.window && changes.window.event !== 'close' ? changes.window.event : null;
   if (changes.plannedMove) agent.plannedMove = { ...changes.plannedMove, on: snapshot.gameDate };
   if (agent.plannedMove && changes.transfer) agent.plannedMove = null; // le transfert a eu lieu
-  const agentDue = !changes.firstSync && (Boolean(changes.contractSigned) || Boolean(windowMoment) || Boolean(changes.transferRequest) || Boolean(changes.plannedMove) || Boolean(changes.seasonComplete) || reportDue(agent, agent.view));
+  const agentDue = !changes.firstSync && (Boolean(changes.contractSigned) || Boolean(windowMoment) || Boolean(changes.transferRequest) || Boolean(changes.plannedMove) || Boolean(changes.seasonComplete) || reportDue(agent, agent.view, agentReportDays(state)));
   // Promesses jugées sur la sauvegarde : tenues, non tenues, annulées (il n'a pas joué) ou expirées.
   const settled = resolvePromises(state, snapshot, settings.language);
   // Humeur des supporters : recalculée quand il y a de nouveaux matchs ou une promesse jugée, sinon gardée.
@@ -1758,6 +1917,59 @@ async function syncInner({ store, settings, log, t }) {
     if (vote.won) chapterEvents.push({ kind: 'trophy', competition: `the fans' player of the month of ${snapshot.club.name} (${vote.monthLabel})` });
     log(`Joueur du mois des supporters : ${vote.winner} (${vote.percent} %).`);
   }
+  // Titre, montée ou relégation acquis d'avance (src/world/clinch.js, demandé par un joueur) : sans IA, une fois par saison.
+  const leagueAcc = snapshot.league?.id != null ? compAccount(snapshot.league.id, snapshot.league.name) : null;
+  const clinch = clinchTick(state, snapshot, { language: settings.language, clubAuthor: clubAuthorOf, firstSync: Boolean(changes.firstSync),
+    leagueAuthor: leagueAcc?.real ? { handle: leagueAcc.handle, name: leagueAcc.name, type: 'competition', verified: true } : null });
+  clinch.posts.forEach((p, i) => {
+    const likes = postLikes(p.author, state, p.weight);
+    const item = { id: newId(), author: p.author, text: p.text, gameDate: snapshot.gameDate, createdAt: Date.now() + 200 + i, replies: [], likes, reposts: repostsFor(likes), official: true };
+    state.feed.push(item);
+    officialNow.push({ item, importance: p.importance });
+  });
+  changes.clinched = clinch.news; // le sujet du jour (editionKind)
+  // Concurrent au poste (src/world/positionBattle.js) : il prend la place, la perd, son concurrent part ou arrive.
+  let battle = null;
+  try { battle = battleTick(state, snapshot, { firstSync: Boolean(changes.firstSync) }); } catch (err) { log(`Concurrent au poste : ${err.message}`); }
+  if (battle) log(`Concurrent au poste : ${battle.kind} (${battle.rival}).`);
+  // Son statut au club (src/world/clubStatus.js) : Cadre, Pilier, Légende du club.
+  let clubStatus = null;
+  try { clubStatus = clubStatusTick(state, snapshot, { firstSync: Boolean(changes.firstSync) }); } catch (err) { log(`Statut au club : ${err.message}`); }
+  if (clubStatus) {
+    log(`Statut au club : ${clubStatus.status} (${clubStatus.seasons_at_club} saisons).`);
+    chapterEvents.push({ kind: 'milestone', milestone: `became ${clubStatus.label} of ${snapshot.club.name} (${clubStatus.seasons_at_club} seasons, ${clubStatus.appearances_for_club} appearances)` });
+  }
+  // Succès de carrière (src/world/achievements.js) : le compte de stats Scoreline les annonce sur Kop, sans IA.
+  let achievements = [];
+  try { achievements = achievementsTick(state, snapshot, { firstSync: Boolean(changes.firstSync) }); } catch (err) { log(`Succès : ${err.message}`); }
+  if (achievements.length) {
+    const stats = { handle: 'Scoreline_FR', name: 'Scoreline', type: 'stats' };
+    const P = postTexts(settings.language);
+    const who = state.profile.handle ? `${snapshot.player.name} (@${state.profile.handle})` : snapshot.player.name;
+    toAnnounce(achievements).forEach((x, i) => {
+      const match = x.detail?.opponent && x.detail.date ? { opponent: x.detail.opponent, date: P.date(x.detail.date) } : null;
+      const likes = postLikes(stats, state, tierOf(x.id) === 'gold' ? 3 : 2);
+      const item = { id: newId(), author: stats, text: achievementPost(settings.language, who, x.id, match), gameDate: snapshot.gameDate, createdAt: Date.now() + 400 + i, replies: [], likes, reposts: repostsFor(likes), official: true, achievement: x.id };
+      state.feed.push(item);
+      officialNow.push({ item, importance: tierOf(x.id) === 'gold' ? 72 : 58 });
+    });
+    log(`Succès débloqués : ${achievements.map((x) => x.id).join(', ')}.`);
+  }
+  // Score de carrière et palier (src/world/careerScore.js), pour Panthéon.
+  try {
+    const before = state.careerScore?.tierIndex;
+    state.careerScore = careerScore(state, snapshot);
+    if (before !== undefined && state.careerScore.tierIndex > before) log(`Score de carrière : palier ${state.careerScore.tier} (${state.careerScore.score}).`);
+  } catch (err) { log(`Score de carrière : ${err.message}`); }
+  // LifeStyle (étape 3) : ce qui s'est vu de sa vie, et ce que le vestiaire en sait.
+  let lifeNews = { news: [], moments: [] };
+  try { if (settings.lifestyle !== false) lifeNews = lifestyleNews(state, snapshot); } catch (err) { log(`LifeStyle (réactions) : ${err.message}`); }
+  for (const c of clinch.news) {
+    log(`${c.team} : ${c.what === 'title' ? 'champion' : c.what === 'promotion' ? 'montée assurée' : 'relégation actée'}, à ${c.matches_left} match(s) de la fin.`);
+    if (!c.yours) continue;
+    if (c.what === 'title') { chapterEvents.push({ kind: 'trophy', competition: `the ${snapshot.league.name} title, mathematically won with ${c.matches_left} match(es) left` }); state.clinched.chapter = true; }
+    if (c.what === 'promotion') chapterEvents.push({ kind: 'milestone', milestone: `promotion with ${snapshot.club.name} mathematically secured with ${c.matches_left} match(es) left` });
+  }
   const compFrom = state.compPostsUpTo || daysBefore(snapshot.gameDate, 7);
   if (snapshot.gameDate > compFrom) {
     // Publiés du moins important au plus important : le plus important finit en haut du fil.
@@ -1789,8 +2001,23 @@ async function syncInner({ store, settings, log, t }) {
   // ailleurs » de La Transversale.
   let scoresData;
   const scoresNow = () => { if (scoresData === undefined) scoresData = buildScores(career, { nameOf, clubRef: snapshot.club.ref, leagueId: snapshot.league.id, playerId: career.player.id, today: snapshot.gameDate }); return scoresData; };
+  // Les stars du football présentes dans son monde (src/world/stars.js), avec leur club du moment, et des joueurs des
+  // autres clubs de son championnat (ses meilleurs buteurs, sinon les effectifs) : ceux qui peuvent réagir à ses posts.
+  try {
+    const sc = scoresNow();
+    const leagues = clubLeagues(sc);
+    const podium = sc.poty?.[0];
+    const extra = (podium?.podium || []).slice(0, 3).filter((p) => p[0] && !p[3]).map((p) => ({ name: p[0], why: `podium du footballeur de l'année ${podium.year}` }));
+    state.stars = worldStars({ teams: career.teams, nameOf, leagueOf: (c) => leagues.get(c) || null, me: career.player.name, extra });
+    const mine = (sc.comps || []).find((c) => c.kind === 'league' && (c.main || c.name === snapshot.league?.name));
+    const others = new Map();
+    const addOther = (name, team) => { if (name && team && team !== snapshot.club.name && name !== career.player.name && !others.has(name)) others.set(name, { name, team }); };
+    for (const [name, ref] of mine?.scorers || []) addOther(name, sc.teams?.[ref]?.[0]);
+    for (const row of mine?.table || []) for (const name of (sc.teams?.[row[0]]?.[4] || []).slice(0, 2)) addOther(name, sc.teams[row[0]][0]);
+    state.kopLeaguePlayers = [...others.values()].slice(0, 30);
+  } catch (err) { log(`Stars de Kop : lecture impossible (${err.message}).`); }
   const saveAll = () => {
-    try { refreshEmblems({ state, career, settings, store }); } catch (err) { log(`Écussons : lecture impossible (${err.message}).`); }
+    try { refreshEmblems({ state, career, settings, store, worldTeams: () => { try { return Object.keys(scoresNow()?.teams || {}); } catch { return []; } } }); } catch (err) { log(`Écussons : lecture impossible (${err.message}).`); }
     recordNotoriety(state, snapshot); // abonnés, valeur, image dans la presse du jour (courbes de Scoreline)
     store.saveCareer(state);
     if (settings.pendingBio) store.saveSettings({ pendingBio: null });
@@ -1820,6 +2047,16 @@ async function syncInner({ store, settings, log, t }) {
     state.mail.push(conductNews.mail);
     log(conductNews.change.kind === 'warning' ? `Mails : ${conductNews.mail.from} te rappelle à l’ordre.` : 'Mails : le club t’écarte du groupe (décision disciplinaire).');
   }
+  // Repos et banc décidés par le coach (src/world/bench.js) : sa fatigue d'après ses feuilles de match, ou une relation
+  // rompue ; sans IA, écrits dans le jeu sur des boutons de Mails. Rien de tout ça ne doit gêner la synchro.
+  try {
+    const bench = changes.firstSync ? { mail: null, append: null } : benchAtSync(state, snapshot, { language: settings.language, newId });
+    if (bench.mail) { state.mail.push(bench.mail); log(`Mails : ${bench.mail.from} — ${bench.mail.subject}.`); }
+    if (bench.append) {
+      const thread = state.mail.find((m) => m.bench === bench.append.bench);
+      if (thread) { thread.messages.push(bench.append.message); thread.unread = true; thread.closed = false; log(`Mails : ${thread.from} t’écrit à propos du banc.`); }
+    }
+  } catch (err) { log(`Repos : ${err.message}`); }
   // Objectifs personnels (src/world/objectives.js) : fixés par le coach, suivis, bilan ; sans IA.
   const goals = objectivesAtSync(state, snapshot, changes, { language: settings.language, newId, returning: Boolean(changes.recovered) });
   for (const m of goals.mails) { state.mail.push(m); log(`Mails : ${m.from} — ${m.subject}.`); }
@@ -1827,6 +2064,13 @@ async function syncInner({ store, settings, log, t }) {
     state.mail.push(advice.mail);
     log(`Mails : ${advice.mail.from} te donne un conseil d’entraînement.`);
   }
+  // Bonus d'entraînement du staff (src/world/trainingBonus.js) : le bilan du mois, sans IA ; écrit dans le jeu sur un
+  // bouton de Mails. Rien de tout ça ne doit gêner la synchro.
+  try {
+    const bonus = changes.firstSync ? { mail: null, review: null } : trainingBonusAtSync(state, snapshot, { language: settings.language, newId, influence: state.influence?.scoreInfo?.score ?? null });
+    if (bonus.mail) { state.mail.push(bonus.mail); log(`Mails : ${bonus.mail.from} — ${bonus.mail.subject} (bonus d’entraînement ${bonus.review.applied} → ${bonus.review.level}).`); }
+    else if (bonus.review) log(`Entraînement : bilan du mois, bonus ${bonus.review.level}, déjà écrit dans le jeu.`);
+  } catch (err) { log(`Bonus d’entraînement : ${err.message}`); }
   // Contrat d'équipementier (src/world/sponsors.js) : les marques écrivent sans IA, une offre à la fois. Rien de tout ça ne doit gêner la synchro.
   try {
     const bootDir = gameDirFor(career, settings);
@@ -1837,8 +2081,49 @@ async function syncInner({ store, settings, log, t }) {
       log(`Mails : ${sponsor.offer.brand} te propose un contrat d’équipementier.`);
     }
   } catch (err) { log(`Équipementier : ${err.message}`); }
+  // LifeStyle (src/world/lifestyle.js) : l'argent du salaire et des contrats, le train de vie, les jauges ; sans IA.
+  try {
+    const life = lifestyleTick(state, snapshot, { enabled: settings.lifestyle !== false, language: settings.language });
+    if (life?.started) log(`LifeStyle : ta vie hors du terrain commence (${state.lifestyle.cash.toLocaleString('fr-FR')} € de côté).`);
+    else if (life?.days > 0) log(`LifeStyle : ${life.days} jour(s) de jeu, +${life.income.toLocaleString('fr-FR')} € de revenus, −${life.spent.toLocaleString('fr-FR')} € de train de vie.`);
+  } catch (err) { log(`LifeStyle : ${err.message}`); }
+  try {
+    const ev = eventsTick(state, snapshot, { enabled: settings.lifestyle !== false, changes });
+    if (ev.expired.length) log(`LifeStyle : ${ev.expired.length} décision(s) sans réponse, la réponse passive s’applique.`);
+    if (ev.moments.length) log(`LifeStyle : moment de carrière à décider (${ev.moments.map((m) => m.type).join(', ')}).`);
+    if (ev.love?.length) log(`LifeStyle : une étape de ton histoire d’amour à décider (${ev.love.map((m) => m.type).join(', ')}).`);
+    if (ev.breakup) log(`LifeStyle : ${ev.breakup} a mis fin à votre histoire.`);
+  } catch (err) { log(`LifeStyle (décisions) : ${err.message}`); }
+  // Le bilan de fin de saison (src/world/lifestyleSeasons.js), sans IA : l'onglet Saisons le montre.
+  try {
+    const recap = seasonTick(state, snapshot, changes);
+    if (recap) log(`LifeStyle : le bilan de ta saison ${recap.label || ''} est prêt (onglet Saisons).`);
+  } catch (err) { log(`LifeStyle (saisons) : ${err.message}`); }
+  // La retraite racontée (src/world/retirement.js) : l'édition d'adieu à la synchro qui suit l'annonce (son communiqué
+  // sur Kop, le merci de son club, l'hommage de son club de cœur), ou l'édition de son retour.
+  let farewell = null;
+  try {
+    farewell = farewellTick(state, snapshot, { language: settings.language, clubAuthor: clubAuthorOf, me: { handle: state.profile.handle, name: state.profile.displayName, type: 'me', isMe: true } });
+  } catch (err) { log(`Retraite : ${err.message}`); }
+  if (farewell) {
+    farewell.posts.forEach((p, i) => {
+      const likes = postLikes(p.author, state, p.weight);
+      const item = { id: newId(), author: p.author, text: p.text, gameDate: snapshot.gameDate, createdAt: Date.now() + 300 + i, replies: [], likes, reposts: repostsFor(likes), ...(p.author.isMe ? { retirement: true } : { official: true }) };
+      state.feed.push(item);
+      officialNow.push({ item, importance: p.importance });
+    });
+    changes.retirement = farewell.news;
+    chapterEvents.push(farewell.chapter);
+    log(`Retraite : édition d’adieu${farewell.honour ? ` ; hommage de ${farewell.honour.club} : ${{ statue: 'une statue', shirt: 'son maillot retiré', plaque: 'une plaque' }[farewell.honour.kind]}` : ''}.`);
+  }
+  const comeback = comebackFacts(state, snapshot);
+  if (comeback) {
+    changes.comeback = comeback;
+    chapterEvents.push({ kind: 'comeback', club: snapshot.club.name, date: snapshot.gameDate, retired_on: comeback.retired_on });
+    log('Retraite : tu reprends ta carrière, l’édition raconte ton retour.');
+  }
   // Des matchs restés sans article après une synchro de secours comptent comme une nouvelle : l'édition les rattrape.
-  if (!hasNews(changes) && !mercatoNews && !state.missedResults?.length) {
+  if (!hasNews(changes) && !mercatoNews && !state.missedResults?.length && !clinch.news.length && !farewell && !comeback) {
     state.lastSync = { published: false, gameDate: snapshot.gameDate };
     if (agentDue && (changes.newOffers.length || windowMoment)) {
       clock.lap('lecture de la sauvegarde');
@@ -1870,7 +2155,7 @@ async function syncInner({ store, settings, log, t }) {
 
   const apiKey = store.getKey(settings.provider);
   // Le rival (src/world/rival.js) : choisi ou retrouvé dans les scores du jeu, avant que les rédacteurs s'y mettent.
-  try { const r = updateRival(state, scoresNow(), snapshot, { since: state.editions.at(-1)?.gameDate || null }); if (r?.moment === 'new') log(`Rival de la saison : ${r.name} (${r.team}).`); } catch (err) { log(`Rival : ${err.message}`); }
+  try { const r = updateRival(state, scoresNow(), snapshot, { since: state.editions.at(-1)?.gameDate || null, sync: true }); if (r?.moment === 'new') log(`Rival de la saison : ${r.name} (${r.team}).`); } catch (err) { log(`Rival : ${err.message}`); }
   // L'effectif actuel de ses anciens clubs (scores du jeu) : ses anciens coéquipiers encore là-bas (src/world/reunion.js).
   try { const sc = scoresNow(); state.formerSquads = Object.fromEntries(formerClubs(state, snapshot).filter((c) => c.ref && sc?.teams?.[c.ref]).map((c) => [c.ref, sc.teams[c.ref][4] || []])); } catch { /* sans scores : pas d'anciens coéquipiers */ }
   const facts = factsFor(snapshot, state.profile, state);
@@ -1894,7 +2179,7 @@ async function syncInner({ store, settings, log, t }) {
   // L'interview exclusive (src/world/interview.js) : la demande et ses quatre questions, écrites par l'édition.
   const interview = changes.firstSync ? null : interviewDue(state, snapshot);
   if (chant) chapterEvents.push({ kind: 'fan_chant', why: chant.why });
-  const aiChanges = { ...changes, newOffers: undefined, contractSigned: undefined, contract_signed: signed || undefined,
+  const aiChanges = { ...changes, clinched: undefined, newOffers: undefined, contractSigned: undefined, contract_signed: signed || undefined,
     season_review: seasonReview || undefined,
     skillLearned: changes.skillLearned ? { skill: skillForAi(changes.skillLearned.code) || UNKNOWN_SKILL } : undefined,
     plannedMove: changes.plannedMove ? { club: changes.plannedMove.club, contract_until: changes.plannedMove.contractUntil, effective_from: changes.plannedMove.effective, during_window: changes.plannedMove.immediate || undefined } : undefined, newResults: changes.newResults.map(strip), ntResults: changes.ntResults.map(strip), milestones: seasonNews.milestones, new_trophies: seasonNews.trophies, new_transfers: transfers.slice(0, 15),
@@ -1909,12 +2194,20 @@ async function syncInner({ store, settings, log, t }) {
     transfer_rumour: rumorFacts || undefined, // reprise par la presse, commentée par son agent (règle 40)
     objectives: goals.news ? { ...goals.news, note: 'private between the player and his coach' } : undefined,
     rumor_outcomes: rumorOutcomes.length ? rumorOutcomes : undefined,
+    league_clinched: clinch.news.length ? clinch.news : undefined, // titre, montée ou relégation acquis d'avance (src/world/clinch.js)
+    lifestyle_news: lifeNews.news.length ? lifeNews.news.map(({ id, ...n }) => n) : undefined, // ce qui s'est vu de sa vie (LifeStyle, étape 3)
+    position_battle: battle || undefined, // sa place de titulaire face à son concurrent (src/world/positionBattle.js)
+    club_status: clubStatus || undefined, // nouveau statut au club (src/world/clubStatus.js)
+    achievements_unlocked: achievementsFacts(achievements), // succès de carrière annoncés par Scoreline (src/world/achievements.js)
     sponsor_news: state.sponsor?.news ? { ...state.sponsor.news, note: 'an equipment (boots) deal of the player: mention it only if it fits, without inventing figures' } : undefined,
     coach_advice: advice.outcome ? { ...advice.outcome, note: 'the coach privately asked him to work on this part of his game; followed says whether his training plan really changed in the save. The coach and teammates may refer to it; the press only hints at it' } : undefined,
     // Sélection : la liste annoncée (avec ou sans lui) et la rumeur avant une liste où il n'est pas encore.
     ntList: changes.ntList ? { ...changes.ntList, players: changes.ntList.players.slice(0, 30), note: changes.ntList.me ? 'he is in this squad' : 'he is not in this squad: the press and Kop react to the choice of the coach' } : undefined,
     ntRumor: ntRumor ? { team: ntRumor.team, next: ntRumor.next, note: 'his national team plays soon and he is not in the current squad: the press and Kop insiders wonder whether he will be called up; nothing is confirmed' } : undefined,
     pantheon_events: chapterEvents.length ? chapterEvents : undefined,
+    birthday: idNews.birthday && !changes.firstSync ? { ...idNews.birthday, note: 'his birthday (birth date in FACTS.licence.identity): fans on Kop, his family and teammates wish him a happy birthday, in a few warm posts' } : undefined,
+    childhood_promise_kept: dreamNews && !changes.firstSync ? { ...dreamNews, note: 'the promise he made as a boy in La Licence (FACTS.licence) is kept: a big emotional moment for the press and Kop; the ones he promised remember' } : undefined,
+    boyhood_dreams: dreamsShown.length ? { news: dreamsShown, note: 'his boyhood dreams from La Licence (FACTS.licence.dreams): « kept » came true today, a big emotional moment for the press and Kop; « over » can no longer happen (he played for another club than the one he dreamed of never leaving): say it with tenderness, never mockery' } : undefined,
     team_of_the_round: awards.round || undefined,
     season_awards: awards.season || undefined,
     influence_news: state.influence?.news?.length ? state.influence.news : undefined,
@@ -1928,12 +2221,14 @@ async function syncInner({ store, settings, log, t }) {
   // même temps, chacune dans sa requête : l'édition connaît les articles du jour par leur plan (auteur, genre, sujet),
   // décidé par le code. Si La Transversale échoue, elle est retentée une fois ; à défaut, l'édition paraît sans elle.
   const kind = editionKind(changes, mercatoNews, Boolean(state.bio?.text));
+  // Le post long de l'administrateur de la communauté : après un match ou une grosse nouvelle seulement (src/world/community.js).
+  const longPost = longPostDue({ kind, changes, chant: Boolean(chant), clubStatus: Boolean(clubStatus) });
   let world = null;
-  try { world = worldFootball(scoresNow(), { since: state.editions.at(-1)?.gameDate || null, today: snapshot.gameDate, seen: state.paperAwards || {}, league: snapshot.league?.name || null }); } catch (err) { log(`Le football mondial : scores illisibles (${err.message}).`); }
+  try { world = worldFootball(scoresNow(), { since: state.editions.at(-1)?.gameDate || null, today: snapshot.gameDate, seen: state.paperAwards || {}, league: snapshot.league?.name || null, core: settings.coreOnly === true }); } catch (err) { log(`Le football mondial : scores illisibles (${err.message}).`); }
   const worldMarks = world?.marks;
   if (world) delete world.marks;
   const nationalFacts = { ...transversaleFacts(facts, snapshot), ...(world ? { world_football: world } : {}), ...(rumorFacts ? { transfer_rumour: rumorFacts } : {}) };
-  const outline = transversaleOutline({ state, snapshot, rawChanges: changes, kind, world, rumor: rumorFacts });
+  const outline = transversaleOutline({ state, snapshot, rawChanges: { ...changes, ...(dreamNews && !changes.firstSync ? { childhood_promise_kept: dreamNews } : {}), ...(dreamsShown.some((d) => d.kind === 'kept') ? { dream_kept: dreamsShown.find((d) => d.kind === 'kept') } : {}) }, kind, world, rumor: rumorFacts });
   // Kop parle aussi du football mondial (demande d'un testeur) : un résumé court, dans la requête de l'édition, et trois
   // places dans le plan des posts. Gardé jusqu'à la synchro suivante pour les réponses à ses posts.
   const elsewhere = worldBrief(world);
@@ -1943,17 +2238,30 @@ async function syncInner({ store, settings, log, t }) {
   const kopWorld = world && (worldStories(world).length || potmTake) ? { stories: worldStories(world), take: potmTake || worldDebate(world, state.editions.length)?.replace(/FACTS\.world_football/g, 'FACTS.football_elsewhere') || null } : null;
   const memory = memoryFor(state);
   memory.transversale_today = outline.plan.map(({ author, kind: genre, subject }) => ({ author, kind: genre, subject }));
+  // Le mail d'un proche (src/world/familyMail.js) : qui et pourquoi décidés par le code, écrit dans la même requête.
+  let familyBrief = null;
+  try { familyBrief = familyMailDue(state, snapshot, changes, { rumor: rumorFacts, language: settings.language, lifestyleOn: settings.lifestyle !== false }); } catch (err) { log(`Mail d’un proche : ${err.message}`); }
+  if (familyBrief) memory.family_mail = familyBrief;
+  // Ses coéquipiers (src/world/teammates.js) : ceux qui n'ont pas encore de caractère, décrits dans la même requête.
+  const toProfile = teammatesToProfile(state, snapshot);
+  if (toProfile) memory.teammates_to_profile = toProfile;
+  const mateAngle = teammateAngle(state, snapshot, changes, state.editions.length);
   if (chapterEvents.length) memory.pantheon = chapterTitles(state);
+  // LifeStyle (src/world/lifestyleEvents.js) : les décisions de sa vie privée à écrire, dans la même requête.
+  let lifeEvents = [], lifeOpened = 0;
+  try { lifeEvents = eventsForEdition(state, snapshot, { pace: settings.lifestylePace, enabled: settings.lifestyle !== false }); } catch (err) { log(`LifeStyle (décisions) : ${err.message}`); }
+  if (lifeEvents.length) memory.lifestyle_events = eventsBrief(state, lifeEvents);
   // Le groupe du jour (qui parle, le sujet de vestiaire, le coach) : décidé par le code, dans la même requête.
-  if (huddle) memory.huddle = { ...huddleContext(huddle), ...huddleToday(huddle, { last: changes.newResults.at(-1) || null, elsewhere: Boolean(facts.football_elsewhere), edition: state.editions.length, date: snapshot.gameDate, rival: state.rival, derby: facts.derby || null, reunion: facts.reunion || null }) };
+  if (huddle) memory.huddle = { ...huddleContext(huddle), characters: charactersOf(state, snapshot, huddle.players), ...huddlePersonality(state), ...huddleToday(huddle, { last: changes.newResults.at(-1) || null, elsewhere: Boolean(facts.football_elsewhere), edition: state.editions.length, date: snapshot.gameDate, rival: state.rival, derby: facts.derby || null, reunion: facts.reunion || null }),
+    links: huddleLinks(state, huddle, { rumour: rumourLink(state, snapshot, rumorFacts), move: changes.plannedMove ? { club: changes.plannedMove.club, effective_from: changes.plannedMove.effective } : null, life: lifeNews.moments }) };
   // Le groupe de la sélection ne parle que quand sa sélection fait l'actualité.
   const ntHuddle = changes.callUp || changes.ntResults.length || changes.ntMatchday ? nationalHuddle(state, snapshot) : null;
-  if (ntHuddle) memory.huddle_national = huddleContext(ntHuddle);
+  if (ntHuddle) memory.huddle_national = { ...huddleContext(ntHuddle), ...huddlePersonality(state), links: huddleLinks(state, ntHuddle) };
   // Plan des posts Kop décidé par le code : qui écrit, sur quoi, dans quel style (lui, nouvelles voix, habitués).
   // Le championnat de chaque club du monde (scores du jeu) : les nouveaux comptes prennent les prénoms de son pays.
   let clubLeague = null;
   try { clubLeague = clubLeagues(scoresNow()); } catch { /* sans scores : les prénoms du championnat du joueur */ }
-  const plan = tribunePlan({ state, snapshot, changes, handle: state.profile.handle, world: kopWorld, clubLeague, rival: rivalInNews(state.rival, state.editions.length, 3) ? state.rival : null, derby: facts.derby || null, reunion: facts.reunion || null }).map((p) => ({ ...p, style: styleIn(p.style, settings.language) }));
+  const plan = tribunePlan({ state, snapshot, changes, handle: state.profile.handle, world: kopWorld, clubLeague, rival: rivalInNews(state.rival, state.editions.length, 3) ? state.rival : null, derby: facts.derby || null, reunion: facts.reunion || null, teammate: mateAngle }).map((p) => ({ ...p, style: styleIn(p.style, settings.language) }));
   // Rumeur mercato (src/world/rumors.js) : un créneau de plus, tenu par l'insider de son niveau de fiabilité.
   const rumorHandle = rumor && INSIDERS[rumor.tier].handle.toLowerCase();
   if (rumor) plan.push(rumorSlot(rumor, { known: Object.keys(state.accounts || {}).some((h) => h.toLowerCase() === rumorHandle), language: settings.language }));
@@ -1974,7 +2282,7 @@ async function syncInner({ store, settings, log, t }) {
       return writeNational();
     }),
     complete(settings, apiKey, {
-      system: prompts.editionSystem(settings, { transversale: true, pantheon: chapterEvents.length > 0, huddle: Boolean(huddle), huddleNational: Boolean(ntHuddle), chant: Boolean(chant), interview: Boolean(interview) }),
+      system: prompts.editionSystem(settings, { transversale: true, pantheon: chapterEvents.length > 0, huddle: Boolean(huddle), huddleNational: Boolean(ntHuddle), chant: Boolean(chant), interview: Boolean(interview), lifestyle: lifeEvents.length > 0, farewell: Boolean(farewell), longPost, family: Boolean(familyBrief), profiling: Boolean(toProfile) }),
       user: prompts.editionUser({ facts, changes: aiChanges, memory, settings: withTone(settings, state), kind, plan }),
       maxTokens: 16000,
       log,
@@ -1989,7 +2297,7 @@ async function syncInner({ store, settings, log, t }) {
     // cette synchro attendent la prochaine édition, qui les rattrapera. Une autre erreur arrête la synchro, comme avant.
     if (!isDailyQuota(editionDone.reason)) throw editionDone.reason;
     const club = snapshot.club.name;
-    const missed = (changes.newResults || []).filter((r) => r.home === club || r.away === club).map((r) => ({ date: r.date, competition: r.competition, match: `${r.home} ${r.score[0]}-${r.score[1]} ${r.away}`, ...(r.me ? { him: { minutes: r.me.minutes, goals: r.me.goals, assists: r.me.assists, rating: r.me.rating } } : {}) }));
+    const missed = (changes.newResults || []).filter((r) => r.home === club || r.away === club).map((r) => ({ date: r.date, competition: r.competition, match: `${r.home} ${scoreLabel(r, 'en')} ${r.away}`, ...(r.me ? { him: { minutes: r.me.minutes, goals: r.me.goals, assists: r.me.assists, rating: r.me.rating } } : {}) }));
     state.missedResults = [...(state.missedResults || []), ...missed].slice(-8);
     state.snapshot = snapshot;
     state.lastSync = { published: false, backup: true, gameDate: snapshot.gameDate };
@@ -2014,6 +2322,11 @@ async function syncInner({ store, settings, log, t }) {
   out.pantheon = chapterEvents.length && out.pantheon ? [out.pantheon].flat().slice(0, 1) : undefined;
   // Les messages du groupe passent aussi par la vérification des faits.
   out.huddle = Array.isArray(out.huddle) ? out.huddle.filter((m) => m && !oddScript(m.text)) : [];
+  if (lifeEvents.length) {
+    const written = attachEventTexts(state, (out.lifestyle_events || []).filter((w) => w && !oddScript(`${w.title} ${w.text}`)), { on: snapshot.gameDate });
+    lifeOpened = written;
+    log(written ? `LifeStyle : ${written} décision(s) t’attendent.` : 'LifeStyle : la décision attendra la prochaine édition (texte manquant).');
+  }
   out.huddle_national = Array.isArray(out.huddle_national) ? out.huddle_national.filter((m) => m && !oddScript(m.text)) : [];
 
   // Relecture par le secrétariat de rédaction avant publication.
@@ -2048,16 +2361,28 @@ async function syncInner({ store, settings, log, t }) {
     round: snapshot.last?.round || null,
     // Un article sans texte (l'IA a parfois rendu « body » vide : billets du 03/11 et du 14/01) n'est pas publié.
     national: (out.national || []).map((a) => ({ ...article(a), ...(a.kind ? { kind: a.kind } : {}), ...(a.focus ? { focus: a.focus } : {}), ...(a.competition ? { competition: a.competition } : {}), ...(Array.isArray(a.teams) ? { teams: a.teams } : {}), ...(a.rival ? { rival: a.rival } : {}) })).filter(hasBody),
-    local: (out.local || []).map(article).filter(hasBody),
+    // Un post long au plus pour la communauté, et seulement quand il est dû (après un match ou une grosse nouvelle).
+    local: (longPost ? (out.local || []).slice(0, 1) : []).map(article).filter(hasBody),
     paper: state.localPaper ? { name: state.localPaper.name, city: state.localPaper.city } : null, // le journal change avec le club
     factcheck,
     // Numéro spécial de fin de saison (bandeau sur la une de La Transversale).
     ...(/^SEASON REVIEW/.test(kind) ? { special: 'season_review', season: snapshot.season } : {}),
+    ...(farewell ? { special: 'farewell' } : {}),
   });
+  if (farewell) {
+    const r = farewellDone(state, { gameDate: snapshot.gameDate, epilogue: out.farewell_epilogue });
+    log(r?.epilogue ? `Retraite : l’épilogue « ${r.epilogue.headline} » est dans Panthéon.` : 'Retraite : l’épilogue n’a pas été écrit cette fois.');
+  }
+  if (comeback) comebackDone(state, { gameDate: snapshot.gameDate });
   const huddleNews = huddle ? addGroupMessages(huddle, out.huddle, snapshot.gameDate) : 0;
+  if (huddleNews) notePostsSeen(huddle, memory.huddle?.links);
   if (huddleNews) log(`Vestiaire : ${huddleNews} message${huddleNews > 1 ? 's' : ''} dans le groupe.`);
-  if (ntHuddle) addGroupMessages(ntHuddle, out.huddle_national, snapshot.gameDate, NATIONAL_MESSAGES);
+  if (ntHuddle && addGroupMessages(ntHuddle, out.huddle_national, snapshot.gameDate, NATIONAL_MESSAGES)) notePostsSeen(ntHuddle, memory.huddle_national?.links);
   const people = mentionDirectory(state);
+  // Le post long de l'administrateur dans la communauté des supporters (src/world/community.js).
+  const longPosts = billetPosts(state, state.editions.length - 1, { newId, likesFor: (author) => postLikes(author, state, 1.5), now });
+  state.feed.push(...longPosts);
+  if (longPosts.length) log(`Kop : post long de ${longPosts[0].author.name} dans la communauté « ${longPosts[0].community} ».`);
   const published = addEditionPosts(state, out, { people, gameDate: snapshot.gameDate, now, plan });
   if (rumor) noteRumorPost(state, rumor, published.find((p) => p.author.handle.toLowerCase() === rumorHandle), snapshot.gameDate);
   const followed = plan.filter((x) => published.some((p) => p.author.handle.toLowerCase() === x.handle.toLowerCase())).length;
@@ -2081,7 +2406,7 @@ async function syncInner({ store, settings, log, t }) {
       t.step(settings.factCheck !== false ? 3 : 2);
       // Les posts officiels les plus suivis (résultats, programme, classement) ont aussi leurs réactions, comme sur X.
       const top = officialNow.filter((o) => o.importance >= 30).sort((a, b) => b.importance - a.importance).slice(0, 6).map((o) => o.item);
-      const r = await writeDiscussions({ state, settings, apiKey, facts, fresh: [...published, ...top], people, gameDate: snapshot.gameDate, onProgress: t.ai, clubLeague });
+      const r = await writeDiscussions({ state, settings, apiKey, facts, fresh: [...longPosts, ...published, ...top], people, gameDate: snapshot.gameDate, onProgress: t.ai, clubLeague });
       log(r.messages || r.quotes ? `Kop : ${r.messages} messages sous ${r.threads} posts${r.quotes ? `, ${r.quotes} citation${r.quotes > 1 ? 's' : ''}` : ''}.` : 'Kop : pas de nouvelle discussion.');
       if (r.renamed) log(`Kop : ${r.renamed} compte(s) inventé(s) par l'IA renommé(s).`);
     } catch (err) {
@@ -2094,7 +2419,14 @@ async function syncInner({ store, settings, log, t }) {
     // L'agent n'écrit que quand son point est dû, et une fois par jour de jeu (deux synchros le même jour, ou deux
     // mails de l'agent dans la même réponse de l'IA : on garde le premier).
     let agentWrote = state.mail.some((m) => m.role === 'agent' && m.messages?.[0]?.gameDate === snapshot.gameDate);
+    const fam = takeFamilyMail(state, familyBrief, out.emails, snapshot.gameDate);
+    if (familyBrief) log(fam ? `Mails : ${fam.mail.from} t’écrit.` : `Mails : le mail de ${familyBrief.name} n’a pas été écrit.`);
     for (const e of out.emails || []) {
+      if (fam && e === fam.source) {
+        const m = fam.mail;
+        state.mail.push({ id: newId(), from: m.from, role: m.role, relative: m.relative, subject: m.subject, unread: true, closed: false, messages: [{ who: 'them', body: m.body, gameDate: snapshot.gameDate }] });
+        continue;
+      }
       if (e.role === 'agent') {
         if (!(agentDue || rumorFacts) || agentWrote) continue;
         agentWrote = true;
@@ -2106,7 +2438,9 @@ async function syncInner({ store, settings, log, t }) {
   // « Le brief du matin » de La Transversale, si le joueur s'y est abonné sur le site du journal (composé sans IA).
   if (settings.transversaleBrief) state.mail.push(transversaleBrief(snapshot, state.editions.at(-1), settings.language));
   if (state.sponsor) state.sponsor.news = null;
+  lifestyleNewsSent(state, lifeNews, { huddled: Boolean(huddleNews) });
   if (Array.isArray(out.storylines)) state.storylines = out.storylines.slice(0, 6);
+  if (toProfile) { const n = applyTeammateTraits(state, snapshot, out.teammate_characters, toProfile); log(`Coéquipiers : ${n} caractère${n > 1 ? 's' : ''} sur ${toProfile.length}.`); }
   // Rapport de l'agent envoyé : il servira de référence pour les tendances suivantes.
   if (agentDue && (out.emails || []).some((e) => e.role === 'agent')) {
     agent.lastReportOn = snapshot.gameDate;
@@ -2115,12 +2449,17 @@ async function syncInner({ store, settings, log, t }) {
   state.onRecord = [];
   if (state.influence) state.influence.news = []; // racontées dans cette édition
   growFollowers(state, changes);
-  schedulePress(state, changes);
+  schedulePress(state, changes, snapshot);
   delete state.missedResults; // rattrapés par cette édition
   state.snapshot = snapshot;
-  state.lastSync = { published: true, gameDate: snapshot.gameDate };
+  try {
+    const preMail = changes.firstSync ? null : schedulePrePress(state, snapshot, { language: settings.language });
+    if (preMail) { state.mail.push(preMail); log(`Mails : ${preMail.from} — ${preMail.subject}.`); }
+  } catch (err) { log(`Conférence d’avant-match non programmée : ${err.message}`); }
+  // lifeDecisions : les décisions LifeStyle ouvertes par cette édition (main.js prévient s'il joue pendant la synchro).
+  state.lastSync = { published: true, gameDate: snapshot.gameDate, ...(lifeOpened ? { lifeDecisions: lifeOpened } : {}) };
   // On garde l'historique raisonnable.
-  state.feed = state.feed.slice(-400);
+  state.feed = capFeed(state.feed);
   state.interactions = []; // les comptes ont pu y réagir dans cette édition
   // Journal rebaptisé (règle du journal des supporters) : partout, cette édition comprise.
   if (state.localPaper?.renameDue && out.local_paper?.name) {
@@ -2136,12 +2475,12 @@ async function syncInner({ store, settings, log, t }) {
   return state;
 }
 
-async function post({ store, settings, text, quote, poll = null, progress }) {
+async function post({ store, settings, text, quote, poll = null, community = false, progress }) {
   const t = tracker(progress, 'Kop', [['Réponses à ton post', 1500]]);
   let ok = false;
   try {
     t.step(0);
-    const state = await postInner({ store, settings, text, quote, poll, t });
+    const state = await postInner({ store, settings, text, quote, poll, community: Boolean(community), t });
     ok = true;
     return state;
   } finally {
@@ -2172,7 +2511,7 @@ function pollFallback(id, n) {
   return pollPercents(Array.from({ length: n }, (_, k) => 15 + ((h >>> (k * 7)) % 70)), n);
 }
 
-async function postInner({ store, settings, text, quote, poll = null, t }) {
+async function postInner({ store, settings, text, quote, poll = null, community = false, t }) {
   const state = store.activeCareer();
   if (!state) throw new Error('Synchronise ta sauvegarde avant de poster.');
   text = String(text || '').trim().slice(0, KOP_MAX);
@@ -2181,6 +2520,9 @@ async function postInner({ store, settings, text, quote, poll = null, t }) {
   const q = quote?.postId ? findInFeed(state, quote.postId, quote.replyId || null) : null;
   const mine = { id: newId(), author: { handle: state.profile.handle, name: state.profile.displayName, type: 'me', isMe: true }, text, gameDate: state.snapshot.gameDate, createdAt: Date.now(),
     ...(q ? { aboutPost: q.post.id, ...(q.target !== q.post ? { aboutReply: q.target.id } : {}) } : {}), replies: [], likes: 0, reposts: 0 };
+  // Posté dans la communauté des supporters de son club (src/world/community.js) : seuls ses membres répondent.
+  const club = community && state.localPaper?.name ? { name: state.localPaper.name, admin: state.writers?.local_beat_writer || null, club: state.snapshot.club.name } : null;
+  if (club) mine.community = club.name;
   // Sondage : ses abonnés votent. Le résultat est décidé dans la requête des réponses (pas une de plus) ; d'ici là, et
   // si l'IA ne répond pas, une répartition tirée du post. Entre 3 et 8 % de ses abonnés votent.
   const options = pollOptions(poll);
@@ -2195,14 +2537,29 @@ async function postInner({ store, settings, text, quote, poll = null, t }) {
   const apiKey = store.getKey(settings.provider);
   const directory = mentionDirectory(state);
   const { found } = findMentions(text, directory);
-  const mentioned = found.map((e) => ({
+  // Les stars citées (pseudo @…KOP, nom ou surnom) qui ne sont ni coéquipières ni adversaires : le code décide qui
+  // répond (écrit par l'IA, dans cette requête), qui aime et qui se tait, selon sa notoriété face à la leur.
+  const s0 = state.snapshot;
+  const close = new Set(found.filter((e) => e.side === 'teammate' || e.side === 'opponent').map((e) => e.name));
+  const ctx = { followers: state.profile.followers || 0, league: s0.league?.name || null, club: s0.club?.name || null, opponent: s0.rosters?.opponent?.team || null };
+  const starActs = starReactions(starsIn(text, state.stars).filter((x) => !close.has(x.name)), ctx);
+  const answering = starActs.filter((r) => r.act === 'reply').map((r) => r.star);
+  // Longue blessure : ses coéquipiers, et des stars s'il est connu (sinon des joueurs de son championnat), le soutiennent.
+  const starHandle = new Map((state.stars || []).map((x) => [x.name, x.handle]));
+  const support = supportCast({ injuredDays: s0.player?.profile?.unavailableDays || 0, followers: ctx.followers, league: ctx.league, club: ctx.club, stars: state.stars || [],
+    teammates: directory.filter((e) => e.kind === 'player' && e.side === 'teammate').map((e) => ({ name: e.name, handle: e.handle, team: e.team })),
+    leaguePlayers: (state.kopLeaguePlayers || []).map((p) => ({ ...p, handle: starHandle.get(p.name) || slugHandle(p.name) })) });
+  const people = [...directory, ...support.filter((p) => !directory.some((e) => e.handle.toLowerCase() === p.handle.toLowerCase()))
+    .map((p) => ({ handle: p.handle, name: p.name, kind: 'player', side: 'support', team: p.team, verified: true }))];
+  const mentioned = [...answering.map((x) => ({ handle: x.handle, name: x.name, kind: 'player', side: 'star', team: x.club })), ...found.filter((e) => e.side !== 'star').map((e) => ({
     handle: e.handle, name: e.name, kind: e.kind, side: e.side, team: e.team,
     ...(e.kind === 'coach' ? { club_account: e.side === 'opponent' ? clubHandle({ short: state.snapshot.rosters?.opponent?.short, name: e.team }) : clubHandle(state.snapshot.club) } : {}),
-  }));
+  }))];
   const out = parseJson(await complete(settings, apiKey, {
     system: prompts.repliesSystem(settings),
     user: prompts.repliesUser({
-      facts: factsFor(state.snapshot, state.profile, state), memory: memoryFor(state), post: text, settings: withTone(settings, state), mentioned, poll: options,
+      facts: factsFor(state.snapshot, state.profile, state), memory: memoryFor(state), post: text, settings: withTone(settings, state), mentioned, poll: options, community: club,
+      support: support.length ? support.map(({ handle, name, team, why }) => ({ handle, name, team, who: why })) : null,
       quoted: q ? { handle: q.target.author.handle, name: q.target.author.name, type: q.target.author.type, text: q.target.text, can_reply: !q.target.author.isMe && !isCompetitionAuthor(state, q.target.author) } : null,
     }),
     maxTokens: 4000,
@@ -2210,11 +2567,16 @@ async function postInner({ store, settings, text, quote, poll = null, t }) {
   }));
   if (mine.poll) mine.poll.percents = pollPercents(out.poll_percents, mine.poll.options.length) || mine.poll.percents;
   // Personne ne parle à la place du joueur ni d'une compétition ; les vrais joueurs et coachs peuvent répondre (règle 29).
-  mine.replies = threadReplies(state, mine, Array.isArray(out.replies) ? out.replies : [], { people: directory, gameDate: state.snapshot.gameDate, known: q ? [q.target.author] : [] });
+  mine.replies = threadReplies(state, mine, Array.isArray(out.replies) ? out.replies : [], { people, gameDate: state.snapshot.gameDate, known: q ? [q.target.author] : [] });
+  // Une star que le code n'a pas choisie ne répond pas, même si l'IA l'a fait parler.
+  const allowed = new Set([...answering, ...support].map((x) => x.handle.toLowerCase()));
+  const far = new Set(directory.filter((e) => e.side === 'star').map((e) => e.handle.toLowerCase()));
+  mine.replies = mine.replies.filter((r) => !(far.has(r.author.handle.toLowerCase()) && !allowed.has(r.author.handle.toLowerCase())));
   // Les vrais joueurs mentionnés qui n'ont pas répondu eux-mêmes : like, réponse courte ou silence, selon ton ton.
   mine.likedBy = [];
   const spoke = new Set(mine.replies.map((r) => r.author.handle.toLowerCase()));
-  for (const e of found.filter((x) => x.kind === 'player' && !spoke.has(x.handle.toLowerCase()))) {
+  for (const r of starActs) if (r.act === 'like' && !spoke.has(r.star.handle.toLowerCase())) mine.likedBy.push(r.star.name);
+  for (const e of found.filter((x) => x.kind === 'player' && x.side !== 'star' && !spoke.has(x.handle.toLowerCase()))) {
     const tone = (out.mentions || []).find((m) => String(m.handle).replace(/^@/, '').toLowerCase() === e.handle.toLowerCase())?.tone || 'neutral';
     const reaction = playerReaction(e, tone, settings.language);
     if (reaction.kind === 'reply') mine.replies.unshift(reaction.reply);
@@ -2229,7 +2591,9 @@ async function postInner({ store, settings, text, quote, poll = null, t }) {
   // Ses posts : une bonne part de ses abonnés, davantage juste après un match où il a marqué ou fait une passe décisive.
   const last = state.snapshot.last;
   const hot = last?.me && (last.me.goals || last.me.assists) && last.date >= daysBefore(state.snapshot.gameDate, 2);
-  mine.likes = postLikes(mine.author, state, (hot ? 2.5 : 1) * (promise ? 1.5 : 1));
+  // Une star qui répond ou aime fait tourner le post.
+  const starsIn0 = starActs.filter((r) => r.act !== 'silence' && (r.act === 'like' || spoke.has(r.star.handle.toLowerCase()))).reduce((n, r) => n + r.star.tier, 0);
+  mine.likes = postLikes(mine.author, state, (hot ? 2.5 : 1) * (promise ? 1.5 : 1) * (1 + Math.min(3, 0.4 * starsIn0)));
   mine.reposts = repostsFor(mine.likes);
   store.saveCareer(state);
   return state;
@@ -2254,6 +2618,22 @@ function noteInteraction(state, kind, post, target, reply) {
     { kind, id: target.id, postId: post.id, handle: target.author.handle, name: target.author.name, type: target.author.type, text: String(target.text || '').slice(0, 220), reply, on: state.snapshot.gameDate }].slice(-30);
 }
 const forgetInteraction = (state, kind, target) => { state.interactions = (state.interactions || []).filter((x) => !(x.kind === kind && x.id === target.id)); };
+
+// Supprimer un post de Kop ou une réponse (sa demande du 2026-12-14) : le sien ou celui d'un autre compte, sans IA et
+// sans rien écrire dans le jeu. Un post part avec ses réponses. Ce qui y renvoyait le trouve absent : une citation
+// affiche « plus disponible », une promesse, une rumeur ou un ralenti gardent leur suivi. Ses j'aime et reposts sur ce
+// qui disparaît sortent de ce que les comptes savent de lui à la prochaine édition.
+function deletePost({ store, postId, replyId }) {
+  const state = store.activeCareer();
+  if (!state) throw new Error('Synchronise ta sauvegarde une première fois.');
+  const { post, target } = findInFeed(state, postId, replyId);
+  const whole = target === post;
+  if (whole) state.feed = state.feed.filter((p) => p !== post);
+  else post.replies = post.replies.filter((r) => r !== target);
+  state.interactions = (state.interactions || []).filter((x) => x.id !== target.id && !(whole && x.postId === post.id));
+  store.saveCareer(state);
+  return state;
+}
 
 // Suivre un compte (ou ne plus le suivre) : pas d'IA tout de suite, le compte peut le remarquer à la prochaine édition.
 function followAccount({ store, handle }) {
@@ -2406,6 +2786,61 @@ function formerClubOf(state, thread) {
   return era.club && now && era.club !== now ? { club: era.club, local_paper: thread.role === 'journalist' ? era.paper || undefined : undefined, player_now_at: now } : undefined;
 }
 
+// Écrire le premier (sa demande du 2026-11-26 : « on peut seulement en recevoir ») : ceux à qui il peut écrire dans
+// Mails. Son club (l'entraîneur, le directeur sportif), son agent, le contact de son équipementier, les journalistes
+// (celui du journal local, la rédaction de La Transversale), ses proches de LifeStyle. Chacun répond dans le même fil,
+// une requête par message, comme pour une réponse.
+function mailContacts(state) {
+  const s = state?.snapshot;
+  if (!s?.club) return [];
+  const out = [];
+  const add = (c) => { if (c.name && !out.some((x) => x.key === c.key)) out.push(c); };
+  if (s.club.coach) add({ key: 'coach', name: s.club.coach, role: 'coach', group: 'club', job: 'coach', org: s.club.name });
+  add({ key: 'director', name: directorOf(s.club.ref), role: 'club', group: 'club', job: 'director', org: s.club.name });
+  if (state.agent?.name) add({ key: 'agent', name: state.agent.name, role: 'agent', group: 'agent', org: state.agent.agency || null });
+  const deal = state.sponsor?.deal;
+  if (deal?.person) add({ key: 'sponsor', name: deal.person, role: 'sponsor', group: 'sponsor', org: deal.brand });
+  const w = state.writers || {};
+  if (w.local_beat_writer) add({ key: `press:${w.local_beat_writer}`, name: w.local_beat_writer, role: 'journalist', group: 'press', org: state.localPaper?.name || null, local: true });
+  for (const d of w.national_desk || []) add({ key: `press:${d.name}`, name: d.name, role: 'journalist', group: 'press', org: 'La Transversale', job: d.role || null });
+  for (const r of state.lifestyle?.relatives || []) add({ key: `rel:${r.id}`, name: r.name, role: r.role === 'friend' ? 'friend' : 'family', group: 'people', relative: r.id, relRole: r.role, gender: r.gender });
+  return out;
+}
+
+// Son proche de LifeStyle dans un fil (qui il est pour lui, à quel point ils sont proches), pour que l'IA reste juste.
+function relativeOf(state, thread) {
+  const r = thread.relative && (state.lifestyle?.relatives || []).find((x) => x.id === thread.relative);
+  return r ? { who: r.role, closeness: Math.round(r.relation) } : undefined;
+}
+
+// Il écrit le premier : un nouveau fil, puis la réponse (une requête, comme une réponse à un mail).
+async function sendMail({ store, settings, to, subject, text, progress }) {
+  const t = tracker(progress, 'Mails', [['Réponse à ton mail', 800]]);
+  let ok = false;
+  try {
+    t.step(0);
+    const state = store.activeCareer();
+    if (!state?.snapshot) throw new Error('Synchronise ta sauvegarde une première fois.');
+    const c = mailContacts(state).find((x) => x.key === to);
+    if (!c) throw new Error('Choisis à qui écrire.');
+    const subj = String(subject || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const body = String(text || '').trim().slice(0, 3000);
+    if (!subj || !body) throw new Error('Écris un objet et un message.');
+    const thread = {
+      id: newId(), from: c.name, role: c.role, ...(c.role === 'sponsor' ? { org: c.org } : {}),
+      ...(['coach', 'club'].includes(c.role) || c.local ? { club: state.snapshot.club.name } : {}),
+      subject: subj, unread: false, closed: false, mine: true, ...(c.relative ? { relative: c.relative } : {}), messages: [],
+    };
+    state.mail.push(thread);
+    store.saveCareer(state);
+    const out = await replyMailInner({ store, settings, threadId: thread.id, text: body, t });
+    ok = true;
+    return { state: out, threadId: thread.id };
+  } finally {
+    t.done(ok);
+  }
+}
+
 async function replyMailInner({ store, settings, threadId, text, t }) {
   const state = store.activeCareer();
   const thread = state?.mail.find((t) => t.id === threadId);
@@ -2419,7 +2854,7 @@ async function replyMailInner({ store, settings, threadId, text, t }) {
   if (thread.interview?.status === 'open') return interviewReply({ store, settings, state, thread, text, apiKey, t });
   const out = parseJson(await complete(settings, apiKey, {
     system: prompts.mailSystem(settings),
-    user: prompts.mailUser({ facts: { ...factsFor(state.snapshot, state.profile, state), influence: ['coach', 'club', 'agent'].includes(thread.role) ? influenceFacts(state) : undefined }, memory: memoryFor(state), thread: { from: thread.from, role: thread.role, subject: thread.subject, messages: thread.messages, former_club: formerClubOf(state, thread), request: thread.request ? { kind: thread.request.kind, about: thread.request.summary, accepted: thread.request.accepted } : undefined }, text }),
+    user: prompts.mailUser({ facts: { ...factsFor(state.snapshot, state.profile, state), influence: ['coach', 'club', 'agent'].includes(thread.role) ? influenceFacts(state) : undefined }, memory: memoryFor(state), thread: { from: thread.from, role: thread.role, subject: thread.subject, messages: thread.messages, former_club: formerClubOf(state, thread), started_by_player: thread.mine || undefined, relative: relativeOf(state, thread), request: thread.request ? { kind: thread.request.kind, about: thread.request.summary, accepted: thread.request.accepted } : undefined }, text }),
     maxTokens: 3000,
     onProgress: t.ai,
   }));
@@ -2482,19 +2917,21 @@ async function sendDm({ store, settings, handle, text, progress }) {
 async function sendDmInner({ store, settings, handle, text, t }) {
   const state = store.activeCareer();
   if (!state?.snapshot) throw new Error('Synchronise ta sauvegarde avant de répondre.');
-  const thread = dmThread(state, handle, newId);
+  const thread = dmThread(state, handle, newId, store.loadAux(state.careerId, 'scores'));
   if (thread.closed) throw new Error(`${thread.name} ne répond plus à tes messages.`);
   const clean = String(text || '').trim().slice(0, 1000);
   const gameDate = state.snapshot.gameDate;
   if (clean) addDmMessage(thread, 'me', clean, gameDate);
   else if (thread.messages.at(-1)?.who !== 'me') throw new Error('Ton message est vide.');
+  // Un joueur d'un autre club peut l'ignorer (src/world/dms.js) : son message reste « vu », sans requête.
+  if (thread.kind === 'player' && !playerAnswers(state, thread)) { store.saveCareer(state); return state; }
   store.saveCareer(state);
 
   const facts = chatFacts(state);
   const m = memoryFor(state);
   const out = parseJson(await complete(settings, store.getKey(settings.provider), {
     system: prompts.dmSystem(settings),
-    user: prompts.dmUser({ facts, memory: { handle: m.handle, followers: m.followers, my_profile: m.my_profile, my_life: m.my_life, storylines: m.storylines, user_posts: m.user_posts, user_on_record: m.user_on_record }, thread: dmContext(state, thread) }),
+    user: prompts.dmUser({ facts, memory: { handle: m.handle, followers: m.followers, my_profile: m.my_profile, my_life: m.my_life, storylines: m.storylines, user_posts: m.user_posts, user_on_record: m.user_on_record }, thread: { ...dmContext(state, thread), group_chat: thread.kind === 'teammate' ? dmGroupChat(state, thread.name) : undefined } }),
     maxTokens: 1500,
     light: true,
     onProgress: t.ai,
@@ -2528,7 +2965,7 @@ async function sendHuddle({ store, settings, text, groupId = null, progress }) {
     const m = memoryFor(state);
     const out = parseJson(await complete(settings, store.getKey(settings.provider), {
       system: prompts.huddleSystem(settings),
-      user: prompts.huddleUser({ facts, memory: { my_life: m.my_life, storylines: m.storylines, user_on_record: m.user_on_record }, group: huddleContext(group) }),
+      user: prompts.huddleUser({ facts, memory: { my_life: m.my_life, storylines: m.storylines, user_on_record: m.user_on_record }, group: { ...huddleContext(group), ...huddlePersonality(state), links: huddleLinks(state, group, { rumour: rumourLink(state, state.snapshot) }) } }),
       maxTokens: 1500,
       light: true,
       onProgress: t.ai,
@@ -2568,28 +3005,76 @@ function refreshMedia({ store, settings }) {
 const PRESS_ACTIVE = ['pending', 'open'];
 
 // À chaque édition publiée : l'ancienne conférence non tenue expire, une nouvelle s'ouvre
-// pour le dernier match où le joueur a joué.
-function schedulePress(state, changes) {
+// pour le dernier match où le joueur a joué. Un coéquipier l'accompagne parfois (sa demande du 2026-12-12) : celui de son
+// club qui a marqué ou fait la passe dans ce match, sinon, une fois sur trois, un autre joueur de l'effectif.
+function schedulePress(state, changes, snapshot = null) {
   // Une conférence en attente n'expire qu'au match suivant (une édition sans nouveau résultat la laisse ouverte).
   if (!changes.newResults.length) return;
   if (state.press && PRESS_ACTIVE.includes(state.press.status)) state.press.status = 'expired';
   const m = changes.newResults.filter((r) => r.me && r.me.minutes > 0).at(-1);
   if (!m) return;
+  const id = newId();
   state.press = {
-    id: newId(),
+    id,
+    kind: 'post',
     matchId: m.id,
-    match: `${m.home} ${m.score[0]}-${m.score[1]} ${m.away}`,
+    match: `${m.home} ${scoreLabel(m, 'en')} ${m.away}`,
     gameDate: m.date,
     status: 'pending',
     questions: null,
     answers: null,
   };
+  const teammate = pressTeammate(snapshot, m, id);
+  if (teammate) state.press.teammate = teammate;
+  else if (snapshot) { const angle = teammateAngle(state, snapshot, changes, (state.editions?.length || 0) + 1); if (angle) state.press.teammateAngle = angle; }
+}
+function pressTeammate(snapshot, m, id) {
+  if (!snapshot) return null;
+  const me = snapshot.player?.name, club = snapshot.club?.name;
+  const goals = (snapshot.fixtures || []).find((x) => sameMatch(x.id, m.id))?.goalTimeline || m.goalTimeline || [];
+  const star = goals.filter((g) => g.team === club).flatMap((g) => [g.scorer, g.assist]).find((n) => n && n !== me);
+  if (star) return star;
+  const mates = (snapshot.rosters?.mine || []).filter((n) => n && n !== me);
+  const seed = parseInt(String(id).slice(0, 6), 16) || 0;
+  return mates.length && seed % 3 === 0 ? mates[seed % mates.length] : null;
 }
 
-function activePress(state) {
-  if (!state?.press || !PRESS_ACTIVE.includes(state.press.status)) throw new Error('Pas de conférence de presse en cours.');
-  return state.press;
+// Conférence d'avant-match (sa demande du 2026-12-12) : avant un gros match (derby de la semaine, coupe, choc entre deux
+// clubs du top 4) ou un match de championnat sur quatre ; jamais en amical. Le coach le prévient par mail (sans IA), et
+// vient avec lui pour un gros match ou une fois sur deux. Renvoie le mail du coach, ou null.
+function schedulePrePress(state, snapshot, { language } = {}) {
+  const next = snapshot.next;
+  const p = state.prePress;
+  if (p && PRESS_ACTIVE.includes(p.status) && (!next || p.matchId !== next.id)) p.status = 'expired';
+  if (!next || /friendly|amical/i.test(next.competition || '') || state.prePressFor === next.id) return null;
+  state.prePressFor = next.id;
+  const isLeague = next.competitionId === snapshot.league?.id;
+  const pos = (ref) => (snapshot.table || []).find((r) => r.ref === ref)?.pos || 99;
+  const derby = derbyFacts(snapshot);
+  const big = !isLeague || Boolean(derby && derby.status !== 'just_played') || (pos(next.homeRef) <= 4 && pos(next.awayRef) <= 4 && (snapshot.table || []).some((r) => r.p > 0));
+  if (isLeague) state.prePressCount = (state.prePressCount || 0) + 1;
+  if (!big && state.prePressCount % 4 !== 0) return null;
+  const coachName = snapshot.club?.coach || snapshot.coaches?.mine || null;
+  const id = newId();
+  const seed = parseInt(String(id).slice(0, 6), 16) || 0;
+  const coach = coachName && (big || seed % 2 === 0) ? coachName : null;
+  state.prePress = { id, kind: 'pre', matchId: next.id, match: `${next.home} – ${next.away}`, gameDate: snapshot.gameDate, matchDate: next.date, status: 'pending', coach, questions: null, answers: null };
+  if (!coachName) return null;
+  const P = postTexts(language), L = P.press;
+  const opponent = next.homeRef === snapshot.club?.ref ? next.away : next.home;
+  const body = (coach ? L.preWith : L.preAlone)({ match: `${next.home} – ${next.away}`, date: P.date(next.date, { weekday: 'long', day: 'numeric', month: 'long' }) });
+  return { id: newId(), from: coachName, role: 'coach', club: snapshot.club?.name || '', subject: L.preSubject({ opponent }), unread: true, closed: false, prePress: id, messages: [{ who: 'them', body, gameDate: snapshot.gameDate }] };
 }
+
+// kind : 'post' (après-match, state.press) ou 'pre' (avant-match, state.prePress).
+const pressOf = (state, kind) => (kind === 'pre' ? state?.prePress : state?.press);
+function activePress(state, kind = 'post') {
+  const p = pressOf(state, kind);
+  if (!p || !PRESS_ACTIVE.includes(p.status)) throw new Error('Pas de conférence de presse en cours.');
+  return p;
+}
+// Qui est assis à côté de lui : le coach (avant-match) ou un coéquipier (après-match).
+const pressCompanion = (press) => (press.kind === 'pre' ? (press.coach ? { role: 'coach', name: press.coach } : null) : (press.teammate ? { role: 'teammate', name: press.teammate } : null));
 
 const pressMatch = (state, press) => {
   const f = state.snapshot.fixtures.find((x) => sameMatch(x.id, press.matchId));
@@ -2608,9 +3093,9 @@ async function transcribeDictation({ store, settings, audio }) {
   return transcribe(settings, store.getKey(settings.provider), { audio: Buffer.from(audio).toString('base64'), prompt: prompts.dictationPrompt(names, settings.language) });
 }
 
-async function openPress({ store, settings, progress }) {
+async function openPress({ store, settings, progress, kind = 'post' }) {
   const state = store.activeCareer();
-  const press = activePress(state);
+  const press = activePress(state, kind);
   if (press.questions) return state;
   const t = tracker(progress, 'Conférence de presse', [['Questions des journalistes', 700]]);
   t.step(0);
@@ -2632,7 +3117,9 @@ function pressPanel(state, press) {
   const league = (w) => ({ name: w.name, outlet: 'La Transversale', role: w.role, address: 'formal' });
   const blogger = state.writers?.local_beat_writer, blog = state.localPaper?.name;
   const third = blogger && blog && seed % 4 === 0 ? { name: blogger, outlet: blog, role: "supporters' blog writer", address: 'familiar' } : { name: null, outlet: null, address: 'formal' };
-  return [league(desk[seed % desk.length]), league(desk[(seed + 1) % desk.length]), third];
+  const panel = [league(desk[seed % desk.length]), league(desk[(seed + 1) % desk.length]), third];
+  if (pressCompanion(press) && desk.length > 2) panel.push(league(desk[(seed + 2) % desk.length]));
+  return panel;
 }
 // Un « tu » en français, pour rattraper une question de journaliste de la ligue qui tutoierait le joueur.
 const TUTOIE = /(^|[^\p{L}])((tu|te|toi|ton|ta|tes)($|[^\p{L}])|t['’]\p{L})/iu;
@@ -2640,9 +3127,10 @@ const TUTOIE = /(^|[^\p{L}])((tu|te|toi|ton|ta|tes)($|[^\p{L}])|t['’]\p{L})/iu
 async function askQuestions({ store, settings, state, press, t }) {
   const panel = pressPanel(state, press);
   const blogger = state.writers?.local_beat_writer, blog = state.localPaper?.name;
-  const user = prompts.pressQuestionsUser({ facts: factsFor(state.snapshot, state.profile, state), memory: memoryFor(state), conference: { match: pressMatch(state, press), panel } });
+  const kind = press.kind || 'post', companion = pressCompanion(press);
+  const user = prompts.pressQuestionsUser({ facts: factsFor(state.snapshot, state.profile, state), memory: memoryFor(state), conference: { kind, match: pressMatch(state, press), panel, ...(companion ? { [companion.role]: companion.name } : {}), ...(!companion && press.teammateAngle ? { teammate_angle: press.teammateAngle } : {}) } });
   const ask = async (extra = '') => parseJson(await complete(settings, store.getKey(settings.provider), {
-    system: prompts.pressQuestionsSystem(settings),
+    system: prompts.pressQuestionsSystem(settings, { kind, companion: companion?.role || null }),
     user: `${user}${extra}`,
     maxTokens: 3000,
     onProgress: t.ai,
@@ -2650,20 +3138,61 @@ async function askQuestions({ store, settings, state, press, t }) {
   let out = await ask();
   const tutoie = (o) => (o.questions || []).some((q, i) => panel[i]?.address === 'formal' && TUTOIE.test(q?.question || ''));
   if ((settings.language || 'fr') === 'fr' && tutoie(out)) out = await ask('\nREMINDER: your previous questions said "tu" to him. Every journalist with address "formal" must say "vous".');
-  press.questions = (out.questions || []).slice(0, 3).map((q, i) => {
+  let left = companion?.role === 'coach' ? 2 : 1; // au plus deux questions au coach, une au coéquipier
+  press.questions = (out.questions || []).slice(0, panel.length).map((q, i) => {
     const seat = panel[i] || {};
     // Le fauteuil libre va à un confrère : jamais au blog des supporters, sauf quand c'est son tour.
     const other = q?.journalist && q.journalist !== blogger ? q.journalist : 'Journaliste';
-    return { journalist: seat.name || other, outlet: seat.outlet || (q?.outlet && q.outlet !== blog ? q.outlet : ''), question: q?.question || '' };
-  }).filter((q) => q.question);
-  if (!press.questions.length) throw new Error('Les journalistes n’ont posé aucune question. Réessaie.');
+    const base = { journalist: seat.name || other, outlet: seat.outlet || (q?.outlet && q.outlet !== blog ? q.outlet : ''), question: q?.question || '' };
+    const theirs = companion && q?.to === companion.role && String(q?.answer || '').trim();
+    return theirs ? { ...base, to: companion.role, speaker: companion.name, answer: String(q.answer).trim().slice(0, 700) } : base;
+  }).filter((q) => q.question && (!q.to || left-- > 0));
+  if (!press.questions.some((q) => !q.to)) throw new Error('Les journalistes n’ont posé aucune question. Réessaie.');
   press.status = 'open';
   store.saveCareer(state);
 }
 
-function skipPress({ store }) {
+// La Licence (src/world/licence.js) : son histoire écrite par l'IA, une seule requête, à la fin du questionnaire (jamais
+// pendant la synchro). player : ce qu'on sait de lui (nom, club ; âge, nationalité et poste si la carrière existe).
+async function writeLicenceStory({ store, settings, answers, player, progress }) {
+  const clean = cleanLicence(answers);
+  if (!clean) throw new Error('La Licence n’est pas complète : réponds à toutes les questions.');
+  const t = tracker(progress, 'La Licence', [['Son histoire', 400]]);
+  let ok = false;
+  try {
+    t.step(0);
+    const { system, user } = storyPrompt(clean, player || licencePlayer(store.activeCareer()) || {}, prompts.LANGUAGES[settings.language] || 'French');
+    // 6000 : chez Gemini, sa réflexion compte dans la limite. Une réponse qui n'est pas une histoire n'est pas montrée.
+    const text = storyFromReply(await complete(settings, store.getKey(settings.provider), { system, user, maxTokens: 6000, onProgress: t.ai }));
+    if (!storyLooksRight(text)) throw new Error('L’IA n’a pas écrit son histoire. Réessaie.');
+    ok = true;
+    return text;
+  } finally {
+    t.done(ok);
+  }
+}
+// Ce qu'on sait du joueur quand la carrière existe déjà (La Licence remplie depuis les Réglages).
+function licencePlayer(state) {
+  const s = state?.snapshot;
+  if (!s) return null;
+  return { name: s.player.name, nationality: s.player.nationality, age: s.player.profile?.age, position: state.profile?.position, club: s.club.name, league: s.league.name };
+}
+// La Licence remplie depuis les Réglages : ses réponses, son histoire relue (sa biographie), ses proches dans LifeStyle.
+// Son argent et sa Discipline de départ ne comptent que si LifeStyle n'a pas encore commencé.
+function saveLicence({ store, settings, answers, story }) {
   const state = store.activeCareer();
-  activePress(state).status = 'skipped';
+  if (!state) throw new Error('Synchronise ta sauvegarde une première fois.');
+  if (state.playerKind === 'real') throw new Error('La Licence est réservée aux joueurs créés.');
+  setLicence(state, answers, state.snapshot?.gameDate);
+  setBio(state, String(story ?? state.bio?.text ?? ''), 'created');
+  if (state.snapshot) require('./lifestyle').applyLicenceFamily(state, state.snapshot, settings.language);
+  store.saveCareer(state);
+  return state;
+}
+
+function skipPress({ store, kind = 'post' }) {
+  const state = store.activeCareer();
+  activePress(state, kind).status = 'skipped';
   store.saveCareer(state);
   return state;
 }
@@ -2676,14 +3205,14 @@ function alteredQuotes(text, answers) {
   return quotes.filter((q) => normQuote(q).split(' ').length >= 3 && !pool.some((a) => a.includes(normQuote(q))));
 }
 
-async function submitPress({ store, settings, answers, log = () => {}, progress }) {
+async function submitPress({ store, settings, answers, log = () => {}, progress, kind = 'post' }) {
   const steps = [['Rédaction de l’article', 2500]];
   if (settings.factCheck !== false) steps.push(['Vérification des faits', 1000]);
   const t = tracker(progress, 'Conférence de presse', steps);
   let ok = false;
   try {
     t.step(0);
-    const state = await submitPressInner({ store, settings, answers, log, t });
+    const state = await submitPressInner({ store, settings, answers, log, t, kind });
     ok = true;
     return state;
   } finally {
@@ -2691,18 +3220,21 @@ async function submitPress({ store, settings, answers, log = () => {}, progress 
   }
 }
 
-async function submitPressInner({ store, settings, answers, log, t }) {
+async function submitPressInner({ store, settings, answers, log, t, kind }) {
   const state = store.activeCareer();
-  const press = activePress(state);
+  const press = activePress(state, kind);
   if (!press.questions) throw new Error('La conférence n’a pas encore commencé.');
-  const exchanges = press.questions.map((q, i) => ({ ...q, answer: String(answers?.[i] || '').trim() || null }));
+  // Ses réponses à lui ; celles du coach ou du coéquipier sont déjà écrites (to, speaker, answer).
+  const exchanges = press.questions.map((q, i) => (q.to ? { ...q } : { ...q, to: 'player', answer: String(answers?.[i] || '').trim() || null }));
+  const mine = exchanges.filter((x) => x.to === 'player');
+  const companion = pressCompanion(press);
   const apiKey = store.getKey(settings.provider);
   const facts = { ...factsFor(state.snapshot, state.profile, state), press_conference: exchanges };
   const desk = transversaleDesk(state);
   const reporter = desk.find((w) => w.role === 'Reporter') || desk[0];
   const out = parseJson(await complete(settings, apiKey, {
-    system: prompts.pressWriteupSystem(settings),
-    user: prompts.pressWriteupUser({ facts, memory: memoryFor(state), conference: { match: pressMatch(state, press), exchanges, writer: reporter.name } }),
+    system: prompts.pressWriteupSystem(settings, { kind: press.kind || 'post', companion: companion?.role || null }),
+    user: prompts.pressWriteupUser({ facts, memory: memoryFor(state), conference: { kind: press.kind || 'post', match: pressMatch(state, press), exchanges, writer: reporter.name, ...(companion ? { [companion.role]: companion.name } : {}) } }),
     maxTokens: 6000,
     log,
     onProgress: t.ai,
@@ -2740,17 +3272,17 @@ async function submitPressInner({ store, settings, answers, log, t }) {
     state.feed.push({ id: newId(), author, text: p.text || '', gameDate: press.gameDate, createdAt: now, replies: [], ...(() => { const likes = postLikes(author, state, 1.2); return { likes, reposts: repostsFor(likes) }; })() });
   }
   // Ses mots sont « on the record » pour la prochaine édition.
-  for (const x of exchanges) {
+  for (const x of mine) {
     if (x.answer) state.onRecord.push({ to: `${x.journalist} (conférence de presse)`, question: x.question, text: x.answer, gameDate: press.gameDate });
   }
-  const allAnswers = exchanges.map((x) => x.answer).filter(Boolean).join(' / ');
+  const allAnswers = mine.map((x) => x.answer).filter(Boolean).join(' / ');
   for (const raw of Array.isArray(out.promises) ? out.promises : []) {
     if (!raw?.text || !allAnswers.includes(raw.text.trim())) continue; // seulement ses mots exacts
     const promise = bindPromise(raw, { snapshot: state.snapshot, sourceText: allAnswers, source: 'conférence de presse', language: settings.language });
     if (promise) state.promises = [...(state.promises || []), promise];
   }
   recordConduct(state, out.conduct, { source: 'press', text: allAnswers, gameDate: press.gameDate || state.snapshot.gameDate });
-  press.answers = exchanges.map((x) => x.answer);
+  press.answers = exchanges.map((x) => (x.to === 'player' ? x.answer : null));
   press.status = 'done';
   press.article = article.headline;
   store.saveCareer(state);
@@ -2773,7 +3305,7 @@ function transversaleBrief(snapshot, edition, language = 'fr') {
   const next = snapshot.next;
   const row = (snapshot.table || []).find((r) => r.mine);
   const facts = [
-    last && B.last(`${last.home} ${last.score[0]}-${last.score[1]} ${last.away}`, last.competition),
+    last && B.last(`${last.home} ${scoreLabel(last, language)} ${last.away}`, last.competition),
     row && B.table(club, row.pos, snapshot.league?.name, row.pts),
     next && B.next(`${next.home} - ${next.away}`, L.date(next.date, { weekday: 'long', day: 'numeric', month: 'long' }), next.hour),
   ].filter(Boolean);
@@ -2898,14 +3430,18 @@ function influenceView({ store, settings }) {
     window: currentWindow(s),
     next: nextWindow(s),
     formations: aux.formations.map(({ phases, ...f }) => ({ ...f, assess: assess('formation', { key: f.key }, ctx) })),
-    // Style de jeu : les chances ne dépendent que du nombre de consignes changées (0 à 7).
-    style: inf.style ? { current: inf.style, odds: Array.from({ length: inf.style.length + 1 }, (_, n) => assess('style', { values: inf.style.map((v, i) => (i < n ? 1 - v : v)) }, ctx)) } : null,
+    // Style de jeu : les chances ne dépendent que du coût du changement (playStyle.js styleCost, 0 à 16).
+    style: inf.style ? { current: inf.style, odds: Array.from({ length: maxStyleCost(inf.style) + 1 }, (_, n) => assess('style', { values: styleWithCost(inf.style, n) }, ctx)) } : null,
     squad: aux.squad.map((p) => ({ ...p, sale: firstTarget === undefined ? null : assess('sale', { playerId: p.id, toRef: firstTarget }, ctx), keep: assess('keep', { playerId: p.id }, ctx) })),
     saleTargets: aux.saleTargets,
     depth: aux.depth || {},
     future: { extend: assess('future', { wish: 'extend' }, ctx), leave: assess('future', { wish: 'leave' }, ctx) },
     effects: inf.effects.slice(-12).reverse().map(({ phases, ...e }) => e),
     keeps: inf.keeps,
+    // Sa place dans l'équipe : son concurrent au poste et pourquoi il joue (ou pas).
+    battle: s.positionBattle || null,
+    coachStyle: coachStyleOf(s.club.coach),
+    why: whyPlaying(state, s),
     requests: inf.requests.slice(-8).reverse().map(({ id, kind, on, accepted, chance, summary, threadId, from }) => ({ id, kind, on, accepted, chance, summary, threadId, from })),
   };
 }
@@ -3025,6 +3561,69 @@ function conductApply({ store, settings }) {
   return { state, result: { matches: r.after, changes: r.changes } };
 }
 
+// Bonus d'entraînement du staff (src/world/trainingBonus.js) : l'écart avec le niveau déjà écrit, dans les points
+// restants de l'écran Entraînement (src/save/trainingWrite.js), jeu fermé, copie gardée.
+function trainingApply({ store, settings }) {
+  const state = store.activeCareer();
+  const tb = state?.trainingBonus;
+  const p = tb?.pending;
+  if (!p) throw new Error('Aucun bonus d’entraînement à écrire.');
+  if (p.applied) throw new Error('Ce bonus d’entraînement est déjà écrit dans ta sauvegarde.');
+  if (!settings.savePath) throw new Error('Aucune sauvegarde choisie.');
+  const career = readSave(settings.savePath);
+  if (career.player.id !== state.snapshot.player.id) throw new Error('La sauvegarde suivie n’est plus celle de ce joueur : synchronise d’abord.');
+  if (career.save.date && career.save.date !== state.snapshot.gameDate) throw new Error('Ta sauvegarde a avancé depuis la dernière synchro : synchronise d’abord.');
+  const r = applyTrainingBonus({ savePath: settings.savePath, backupDir: path.join(store.dir, 'careers', state.careerId, 'backups'), playerId: state.snapshot.player.id, delta: p.to - tb.applied });
+  markTrainingApplied(state, { done: r.done, moves: r.moves, backup: r.backup, on: state.snapshot.gameDate });
+  state.snapshot.player.training = trainingWithValues(state.snapshot.player.training, r.after);
+  store.saveCareer(state);
+  return { state, result: { done: r.done, moves: r.moves, changes: r.changes } };
+}
+
+// Repos ou banc décidé par le coach (src/world/bench.js) : les 13 postes de l'écran « Poste préféré » du jeu sur « non
+// souhaité » (src/save/preferredPositions.js), jeu fermé, copie gardée ; ses vrais réglages sont gardés pour après.
+function benchCheckSave(state, settings) {
+  if (!settings.savePath) throw new Error('Aucune sauvegarde choisie.');
+  const career = readSave(settings.savePath);
+  if (career.player.id !== state.snapshot.player.id) throw new Error('La sauvegarde suivie n’est plus celle de ce joueur : synchronise d’abord.');
+  if (career.save.date && career.save.date !== state.snapshot.gameDate) throw new Error('Ta sauvegarde a avancé depuis la dernière synchro : synchronise d’abord.');
+  return career;
+}
+function benchApply({ store, settings }) {
+  const state = store.activeCareer();
+  const a = state?.bench?.active;
+  if (!a) throw new Error('Aucun banc à écrire.');
+  if (a.applied) throw new Error('Le banc est déjà écrit dans ta sauvegarde.');
+  benchCheckSave(state, settings);
+  const r = applyPreferredPositions({ savePath: settings.savePath, backupDir: path.join(store.dir, 'careers', state.careerId, 'backups'), playerId: state.snapshot.player.id, values: BENCH, tag: 'repos' });
+  markBenchApplied(state, { before: r.before, backup: r.backup, on: state.snapshot.gameDate });
+  state.snapshot.player.positionPrefs = r.after;
+  store.saveCareer(state);
+  return { state, result: { reason: a.reason, changes: r.changes } };
+}
+function benchRestore({ store, settings }) {
+  const state = store.activeCareer();
+  const a = state?.bench?.active;
+  if (!a?.applied) throw new Error('Aucun banc à lever.');
+  if (!a.restoreDue) throw new Error('Pas encore : ton coach te dira quand remettre tes postes.');
+  benchCheckSave(state, settings);
+  const r = applyPreferredPositions({ savePath: settings.savePath, backupDir: path.join(store.dir, 'careers', state.careerId, 'backups'), playerId: state.snapshot.player.id, values: a.saved, tag: 'postes' });
+  markBenchRestored(state, { backup: r.backup, on: state.snapshot.gameDate });
+  state.snapshot.player.positionPrefs = r.after;
+  store.saveCareer(state);
+  return { state, result: { changes: r.changes } };
+}
+// « Je veux jouer » : rien n'est écrit dans le jeu ; le coach le prend mal (src/world/conduct.js).
+function benchRefuse({ store, settings }) {
+  const state = store.activeCareer();
+  if (!state?.snapshot) throw new Error('Aucun repos à refuser.');
+  const r = refuseRest(state, { gameDate: state.snapshot.gameDate, language: settings.language });
+  const thread = (state.mail || []).find((m) => m.bench === r.bench);
+  if (thread) thread.messages.push(...r.messages);
+  store.saveCareer(state);
+  return state;
+}
+
 // Page profil de Kop, modifiable : textes, couleur de bannière, badge, photo et bannière.
 // Les images arrivent recadrées en JPEG et sont rangées dans le dossier de la carrière (profile/).
 const PROFILE_COLORS = ['#c8102e', '#15181e', '#0b1d4a', '#13286b', '#1b7a4b', '#a50d26', '#9a6b00', '#4a515c']; // palette de La Transversale (anciennes couleurs gardées si déjà choisies)
@@ -3090,9 +3689,31 @@ function updateProfile({ store, update }) {
 }
 
 // Scores du monde du jeu (Scoreline), écrits à la dernière synchro de la carrière active.
+// Messages privés : les joueurs du monde dont le nom contient la recherche (au moins 3 lettres).
+function searchDmPlayers({ store, query }) {
+  const state = store.activeCareer();
+  return state ? dmSearch(state, store.loadAux(state.careerId, 'scores'), query) : [];
+}
+
+// Il choisit lui-même son rival parmi les joueurs des autres clubs de son championnat (name null : la presse choisit,
+// d'après ses chiffres). Gardé tant que ce joueur reste dans son championnat ; le monde en parle à la synchro suivante.
+function chooseRival({ store, name }) {
+  const state = store.activeCareer();
+  if (!state?.snapshot) throw new Error('Synchronise ta sauvegarde avant de choisir ton rival.');
+  const scores = store.loadAux(state.careerId, 'scores');
+  if (!name) state.rivalPick = null;
+  else {
+    if (!leagueRoster(scores, state.snapshot.club?.ref).some((p) => p.name === name)) throw new Error('Ce joueur ne joue pas dans ton championnat.');
+    state.rivalPick = { name, on: state.snapshot.gameDate };
+  }
+  if (scores) updateRival(state, scores, state.snapshot, { since: state.editions.at(-1)?.gameDate || null });
+  store.saveCareer(state);
+  return state;
+}
+
 function loadScores({ store }) {
   const state = store.activeCareer();
   return state ? store.loadAux(state.careerId, 'scores') : null;
 }
 
-module.exports = { conductApply, pollOptions, pollPercents, bigEdition, pressPanel, transcribeDictation, chatFacts, gameDirFor, loadScores, addEditionPosts, writeDiscussions, writeTransversale, transversaleDesk, transversaleFacts, pressMoments, transversalePlan, articleProblems, loadState, refreshEmblems, followAccount, updateProfile, PROFILE_COLORS, sync, post, likePost, repostPost, replyToPost, replyMail, sendDm, sendHuddle, readHuddle, newCareerInfo, factsFor, refreshMedia, openPress, submitPress, skipPress, alteredQuotes, mentionDirectory, setAgentStance, setTransferRequest, redirectOffer, transversaleBrief, influenceView, influenceSearch, influenceRequest, influenceApply };
+module.exports = { deletePost, schedulePrePress, pressTeammate, searchDmPlayers, chooseRival, writeLicenceStory, saveLicence, licencePlayer, withDreamPiece, mailContacts, sendMail, conductApply, trainingApply, benchApply, benchRestore, benchRefuse, pollOptions, pollPercents, bigEdition, pressPanel, transcribeDictation, chatFacts, gameDirFor, loadScores, addEditionPosts, writeDiscussions, writeTransversale, transversaleDesk, transversaleFacts, pressMoments, transversalePlan, articleProblems, loadState, refreshEmblems, followAccount, updateProfile, PROFILE_COLORS, sync, post, likePost, repostPost, replyToPost, replyMail, sendDm, sendHuddle, readHuddle, newCareerInfo, factsFor, refreshMedia, openPress, submitPress, skipPress, alteredQuotes, mentionDirectory, setAgentStance, setTransferRequest, redirectOffer, transversaleBrief, influenceView, influenceSearch, influenceRequest, influenceApply };

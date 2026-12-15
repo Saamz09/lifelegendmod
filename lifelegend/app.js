@@ -4,7 +4,33 @@
 // dans ../archives/legendlife-2026-10-21/renderer, avec une autre barre du haut et quelques détails de présentation.
 
 const $ = (sel, root = document) => root.querySelector(sel);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Le nom du quotidien national : même table et même remplacement que src/world/paper.js (« La Transversale » en
+// français ; le nom tapé dans Réglages › Le monde sinon). Il remplace « La Transversale » dans tout ce qui s'affiche.
+const PAPER_DEFAULT = 'La Transversale';
+const PAPER_BY_LANG = { fr: 'La Transversale', en: 'The Crossbar', es: 'El Travesaño', it: 'La Traversa', pt: 'O Travessão', de: 'Der Querpass', ru: 'Перекладина', vi: 'Xà Ngang' };
+const cleanPaper = (s) => String(s || '').replace(/[\u0000-\u001f<>{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+function paperNow() {
+  let st = null;
+  try { st = settings; } catch { /* avant le chargement des réglages */ }
+  return cleanPaper(st?.paperName) || PAPER_BY_LANG[st?.language] || PAPER_DEFAULT;
+}
+function paperDomain(name) {
+  const slug = String(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return slug.length >= 3 ? `${slug}.foot` : 'latransversale.foot';
+}
+function withPaper(text) {
+  const name = paperNow();
+  if (typeof text !== 'string' || name === PAPER_DEFAULT || /transversale/i.test(name) || !text.includes('ransversale')) return text;
+  const art = /^(Les?) /.exec(name);
+  const rest = art ? name.slice(art[0].length) : name;
+  return text
+    .replace(/\b([Dd])e La Transversale/g, (m, d) => (art ? `${d}${art[1] === 'Les' ? 'es' : 'u'} ${rest}` : `${d}e ${name}`))
+    .replace(/(^|[\s(«"“])([àÀ]) La Transversale/g, (m, before, a) => (art ? `${before}${a === 'À' ? 'A' : 'a'}${art[1] === 'Les' ? 'ux' : 'u'} ${rest}` : `${before}${a} ${name}`))
+    .replace(/La Transversale/g, name)
+    .replace(/latransversale\.foot/g, paperDomain(name));
+}
+const escRaw = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => escRaw(withPaper(String(s ?? '')));
 const paras = (body) => esc(body).split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
 const linkify = (text) => esc(text).replace(/(^|\s)(@\w+)/g, '$1<span class="mention">$2</span>').replace(/(^|\s)(#[\wÀ-ÿ]+)/g, '$1<span class="tag">$2</span>');
 // ---------- Langue de l'interface ----------
@@ -33,7 +59,8 @@ const frArticles = (s, p) => s.replace(/\bde \{(\w+)\}/g, (m, k) => {
   const v = String(p[k] ?? '');
   return v && !v.startsWith('<') ? frDe(v).slice(0, -v.length) + `{${k}}` : m;
 });
-const fill = (s, p) => (p ? (lang() === 'it' ? itArticles(String(s), p) : lang() === 'fr' ? frArticles(String(s), p) : String(s)).replace(/\{(\w+)\}/g, (m, k) => (p[k] ?? m)) : s);
+// Le nom du journal remplace « La Transversale » dans le texte traduit, avant les valeurs ({name}…) qui restent telles quelles.
+const fill = (s, p) => (p ? (lang() === 'it' ? itArticles(withPaper(String(s)), p) : lang() === 'fr' ? frArticles(withPaper(String(s)), p) : withPaper(String(s))).replace(/\{(\w+)\}/g, (m, k) => (p[k] ?? m)) : withPaper(s));
 const i18nMissing = new Set();
 function tr(fr, params) {
   if (lang() === 'fr' || !fr) return fill(fr, params);
@@ -61,16 +88,32 @@ const roundLabel = (n) => tr('{n}e journée', { n });
 // Lettres de la forme (V, N, D dans les données) : W/D/L en anglais, etc.
 const formLetter = (k) => (lang() === 'fr' ? k : tr(`forme ${k}`));
 // Note sur 10 avec une décimale, à la façon de la langue (6,5 ou 6.5).
-const fmtNote = (r) => r.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+// Les outils de formatage de la langue, créés une fois chacun : en créer un à chaque date ou nombre affiché coûtait des
+// dizaines de millisecondes à chaque affichage de Kop.
+const intlCache = new Map();
+function intlOf(kind, opts) {
+  const loc = locale(), key = `${kind}|${loc}|${JSON.stringify(opts || {})}`;
+  let f = intlCache.get(key);
+  if (!f) { f = kind === 'date' ? new Intl.DateTimeFormat(loc, opts) : new Intl.NumberFormat(loc, opts); intlCache.set(key, f); }
+  return f;
+}
+const fmtNote = (r) => intlOf('num', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(r);
 
-const fmtNum = (n) => Number(n || 0).toLocaleString(locale());
+const fmtNum = (n) => intlOf('num').format(Number(n || 0));
+// Prolongation et tirs au but (src/world/matchResult.js) : « (t.a.b. 4-3) » ou « a.p. » après un score ; endNote remplace
+// « Terminé ». Un match de Scoreline porte ces données en fin de tableau (src/world/scores.js) : skExtra les lit.
+const scoreNote = (m) => (m?.pens ? ` (${tr('t.a.b.')} ${m.pens[0]}-${m.pens[1]})` : m?.aet ? ` ${tr('a.p.')}` : '');
+const endNote = (m, fallback) => (m?.pens ? `${tr('t.a.b.')} ${m.pens[0]}-${m.pens[1]}` : m?.aet ? tr('a.p.') : fallback);
+const skExtra = (m) => (m && m.length > 8 ? { aet: m[8] === 1, pens: m[9] != null ? [m[9], m[10]] : null } : {});
 const euros = (n) => Number(n || 0).toLocaleString(locale(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 const pct = (n) => (lang() === 'fr' || lang() === 'de' || lang() === 'es' || lang() === 'ru' ? `${n} %` : `${n}%`);
 
 function fmtDate(iso, opts = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) {
   if (!iso) return '—';
   const [y, m, d] = iso.split('-').map(Number);
-  const s = new Date(y, m - 1, d).toLocaleDateString(locale(), opts);
+  // Comme toLocaleDateString : sans jour, mois, année ni jour de la semaine demandés, la date entière.
+  const dateOpts = ['weekday', 'year', 'month', 'day'].some((k) => opts?.[k]) ? opts : { ...opts, year: 'numeric', month: 'numeric', day: 'numeric' };
+  const s = intlOf('date', dateOpts).format(new Date(y, m - 1, d));
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 // Rang : 1er, 2e (français) ; 1st, 2nd (anglais) ; 1.º (espagnol) ; 1º (italien, portugais) ; 1. (allemand).
@@ -84,11 +127,14 @@ function ordinal(n) {
 const shortDate = (iso) => fmtDate(iso, { day: 'numeric', month: 'short' });
 
 const SITES = [
-  { id: 'national', label: () => 'La Transversale' },
-  { id: 'local', label: () => state?.localPaper?.name || tr('Journal local') },
+  { id: 'national', label: () => paperNow() },
   { id: 'tribune', label: () => 'Kop' },
   { id: 'mail', label: () => 'Mails' },
+  // Sortis de Mails (2026-12-14, à sa demande) : visibles dès que son dossier de carrière existe.
+  { id: 'dossier', label: () => tr('Dossier de carrière'), when: () => Boolean(state?.agent?.view) },
+  { id: 'influence', label: () => tr('Influence'), when: () => Boolean(state?.agent?.view) },
   { id: 'huddle', label: () => 'Vestiaire' },
+  { id: 'lifestyle', label: () => 'LifeStyle' },
   { id: 'stats', label: () => 'Scoreline' },
   { id: 'pantheon', label: () => 'Panthéon' },
   { id: 'settings', hidden: true, label: () => tr('Réglages') },
@@ -342,9 +388,11 @@ function go(site) {
   // En quittant les réglages sans enregistrer, l'aperçu du thème et des couleurs s'efface.
   if (current === 'settings' && site !== 'settings') applyTheme();
   current = site;
+  if (site === 'dossier') Object.assign(view, { smDossier: true, smInfluence: false, smCompose: false, smReading: true, smSidebar: false, dsY: 0, dcRow: null });
+  if (site === 'influence') Object.assign(view, { smInfluence: true, smDossier: false, smCompose: false, smReading: true, smSidebar: false });
+  if (site === 'mail' && (view.smDossier || view.smInfluence)) Object.assign(view, { smDossier: false, smInfluence: false, smReading: false });
   if (site === 'national') { view.gzY = 0; const box = gzBox(); if (box) box.scrollTop = 0; }
-  if (site === 'tribune') { view.twY = 0; const feed = document.querySelector('.tw-main'); if (feed) feed.scrollTop = 0; }
-  if (site === 'local') { view.fbY = 0; const box = fbBox(); if (box) box.scrollTop = 0; }
+  if (site === 'tribune') { view.twY = 0; view.twShownKey = null; const feed = document.querySelector('.tw-main'); if (feed) feed.scrollTop = 0; }
   // En haut d'abord : l'entrée de la nouvelle page mesure ce qui est à l'écran.
   viewScrollTo(0);
   render();
@@ -364,11 +412,11 @@ function goBack() {
   if (current === 'national' && view.natArticle) { view.natArticle = null; render(); gzScrollTo(view.natBack || 0); return true; }
   if (current === 'national' && view.natAll) { view.natAll = null; render(); gzScrollTo(view.natBack || 0); return true; }
   if (current === 'national' && view.natRubric) { view.natRubric = null; render(); gzScrollTo(view.natRubricBack || 0); return true; }
-  if (current === 'local' && view.locArticle) { view.locArticle = null; render(); fbScrollTo(view.locBack || 0); return true; }
-  if (current === 'local' && (view.fbTab || view.blogCat || view.blogMonth || view.blogQ)) { view.fbTab = null; fbResetFilters(); render(); fbScrollTo(0); return true; }
-  if (current === 'mail' && (view.smInfluence || view.smDossier)) { Object.assign(view, { smInfluence: false, smDossier: false, smReading: false }); render(); return true; }
+  if (current === 'mail' && (view.smInfluence || view.smDossier || view.smCompose)) { Object.assign(view, { smInfluence: false, smDossier: false, smCompose: false, smReading: false }); render(); return true; }
   if (current === 'stats' && view.skOpen != null) { view.skOpen = null; render(); return true; }
   if (current === 'huddle' && view.hdDrawer) { view.hdDrawer = false; render(); return true; }
+  if (current === 'lifestyle' && (view.lsConfirm || view.lsSell || view.lsEdit)) { Object.assign(view, { lsConfirm: null, lsSell: null, lsEdit: null }); render(); return true; }
+  if (current === 'lifestyle' && view.lsTab && view.lsTab !== 'home') { view.lsTab = 'home'; render(); return true; }
   return false;
 }
 
@@ -407,11 +455,23 @@ const needSync = () => welcomeHtml();
 // enregistrée qu'à la publication : la synchro automatique ne peut pas partir avant. Une nouvelle carrière choisie plus
 // tard repasse par l'étape de la biographie.
 const setupActive = () => !state || Boolean(view.setup?.newCareer);
-const SETUP_STEPS = ['Ta sauvegarde', 'Ta clé d’IA', 'Sa biographie'];
+const SETUP_STEPS = ['Ta sauvegarde', 'Ton jeu', 'Ta clé d’IA', 'Sa biographie'];
 const BIO_MAX = 3000;
 
+// Ce que le jeu sait de son joueur (sa fiche, les pays du jeu) pour la carte d'identité de La Licence. La liste des
+// sauvegardes de la première configuration n'en donne que l'en-tête, où « game » est la version du jeu : la sauvegarde
+// choisie est lue une fois (de nouveau si elle a changé depuis).
+const setupGameCache = new Map();
+function setupLicenceGame(su) {
+  if (su.info?.game && typeof su.info.game === 'object') return Promise.resolve(su.info.game);
+  if (!su.savePath) return Promise.resolve(null);
+  const key = `${su.savePath}|${su.info?.modified || ''}`;
+  if (!setupGameCache.has(key)) setupGameCache.set(key, live.newCareerInfo(su.savePath).then((r) => r?.game || null, () => null));
+  return setupGameCache.get(key);
+}
+
 function openBioStep(info) {
-  view.setup = { step: 3, newCareer: true, savePath: settings.savePath, info, ...(settings.pendingBio?.savePath === settings.savePath ? { bio: settings.pendingBio.text, kind: settings.pendingBio.kind || null } : { bio: '', kind: null }) };
+  view.setup = { step: 4, newCareer: true, savePath: settings.savePath, info, ...(settings.pendingBio?.savePath === settings.savePath ? { bio: settings.pendingBio.text, kind: settings.pendingBio.kind || null, licence: settings.pendingBio.licence || null } : { bio: '', kind: null, licence: null }) };
   if (current === 'settings') current = 'national';
   render();
   viewScrollTo(0);
@@ -457,22 +517,56 @@ function setupSaveHtml(su) {
     <div class="su-nav"><span></span><button class="btn primary big" id="su-next"${su.savePath ? '' : ' disabled'}>${tr('Suivant')}</button></div>`;
 }
 
+// L'étape « Ton jeu » : le dossier du jeu (noms des joueurs et écussons) et l'écriture dans la sauvegarde, les mêmes
+// réglages que dans Réglages › Sauvegarde, à choisir dès la première configuration (demandé le 2026-12-01).
+function setupGameHtml(su) {
+  su.gameDir ??= settings.gameDir || null;
+  su.offerRedirect ??= Boolean(settings.offerRedirect);
+  su.influenceWrites ??= Boolean(settings.influenceWrites);
+  const found = su.gameDirs;
+  const dir = su.gameDir || (found === undefined ? tr('détection automatique…') : found.length > 1 ? tr('automatique selon la carrière, parmi {dirs}', { dirs: andJoin(found) }) : found[0] ? tr('{dir} (détecté automatiquement)', { dir: found[0] }) : tr('introuvable : choisis-le à la main'));
+  return `<section class="card"><h3>${tr('Noms des joueurs')}</h3>
+      <p class="fineprint">${tr('Dossier du jeu')}${colon()} <code>${esc(dir)}</code></p>
+      <div class="su-tools"><button class="btn" id="su-game">${tr('Choisir le dossier du jeu…')}</button></div>
+      <p class="fineprint">${tr('La sauvegarde ne contient que les numéros des autres joueurs. Leurs noms (et les écussons) sont lus dans les fichiers du jeu ou du patch, comme Football Life, seulement s’ils correspondent à ta carrière. Avec plusieurs jeux installés, LifeLegend prend pour chaque carrière celui qui lui correspond.')}</p>
+    </section>
+    <section class="card su-writes"><h3>${tr('Écrire dans la sauvegarde')}</h3>
+      ${rgSwitch('su-offerredirect', su.offerRedirect, tr('Réorientation d’offres (expérimental) : autoriser LifeLegend à modifier ma sauvegarde'), tr('Avec l’attitude « Je veux partir », ton agent peut faire passer une vraie offre reçue dans le jeu au nom d’un autre club. LifeLegend écrit alors dans ta sauvegarde, jeu fermé, et en garde une copie. Testé sur peu de carrières : laisse décoché si tu ne veux prendre aucun risque.'))}
+      ${rgSwitch('su-influencewrites', su.influenceWrites, tr('Influence : effets réels dans le jeu : autoriser LifeLegend à écrire dans ma sauvegarde les décisions de mon entraîneur et de mon club'), tr('Une formation acceptée par ton entraîneur, un transfert accepté par ton club pendant un mercato : LifeLegend les écrit dans ta sauvegarde quand tu le lui demandes, jeu fermé, et en garde une copie. La formation est vérifiée dans Football Life 2027 ; le transfert reste expérimental. Sans ces deux options, LifeLegend ne modifie ta sauvegarde que quand tu cliques sur un bouton dans Mails (repos, points d’entraînement, mise à l’écart), jeu fermé et avec une copie.'))}
+      <p class="fineprint">${tr('Tu pourras changer ces choix plus tard dans les réglages.')}</p>
+    </section>
+    <div class="su-nav"><button class="btn big" id="su-back">${tr('Retour')}</button><button class="btn primary big" id="su-next">${tr('Suivant')}</button></div>`;
+}
+
 function setupAiHtml(su) {
   su.provider ||= settings.provider;
   const p = providers[su.provider] || {};
   const saved = settings.savedKeys.includes(su.provider);
+  const nokey = Boolean(p.keyless);
   return `<section class="card"><h3>${tr('L’IA qui écrit ton monde')}</h3>
       <label>${tr('Fournisseur')}<select id="su-provider">${Object.entries(providers).map(([id, x]) => `<option value="${id}"${id === su.provider ? ' selected' : ''}>${esc(tr(x.label))}</option>`).join('')}</select></label>
       ${su.provider === 'custom' ? `<label>${tr('Adresse (Base URL)')}<input id="su-baseurl" value="${esc(settings.baseUrl || '')}" placeholder="https://…/v1"></label>` : ''}
-      <label>${tr('Clé API')}<input id="su-apikey" type="password" autocomplete="off" placeholder="${saved ? tr('Clé enregistrée — colle une nouvelle clé pour la remplacer') : esc(p.keyHint || tr('Colle ta clé ici'))}"></label>
+      <label>${tr('Clé API')}<input id="su-apikey" type="password" autocomplete="off"${nokey ? ' disabled' : ''} placeholder="${nokey ? tr('Pas de clé : Ollama tourne sur ton PC (ollama.com)') : saved ? tr('Clé enregistrée — colle une nouvelle clé pour la remplacer') : esc(p.keyHint || tr('Colle ta clé ici'))}"></label>
       <p class="fineprint">${tr('La clé est chiffrée avec ton compte Windows et n’est envoyée qu’au fournisseur choisi. Clés gratuites : Google AI Studio (aistudio.google.com) ou Groq (console.groq.com).')}</p>
     </section>
-    <div class="su-nav"><button class="btn big" id="su-back">${tr('Retour')}</button><button class="btn primary big" id="su-next"${saved || su.provider === 'custom' ? '' : ' disabled'}>${tr('Suivant')}</button></div>`;
+    <div class="su-nav"><button class="btn big" id="su-back">${tr('Retour')}</button><button class="btn primary big" id="su-next"${saved || nokey || su.provider === 'custom' ? '' : ' disabled'}>${tr('Suivant')}</button></div>`;
 }
 
 // Joueur créé ou réel : deux cases qui s'excluent, facultatives.
 const kindOptions = (group, value, disabled = false) => [['created', tr('Un joueur que j’ai créé'), tr('Créé dans le jeu avec {mode} : tu écris son histoire.', { mode: quote(tr('Joueur original')) })], ['real', tr('Un joueur réel'), tr('Un joueur qui existe vraiment : pas de biographie, ce monde s’en tient à ta sauvegarde.')]].map(([v, label, sub]) => `<label class="save-option"><input type="radio" name="${group}" value="${v}"${v === value ? ' checked' : ''}${disabled ? ' disabled' : ''}>
     <div><b>${label}</b><br><span class="fineprint">${sub}</span></div></label>`).join('');
+
+// L'héritier (src/world/heir.js) : seulement pour un joueur créé, et s'il y a déjà une autre carrière.
+const HEIR_REL = { none: 'Aucun lien', son: 'Son fils', protege: 'Son protégé' };
+function setupHeirHtml(su) {
+  const list = (su.careers || []).filter((c) => c.name !== su.info?.player);
+  if (!list.length || su.kind === 'real') return '';
+  const rel = su.heirRel || 'none';
+  return `<p class="su-ask">${tr('Un lien avec une de tes anciennes carrières ?')}</p>
+      <div class="su-heir">${Object.entries(HEIR_REL).map(([v, l]) => `<label class="save-option"><input type="radio" name="su-heir" value="${v}"${v === rel ? ' checked' : ''}${su.busy ? ' disabled' : ''}><div><b>${esc(tr(l))}</b></div></label>`).join('')}</div>
+      ${rel !== 'none' ? `<label class="su-heir-of">${esc(rel === 'son' ? tr('Le fils de') : tr('Le protégé de'))}<select id="su-heir-of"${su.busy ? ' disabled' : ''}>${list.map((c) => `<option value="${esc(c.id)}"${c.id === su.heirOf ? ' selected' : ''}>${esc(c.name)}${c.club ? ` · ${esc(c.club)}` : ''}${c.season ? ` (${esc(c.season)})` : ''}</option>`).join('')}</select></label>
+      <p class="fineprint">${tr('La presse, Kop et Panthéon le sauront : ils compareront vos carrières, et le club où il a le plus joué sera son club de cœur.')}</p>` : ''}`;
+}
 
 function setupBioHtml(su) {
   const name = su.info?.player;
@@ -482,10 +576,8 @@ function setupBioHtml(su) {
       ${su.info?.club ? `<p class="fineprint su-club">${esc(su.info.club)}</p>` : ''}
       <p class="su-ask">${tr('Qui incarnes-tu ?')}</p>
       <div class="saves su-kind">${kindOptions('su-kind', su.kind, su.busy)}</div>
-      ${written ? `<p class="su-text">${tr('Raconte son histoire : d’où il vient, où il a grandi, ses premiers clubs, sa famille, son caractère, ce dont il rêve. Dans ce monde, tout cela sera vrai : la presse le présentera ainsi dès la première édition, et Panthéon en fera le premier chapitre de sa page.')}</p>
-      <textarea id="su-bio" rows="11" maxlength="${BIO_MAX}" placeholder="${tr('Il est né à… Il a grandi dans… Il a commencé le football à…')}"${su.busy ? ' disabled' : ''}>${esc(su.bio)}</textarea>
-      <p class="su-count" id="su-count">${su.bio.length} / ${BIO_MAX}</p>
-      <p class="fineprint">${tr('Si elle contredit la sauvegarde (âge, club, sélection), c’est la sauvegarde qui l’emporte. Tu pourras l’écrire ou la modifier plus tard dans les réglages.')}</p>` : ''}
+      ${written ? licenceBoxHtml(Boolean(su.licence), 'su-licence') : ''}
+      ${setupHeirHtml(su)}
     </section>
     <div class="su-nav"><button class="btn big" id="su-back"${su.busy ? ' disabled' : ''}>${su.newCareer ? tr('Annuler') : tr('Retour')}</button><button class="btn primary big" id="su-publish"${su.busy ? ' disabled' : ''}>${su.busy ? tr('Première édition en préparation…') : tr('Publier la première édition')}</button></div>`;
 }
@@ -508,7 +600,8 @@ async function setupPublish() {
   su.busy = true;
   render();
   try {
-    settings = await live.saveSettings({ savePath: su.savePath, pendingBio: { savePath: su.savePath, text, kind: su.kind } });
+    const heir = su.kind !== 'real' && su.heirRel && su.heirRel !== 'none' && su.heirOf ? { careerId: su.heirOf, relation: su.heirRel } : null;
+    settings = await live.saveSettings({ savePath: su.savePath, pendingBio: { savePath: su.savePath, text, kind: su.kind, ...(heir ? { heir } : {}), ...(su.licence && su.kind !== 'real' ? { licence: su.licence } : {}) } });
     if (await doSync({ bioAsked: true })) {
       view.setup = null;
       render();
@@ -520,15 +613,754 @@ async function setupPublish() {
   render();
 }
 
+// ---------- La Licence (src/world/licence.js) ----------
+// Un questionnaire en 6 étapes (sa carte d'identité d'abord) pour un joueur créé, puis son histoire écrite par l'IA (une requête, à sa demande) qu'il
+// relit. Ouvert depuis la création de carrière (étape « Sa biographie ») ou depuis Réglages › Ton histoire. Le dessin
+// suit sa maquette : les étapes à gauche, deux ou trois questions par écran à droite, des cases cochées en or. Les
+// questions (v2, à sa demande) sont des scènes de sa vie, loin de la création de carrière de Destiny Eleven.
+const LC_STEPS = [
+  { title: 'Identité', sub: 'Son nom, sa naissance, ses origines, son caractère', identity: true, qs: [
+    // Son caractère de tous les jours (src/world/licence.js, TRAITS) : au moins un trait, deux contraires jamais ensemble.
+    { id: 'traits', multi: Infinity, min: 1, chips: true, q: 'Dans la vie, il est plutôt…', hint: 'Au moins 1', opts: [
+      ['discreet', 'Discret'], ['sunny', 'Solaire'], ['calm', 'Calme'], ['hotHead', 'Sanguin'], ['generous', 'Généreux'], ['partyGoer', 'Fêtard'],
+      ['homebody', 'Casanier'], ['perfectionist', 'Perfectionniste'], ['stubborn', 'Têtu'], ['shy', 'Timide'], ['joker', 'Blagueur'], ['proud', 'Fier'],
+      ['humble', 'Humble'], ['dreamer', 'Rêveur'], ['superstitious', 'Superstitieux'], ['talkative', 'Bavard'], ['loyal', 'Fidèle en amitié'], ['ambitious', 'Ambitieux'],
+    ] },
+    { id: 'passions', multi: Infinity, q: 'Ce qui compte pour lui, hors du foot', hint: 'Facultatif', opts: [
+      ['family', 'Sa famille'], ['friends', 'Ses amis'], ['music', 'La musique'], ['gaming', 'Les jeux vidéo'],
+      ['fashion', 'La mode'], ['cars', 'Les voitures'], ['faith', 'Sa foi'], ['hood', 'Son quartier'],
+    ] },
+  ] },
+  { title: 'Famille', sub: 'Qui l’a élevé, ses frères et sœurs, où il a grandi, l’argent à la maison', qs: [
+    { id: 'raisedBy', q: 'Qui l’a élevé ?', opts: [
+      ['parents', 'Ses deux parents', 'Une maison pleine'], ['mother', 'Sa mère seule', 'Elle a tout porté'],
+      ['father', 'Son père seul', 'À la fois père et premier coach'], ['grandparents', 'Ses grands-parents', 'Une autre génération pour l’élever'],
+    ] },
+    // Ses frères et sœurs, ajoutés un par un (2026-12-14) : personne, il est enfant unique.
+    { id: 'siblingList', sibs: true, q: 'Ses frères et sœurs', hint: 'Facultatif' },
+    // Où il a grandi et l'argent à la maison (venus de l'étape « Quartier », 2026-12-14).
+    { id: 'grewUp', q: 'Où a-t-il grandi ?', opts: [
+      ['suburb', 'En banlieue', 'Les tours, le synthétique pelé en bas'], ['bigCity', 'En plein centre-ville', 'Le bruit, le béton, les places'],
+      ['town', 'Dans une petite ville', 'Tout le monde se connaît'], ['village', 'À la campagne', 'Un village, des bottes, un ballon'],
+      ['abroad', 'Loin de son pays', 'Loin du pays qu’il représente'],
+    ], field: ['hometown', 'Sa ville (facultatif)', 'Ex. : Lyon, Dakar, Porto…'] },
+    { id: 'home', q: 'À la maison, l’argent…', opts: [
+      ['comfortable', 'On ne manquait de rien', 'Les crampons neufs à chaque rentrée'], ['gotBy', 'On s’en sortait', 'Sans folies, sans manquer'],
+      ['tight', 'On comptait chaque euro', 'Une paire de crampons pour deux saisons'],
+    ] },
+  ] },
+  // Où il a commencé à jouer, ses clubs de jeunes (2026-12-14, à sa demande).
+  { title: '1ère licence', sub: 'Ses débuts, ses clubs de jeunes', qs: [
+    { id: 'startedAt', q: 'Où a-t-il commencé à jouer ?', opts: [
+      ['cityPitch', 'Au city-stade', 'Des matchs jusqu’à la nuit'], ['school', 'À l’école', 'La cour de récré, puis l’équipe du collège'],
+      ['club', 'Directement en club', 'Licencié tout petit'], ['home', 'À la maison', 'Le jardin, le couloir, le mur du garage'],
+      ['futsal', 'Au futsal', 'En salle, le ballon collé au pied'], ['street', 'Dans la rue', 'Des sacs pour les buts, des règles inventées'],
+    ] },
+    { id: 'youthClubs', clubs: true, q: 'Ses clubs de jeunes', hint: 'Du premier au dernier, facultatif' },
+    // Facultatifs : une carte (un second clic l'enlève), le raconter, avec quel club de jeunes.
+    { id: 'youthFeat', optional: true, q: 'Son plus bel exploit', hint: 'Facultatif', clubPick: 'youthFeatClub', field: ['youthFeatText', 'Raconte-le (facultatif)', 'Ex. : le tournoi de Pâques à Rennes, 3 buts en finale', 120], opts: [
+      ['tournament', 'Un tournoi gagné', 'Le trophée soulevé avec les copains'], ['finalGoal', 'Un but en finale', 'Celui dont on parle encore'],
+      ['hatTrick', 'Un triplé', 'Trois buts, un seul match'], ['bigClub', 'Battre un grand club', 'Les petits contre les gros'],
+      ['captain', 'Le brassard', 'Capitaine de son équipe'], ['youthCall', 'Sélection de jeunes', 'Appelé avec les jeunes de son pays'],
+    ] },
+    { id: 'youthMemory', optional: true, q: 'Son meilleur souvenir', hint: 'Facultatif', clubPick: 'youthMemoryClub', field: ['youthMemoryText', 'Raconte-le (facultatif)', 'Ex. : le car pour l’Espagne, on a chanté toute la nuit', 120], opts: [
+      ['trip', 'Un voyage avec l’équipe', 'Le car, les chants, le tournoi à l’étranger'], ['familySaw', 'Les siens l’ont vu marquer', 'Un regard vers la tribune'],
+      ['bigStadium', 'Un grand stade', 'Une pelouse de pros, à 14 ans'], ['idolMet', 'Rencontrer son idole', 'Une photo, un autographe'],
+      ['teammates', 'Les copains du vestiaire', 'Une bande pour la vie'], ['coachWord', 'Un mot de son coach', 'Qu’il n’a jamais oublié'],
+    ] },
+  ] },
+  { title: 'Promesse', sub: 'Ses modèles, sa promesse, ses rêves', qs: [
+    { id: 'models', q: 'Ses modèles', fields: [['idol', 'Son idole (facultatif)', 'Le joueur qu’il imitait petit'], ['heartClub', 'Son club de cœur (facultatif)', 'Le club qu’il supportait petit']] },
+    // La question nomme ceux qui l'ont élevé (étape « Famille », juste avant).
+    { id: 'dream', q: 'Enfant, il a promis aux siens…', qBy: { parents: 'Enfant, il a promis à ses parents…', mother: 'Enfant, il a promis à sa mère…', father: 'Enfant, il a promis à son père…', grandparents: 'Enfant, il a promis à ses grands-parents…' }, opts: [
+      ['worldCup', 'De jouer une Coupe du monde', 'Entrer en jeu suffit'], ['family', 'De mettre les siens à l’abri', 'Un toit pour eux, ou un million de côté'],
+      ['championsLeague', 'De gagner la Ligue des champions', 'Ou la grande coupe de son continent'], ['country', 'De gagner un titre avec son pays', 'Une grande compétition, avec sa sélection'],
+      ['ballonDor', 'D’être le meilleur joueur de l’année', 'Footballeur de l’année du jeu'], ['heartClub', 'De porter le maillot de son club de cœur', 'Indique-le dans « Ses modèles »'],
+    ] },
+    // Ses rêves : jusqu'à 3, composés (src/world/licence.js, cleanDreams), suivis toute la carrière.
+    { id: 'dreams', dreams: true, q: 'Ses rêves', hint: 'Facultatif' },
+  ] },
+  { title: 'Adolescence', sub: 'Sa formation, ses samedis soir, le jour où tout a basculé', qs: [
+    // Sa formation (2026-12-14, à sa demande) : centre de formation ou non, détection… Le centre est libre (ses clubs de
+    // jeunes proposés), l'âge où il y est entré facultatif.
+    { id: 'formation', q: 'Sa formation', clubPick: 'formationClub', clubFree: 'Quel centre (facultatif)', ageField: 'formationAge',
+      field: ['formationText', 'Raconte-la (facultatif)', 'Ex. : recalé à Rennes, pris au Paris FC six mois plus tard', 120], opts: [
+      ['academy', 'Centre de formation', 'Repéré tôt, l’internat, l’école le matin'], ['trial', 'Une détection', 'Cent gamins, un seul retenu'],
+      ['federal', 'Académie fédérale', 'Le centre national de son pays'], ['abroad', 'Centre à l’étranger', 'Parti seul, à 15 ans'],
+      ['homeClub', 'Le club de chez lui', 'Formé à deux rues de la maison'], ['noAcademy', 'Sans centre', 'Du foot amateur jusqu’aux pros'],
+    ] },
+    { id: 'teen', q: 'Un samedi soir, à 16 ans, on le trouvait…', opts: [
+      ['pro', 'Au lit tôt', 'Match le lendemain, sac déjà prêt'], ['balanced', 'Au cinéma avec ses potes', 'Et rentré à l’heure'],
+      ['party', 'En soirée', 'Et quand même à l’entraînement le dimanche'], ['work', 'Au travail', 'Un petit boulot pour aider à la maison'],
+    ] },
+    { id: 'turningPoint', q: 'Le jour où tout a basculé', opts: [
+      ['scout', 'Le tournoi du recruteur', 'Un homme en anorak au bord du terrain'], ['secondTrial', 'Le deuxième essai', 'Recalé une fois, pas deux'],
+      ['injury', 'La blessure', 'Celle qui a failli tout arrêter'], ['coach', 'L’entraîneur qui a cru en lui', 'Avant tout le monde'],
+      ['move', 'Le déménagement', 'Qui l’a rapproché d’un grand club'],
+    ] },
+  ] },
+  { title: 'Vestiaire', sub: 'Son jeu, ses coéquipiers, les médias, son premier agent', qs: [
+    // Son style de jeu, son poste et son rôle : ceux du jeu, rappelés (rien à choisir).
+    { id: 'gameProfile', gameProfile: true, q: 'Son profil' },
+    { id: 'signature', multi: Infinity, min: 1, chips: true, q: 'Sa marque de fabrique', hint: 'Au moins 1 : ce que les supporters retiennent de lui', opts: [
+      ['longShots', 'La frappe de loin'], ['freeKicks', 'Les coups francs'], ['dribbling', 'Les dribbles'], ['pace', 'La vitesse'],
+      ['heading', 'Le jeu de tête'], ['vision', 'La vision du jeu'], ['tackles', 'Les tacles'], ['pressing', 'Le pressing'],
+      ['penalties', 'Les penaltys'], ['bigGames', 'Les grands matchs'], ['reflexes', 'Les arrêts réflexes'], ['passing', 'La relance'],
+    ] },
+    { id: 'celebration', q: 'Quand il marque…', field: ['celebrationText', 'Décris-la (facultatif)', 'Ex. : un salto arrière, puis le doigt vers le ciel', 60], opts: [
+      ['signature', 'Son geste à lui', 'Toujours le même, reconnaissable entre mille'], ['family', 'Un geste pour les siens', 'Vers sa famille en tribune'],
+      ['dance', 'Une danse', 'Le vestiaire la connaît par cœur'], ['crowd', 'Vers les supporters', 'Il court sauter dans la tribune'],
+      ['teammates', 'Vers ses coéquipiers', 'Le but est pour le groupe'], ['sober', 'Sobre', 'Un poing serré, et on repart'],
+    ] },
+    { id: 'teammates', q: 'Pour ses coéquipiers, c’est…', opts: [
+      ['joker', 'Le chambreur', 'Toujours une vanne d’avance'], ['worker', 'Le bosseur silencieux', 'Peu de mots, des séances en plus'],
+      ['captain', 'Le capitaine sans brassard', 'Il parle, il rassemble'], ['hothead', 'Le sanguin', 'Le cœur avant la tête'],
+      ['artist', 'L’artiste', 'Il joue pour le spectacle'],
+    ] },
+    { id: 'media', q: 'Face aux micros, c’est…', opts: [
+      ['goodClient', 'Le bon client', 'Toujours une phrase pour les journalistes'], ['woodenTongue', 'La langue de bois', 'Le groupe, le travail, le prochain match'],
+      ['blunt', 'Cash, sans filtre', 'Il dit ce qu’il pense, quitte à fâcher'], ['avoids', 'Il fuit les micros', 'Le strict minimum, et vite'],
+      ['communicator', 'Le communicant', 'Ses réseaux soignés, son image travaillée'],
+    ] },
+    { id: 'agent', q: 'Son premier agent lui a dit…', opts: [
+      ['high', '« On vise le plus haut, et vite »', 'Toujours un cran au-dessus'], ['minutes', '« Le temps de jeu d’abord »', 'L’argent suivra'],
+      ['home', '« Ton club, c’est ta maison »', 'On ne part pas sur un coup de tête'],
+    ] },
+  ] },
+  { title: 'Histoire', sub: 'L’IA l’écrit, tu la relis', story: true },
+];
+// Un frère ou une sœur : ce qu'il ou elle fait (au masculin, au féminin) et leur lien (src/world/licence.js).
+const LC_SIB_MAX = 12; // plus de limite affichée (2026-12-14) ; celle du moteur
+const LC_SIB_DOES = [['', '—', '—'], ['football', 'Footballeur aussi', 'Footballeuse aussi'], ['school', 'Encore à l’école', 'Encore à l’école'],
+  ['studies', 'Étudiant', 'Étudiante'], ['work', 'Dans la vie active', 'Dans la vie active'], ['artist', 'Artiste', 'Artiste'], ['business', 'Chef d’entreprise', 'Cheffe d’entreprise']];
+const LC_SIB_BOND = [['inseparable', 'Inséparables'], ['close', 'Proches'], ['distant', 'Distants'], ['tense', 'En froid']];
+// L'ancien choix (un parmi cinq) lu comme une liste, pour le modifier.
+const LC_SIB_LEGACY = { only: [], bigBrother: [{ sex: 'm', older: true }], bigSister: [{ sex: 'f', older: true }], younger: [{ sex: 'm', older: false }, { sex: 'f', older: false }], big: [{ sex: 'm', older: true }, { sex: 'f', older: false }] };
+const lcSiblings = (a) => (Array.isArray(a.siblingList) ? a.siblingList : (LC_SIB_LEGACY[a.siblings] || []).map((x) => ({ ...x, bond: 'close' })));
+const LC_TRAITS_APART = [['discreet', 'talkative'], ['shy', 'talkative'], ['shy', 'sunny'], ['calm', 'hotHead'], ['partyGoer', 'homebody'], ['proud', 'humble']];
+const lcTraitBlocked = (list, v) => LC_TRAITS_APART.some(([x, y]) => (v === x && list.includes(y)) || (v === y && list.includes(x)));
+const LC_TRAIT_LIFE = {
+  partyGoer: 'plus d’invitations en soirée', homebody: 'plus de soirées jeux vidéo, moins de sorties', generous: 'plus de demandes d’aide',
+  talkative: 'plus d’interviews et de confidences aux journalistes', shy: 'moins d’interviews et de pubs', discreet: 'moins d’interviews',
+  sunny: 'plus d’invitations de ses coéquipiers', joker: 'plus de dîners et de soirées jeux entre coéquipiers', hotHead: 'les trolls le font réagir plus souvent',
+  proud: 'les trolls le piquent plus souvent', perfectionist: 'plus de propositions de la nutritionniste', dreamer: 'plus de projets (voyages, livre, investissements)',
+  loyal: 'plus de nouvelles de son club formateur et de ses amis', humble: 'plus de rencontres avec les jeunes et d’actions solidaires',
+};
+// Face aux micros : ce que ça change dans LifeStyle (src/world/lifestyleEvents.js, TRAIT_WEIGHTS « media:… »).
+const LC_MEDIA_LIFE = {
+  goodClient: 'plus d’interviews et de confidences aux journalistes', woodenTongue: 'un peu moins d’interviews', blunt: 'plus de confidences aux journalistes, plus de trolls',
+  avoids: 'beaucoup moins d’interviews et de documentaires', communicator: 'plus de pubs, de documentaires et de rôles d’ambassadeur',
+};
+const LC_SINGLE = LC_STEPS.flatMap((s) => s.qs || []).filter((q) => q.opts && !q.multi).map((q) => q.id);
+const lcQuestion = (id) => LC_STEPS.flatMap((s) => s.qs || []).find((q) => q.id === id);
+let lc = null; // { mode, answers, story, step, busy, player, onDone }
+
+// Une étape est prête quand chaque question à choix unique a sa réponse (et le club de cœur, si c'est sa promesse).
+function lcStepReady(i) {
+  const s = LC_STEPS[i], a = lc.answers;
+  if (s.identity && !lcIdentityReady()) return false;
+  if (!s.qs) return true;
+  const club = !s.qs.some((q) => q.id === 'dream') || a.dream !== 'heartClub' || String(a.heartClub || '').trim();
+  return s.qs.every((q) => !q.opts || q.optional || (q.multi ? (a[q.id] || []).length >= (q.min || 0) : a[q.id])) && Boolean(club);
+}
+const lcComplete = () => LC_STEPS.every((s, i) => lcStepReady(i));
+// La première réponse qui manque avant l'étape « upTo » : le dire et y mener, au lieu d'un bouton qui ne fait rien
+// (sa remarque du 2026-12-14).
+function lcMissing(upTo = LC_STEPS.length) {
+  const a = lc.answers;
+  for (let i = 0; i < Math.min(upTo, LC_STEPS.length); i++) {
+    if (lcStepReady(i)) continue;
+    const s = LC_STEPS[i];
+    if (s.identity && !lcIdentityReady()) return { step: i, label: 'Sa date de naissance', sel: '[data-lc-num="birthMonth"]' };
+    const q = (s.qs || []).find((x) => x.opts && !x.optional && (x.multi ? (a[x.id] || []).length < (x.min || 0) : !a[x.id]));
+    if (q) return { step: i, label: q.q, sel: `[data-lc-q="${q.id}"]` };
+    return { step: i, label: 'Son club de cœur (facultatif)', sel: '[data-lc-text="heartClub"]' };
+  }
+  return null;
+}
+function lcShowMissing(upTo) {
+  const m = lcMissing(upTo);
+  if (!m) return false;
+  if (lc.step !== m.step) lcGo(m.step);
+  toast(tr('Il manque encore une réponse : « {q} » (étape {s}).', { q: tr(m.label), s: tr(LC_STEPS[m.step].title) }), true);
+  const el = document.querySelector(`#lc-root ${m.sel}`);
+  const zone = el?.closest('.lc-q') || el?.closest('.lc-field') || el;
+  if (zone) {
+    zone.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    zone.classList.add('lc-miss');
+    setTimeout(() => zone.classList.remove('lc-miss'), 2400);
+  }
+  return true;
+}
+
+// Ses réponses gardées au fil de l'eau (sa demande du 2026-12-14) : fermer La Licence ne fait plus tout reprendre à
+// zéro. Une par carrière (Réglages) ou par joueur en création ; effacée quand il valide.
+const lcDraftKey = (mode, player) => `ll-licence-draft:${mode === 'settings' ? state?.careerId : `setup:${player?.name || ''}`}`;
+function lcLoadDraft(key) { try { return JSON.parse(localStorage.getItem(key)) || null; } catch { return null; } }
+function lcDropDraft(key) { try { localStorage.removeItem(key); } catch { /* rien à effacer */ } }
+function lcSaveDraft() {
+  if (!lc?.draftKey) return;
+  try { localStorage.setItem(lc.draftKey, JSON.stringify({ answers: lc.answers, story: lc.story, storyFor: lc.storyFor, step: lc.step, at: Date.now() })); } catch { /* stockage indisponible */ }
+}
+const lcDraftSoon = () => { clearTimeout(lcDraftSoon.timer); lcDraftSoon.timer = setTimeout(lcSaveDraft, 250); };
+
+// ---------- Sa carte d'identité (la première étape) ----------
+// Ce que le jeu sait de lui reste celui du jeu (sa sélection, son âge, sa taille, son poste) ; LifeLegend demande le reste.
+const LC_DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const LC_ID_TEXTS = ['fullName', 'nickname', 'birthPlace', 'birthCity', 'birthCountry', 'nationalities', 'motherOrigin', 'fatherOrigin', 'sportingNationality'];
+// Les champs « pays » : une liste des pays du jeu (ses sélections nationales) quand LifeLegend l'a lue.
+const LC_COUNTRIES = ['birthCountry', 'nationalities', 'motherOrigin', 'fatherOrigin', 'sportingNationality'];
+const lcNorm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// Une Licence d'avant les listes : son lieu de naissance coupé en ville et pays, ses pays écrits comme dans la liste.
+function lcFitCountries(a, nations) {
+  if (a.birthPlace && !a.birthCity && !a.birthCountry) {
+    const parts = String(a.birthPlace).split(',').map((x) => x.trim()).filter(Boolean);
+    if (parts.length > 1) { a.birthCountry = parts.pop(); a.birthCity = parts.join(', '); } else if (nations?.some((n) => lcNorm(n) === lcNorm(parts[0]))) a.birthCountry = parts[0]; else a.birthCity = parts[0];
+  }
+  if (!nations?.length) return;
+  for (const k of LC_COUNTRIES) {
+    const hit = a[k] && nations.find((n) => lcNorm(n) === lcNorm(a[k]));
+    if (hit) a[k] = hit;
+  }
+}
+const lcMonth = (m, style = 'long') => intlOf('date', { month: style, timeZone: 'UTC' }).format(Date.UTC(2000, m - 1, 1));
+const lcDayMonth = (d, m) => intlOf('date', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(2000, m - 1, d));
+// Son année de naissance d'après son âge dans le jeu (même calcul que src/world/licence.js, alignBirthYear).
+function lcBirthYear() {
+  const a = lc.answers, g = lc.game;
+  if (!a.birthMonth || !a.birthDay || !Number.isInteger(g?.age) || !/^\d{4}-\d\d-\d\d$/.test(g.gameDate || '')) return null;
+  const passed = `${String(a.birthMonth).padStart(2, '0')}-${String(a.birthDay).padStart(2, '0')}` <= g.gameDate.slice(5);
+  return Number(g.gameDate.slice(0, 4)) - g.age - (passed ? 0 : 1);
+}
+// Prête quand sa date de naissance est complète (l'année seulement si le jeu ne donne pas son âge).
+function lcIdentityReady() {
+  const a = lc.answers;
+  return Boolean(a.birthMonth && a.birthDay && a.birthDay <= LC_DAYS_IN[a.birthMonth - 1] && (Number.isInteger(lc.game?.age) || a.birthYear));
+}
+function lcIdentityHtml() {
+  const a = lc.answers, g = lc.game;
+  const text = (id, label, ph, max = 40) => `<label class="lc-field">${esc(label)}<input data-lc-text="${id}" maxlength="${max}" value="${esc(a[id] || '')}" placeholder="${esc(ph)}"></label>`;
+  const nations = g?.nations?.length ? g.nations : null;
+  // Une valeur d'avant qui n'est pas dans la liste (« nigériane ») reste en tête, choisie : rien ne se perd.
+  const country = (id, label, ph) => !nations ? text(id, label, ph) : `<label class="lc-field">${esc(label)}<select data-lc-pick="${id}"><option value="">—</option>${a[id] && !nations.includes(a[id]) ? `<option value="${esc(a[id])}" selected>${esc(a[id])}</option>` : ''}${nations.map((n) => `<option value="${esc(n)}"${a[id] === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  const select = (id, label, opts, value) => `<select data-lc-num="${id}" aria-label="${esc(label)}"><option value="">${esc(label)}</option>${opts.map(([v, t]) => `<option value="${v}"${Number(value) === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const game = g ? [[tr('Sélection'), g.nationality], [tr('Âge'), Number.isInteger(g.age) ? trn(g.age, '{n} an', '{n} ans') : null],
+    [tr('Taille / poids'), g.height ? `${g.height} cm · ${g.weight} kg` : null], [tr('Pied fort'), g.foot && tr(g.foot)], [tr('Poste'), g.position && posLabel(g.position)]].filter(([, v]) => v) : [];
+  const days = Array.from({ length: a.birthMonth ? LC_DAYS_IN[a.birthMonth - 1] : 31 }, (_, i) => [i + 1, String(i + 1)]);
+  const months = Array.from({ length: 12 }, (_, i) => [i + 1, lcMonth(i + 1)]);
+  const year = lcBirthYear();
+  const years = Array.from({ length: 2013 - 1975 }, (_, i) => [2012 - i, String(2012 - i)]);
+  return `<div class="lc-q"><div class="lc-q-head"><h3>${tr('Qui est-il ?')}</h3></div>
+      ${game.length ? `<div class="lc-idgame"><span class="lc-idgame-k">${tr('Lu dans le jeu')}</span>${game.map(([k, v]) => `<span><small>${esc(k)}</small>${esc(v)}</span>`).join('')}</div>`
+        : `<p class="lc-hint">${tr('Sa sélection, son âge, sa taille et son poste seront lus dans ta sauvegarde à la première synchro.')}</p>`}
+      <div class="lc-fields">${text('fullName', tr('Son nom complet (facultatif)'), g?.name || lc.player?.name || tr('Prénoms et nom'), 60)}${text('nickname', tr('Son surnom (facultatif)'), tr('Ex. : « Le Petit Prince »'), 30)}</div></div>
+    <div class="lc-q"><div class="lc-q-head"><h3>${tr('Sa naissance')}</h3></div>
+      <div class="lc-fields"><div class="lc-field"><span>${tr('Sa date de naissance')}</span><div class="lc-date">${select('birthDay', tr('Jour'), days, a.birthDay)}${select('birthMonth', tr('Mois'), months, a.birthMonth)}${g && Number.isInteger(g.age) ? `<span class="lc-year${year ? '' : ' lc-year-wait'}">${year || tr('Année')}</span>` : select('birthYear', tr('Année'), years, a.birthYear)}</div></div>
+        ${g && Number.isInteger(g.age) ? `<p class="lc-hint lc-date-note">${esc(tr('L’année suit son âge dans le jeu : {age}.', { age: trn(g.age, '{n} an', '{n} ans') }))}</p>` : '<span></span>'}</div>
+      <div class="lc-fields">${text('birthCity', tr('Sa ville de naissance (facultatif)'), tr('Ex. : Bolton'))}${country('birthCountry', tr('Son pays de naissance (facultatif)'), tr('Ex. : Angleterre'))}</div></div>
+    <div class="lc-q"><div class="lc-q-head"><h3>${tr('Ses nationalités')} <small>${tr('facultatif')}</small></h3></div>
+      ${g && !nations ? `<p class="lc-hint">${tr('La liste des pays du jeu arrivera à ta prochaine synchro : d’ici là, écris-les.')}</p>` : ''}
+      <div class="lc-fields">${g?.nationality ? `<div class="lc-field"><span>${tr('Le pays pour lequel il joue')}</span><span class="lc-year lc-ro">${esc(g.nationality)}<small>${tr('lu dans le jeu')}</small></span></div>` : country('sportingNationality', tr('Le pays pour lequel il joue'), tr('Ex. : Angleterre'))}${country('nationalities', tr('Son autre nationalité'), tr('Ex. : Nigeria'))}</div>
+      <p class="lc-hint">${esc(!g ? tr('Si ta sauvegarde lui donne une sélection, c’est elle qui comptera ; sinon, le pays que tu écris. Une autre nationalité, par lui ou ses parents : la presse pourra parler de l’autre sélection qui le veut, tant qu’il n’a pas joué de match officiel pour la sienne.')
+        : g.nationality
+        ? tr('Il joue pour {country}, comme dans le jeu. Une autre nationalité, par lui ou ses parents : la presse pourra parler de l’autre sélection qui le veut, tant qu’il n’a pas joué de match officiel pour la sienne.', { country: g.nationality })
+        : tr('Le jeu ne lui donne pas encore de sélection : le pays que tu écris compte jusqu’à ce qu’il en ait une. Une autre nationalité, par lui ou ses parents : la presse pourra parler de l’autre sélection qui le veut, tant qu’il n’a pas joué de match officiel pour la sienne.'))}</p></div>
+    <div class="lc-q"><div class="lc-q-head"><h3>${tr('Ses parents')} <small>${tr('facultatif')}</small></h3></div>
+      <div class="lc-fields">${country('motherOrigin', tr('Origine de sa mère'), tr('Ex. : Nigeria'))}${country('fatherOrigin', tr('Origine de son père'), tr('Ex. : Angleterre'))}</div>
+      <p class="lc-hint">${tr('Leurs prénoms dans LifeStyle viendront de leur pays.')}</p></div>`;
+}
+
+// Ce que ses réponses changent, en clair, à la dernière étape.
+function lcEffectsHtml() {
+  const a = lc.answers;
+  const parents = { parents: ['sa mère', 'son père'], mother: ['sa mère'], father: ['son père'], grandparents: ['sa grand-mère', 'son grand-père'] }[a.raisedBy] || [];
+  const sibs = lcSiblings(a).map((x) => String(x.name || '').trim() || tr(x.sex === 'f' ? (x.older === false ? 'sa petite sœur' : 'sa grande sœur') : x.older === false ? 'son petit frère' : 'son grand frère'));
+  const people = [...parents.map((p) => tr(p)), ...sibs, tr('un ami d’enfance')].join(' · ');
+  const cash = { comfortable: 'plus d’argent de départ : les siens ne manquaient de rien', gotBy: 'l’argent de départ habituel', tight: 'moins d’argent de départ : il part de loin' }[a.home];
+  const disc = { pro: 'une Discipline plus haute', work: 'une Discipline un peu plus haute', balanced: 'une Discipline normale', party: 'une Discipline plus basse' }[a.teen];
+  const agent = { high: 'ambitieux : il pousse vers un transfert et écrit plus souvent', minutes: 'patient : le temps de jeu avant tout', home: 'fidèle : il préfère prolonger que partir' }[a.agent];
+  const promise = lcQuestion('dream').opts.find((o) => o[0] === a.dream)?.[1];
+  const rows = [
+    ['user', tr('Ses proches dans LifeStyle'), people],
+    ['euro', tr('LifeStyle'), [cash, disc].filter(Boolean).map((x) => tr(x)).join(' · ') + (lc.mode === 'settings' && lc.lifeStarted ? ` (${tr('l’argent de départ ne change plus : ta vie LifeStyle a déjà commencé')})` : '')],
+    ['briefcase', tr('Son agent'), agent ? tr(agent) : '—'],
+    ...((a.signature || []).length || a.celebration || a.media ? [['mic', tr('Son jeu et les médias'), [
+      (a.signature || []).length || a.celebration ? tr('la presse et Kop parlent de sa marque de fabrique et de sa célébration') : null,
+      a.media ? tr('les journalistes le connaissent ainsi (tes réponses en conférence de presse restent les tiennes)') : null,
+      LC_MEDIA_LIFE[a.media] ? `${tr('LifeStyle')} : ${tr(LC_MEDIA_LIFE[a.media])}` : null,
+    ].filter(Boolean).join(' · ')]] : []),
+    ...((a.traits || []).length ? [['smile', tr('Son caractère'), [tr('la presse, Kop et son histoire le décrivent ainsi'), tr('ses coéquipiers lui parlent selon son caractère dans le groupe'),
+      ...(a.traits || []).map((t) => LC_TRAIT_LIFE[t] && `${tr('LifeStyle')} : ${tr(LC_TRAIT_LIFE[t])}`).filter(Boolean)].join(' · ')]] : []),
+    ['gift', tr('Sa carte d’identité'), [
+      a.birthMonth && a.birthDay ? tr('son anniversaire fêté sur Kop chaque {date}', { date: lcDayMonth(a.birthDay, a.birthMonth) }) : null,
+      a.motherOrigin || a.fatherOrigin ? tr('des prénoms de leur pays pour ses parents dans LifeStyle') + (lc.mode === 'settings' && lc.lifeStarted ? ` (${tr('ses proches déjà nommés gardent leur nom')})` : '') : null,
+      a.nationalities || a.motherOrigin || a.fatherOrigin ? tr('une autre sélection pourra le vouloir, tant qu’il n’a pas joué de match officiel pour la sienne') : null,
+    ].filter(Boolean).join(' · ') || '—'],
+    ['trophy', tr('Sa promesse'), promise ? `${tr(promise)} · ${tr('suivie toute sa carrière : un article et un chapitre du Panthéon le jour où il la tient')}` : '—'],
+    ...((a.dreams || []).some((d) => lcDreamText(d)) ? [['sparkles', tr('Ses rêves'), `${(a.dreams || []).map(lcDreamText).filter(Boolean).join(' · ')} · ${tr('suivis eux aussi : un article et un chapitre du Panthéon le jour où l’un d’eux se réalise')}`]] : []),
+  ];
+  return `<div class="lc-effects"><h4>${tr('Ce que ça change dans LifeLegend')}</h4><ul>${rows.map(([icon, k, v]) => `<li>${hi(icon)}<div><b>${esc(k)}</b><span>${esc(v)}</span></div></li>`).join('')}</ul>
+    <p class="fineprint">${tr('Rien n’est écrit dans ta sauvegarde du jeu.')}</p></div>`;
+}
+
+// Les guillemets « » ne quittent jamais leur texte (un » seul en début de ligne).
+const lcQuotes = (t) => t.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»');
+function lcQuestionHtml(q, n) {
+  const a = lc.answers;
+  const head = `<div class="lc-q-head"><h3>${esc(tr((q.qBy && q.qBy[a.raisedBy]) || q.q))}${q.hint ? ` <small>${esc(tr(q.hint))}</small>` : ''}</h3><span class="lc-num">${String(n).padStart(2, '0')}</span></div>`;
+  if (q.sibs) return lcSiblingsHtml(head);
+  if (q.clubs) return lcClubsHtml(head);
+  if (q.dreams) return lcDreamsHtml(head);
+  if (q.gameProfile) {
+    const g = lc.game;
+    const rows = g ? [[tr('Style de jeu'), g.playingStyle && tr(g.playingStyle)], [tr('Poste'), g.position && posLabel(g.position)], [tr('Rôle dans l’équipe'), g.teamRole && tr(g.teamRole)]].filter(([, v]) => v) : [];
+    return `<div class="lc-q">${head}${rows.length ? `<div class="lc-idgame"><span class="lc-idgame-k">${tr('Lu dans le jeu')}</span>${rows.map(([k, v]) => `<span><small>${esc(k)}</small>${esc(v)}</span>`).join('')}</div>
+      <p class="lc-hint">${tr('C’est le jeu qui décide de son style : la presse ne le contredira jamais. Dis-nous plutôt ce que les supporters retiendront de lui.')}</p>`
+      : `<p class="lc-hint">${tr('Son style de jeu, son poste et son rôle seront lus dans ta sauvegarde à la synchro : la presse ne les contredira jamais.')}</p>`}</div>`;
+  }
+  if (q.fields) {
+    return `<div class="lc-q">${head}<div class="lc-fields">${q.fields.map(([id, label, ph]) => `<label class="lc-field">${esc(tr(label))}<input data-lc-text="${id}" maxlength="40" value="${esc(a[id] || '')}" placeholder="${esc(tr(ph))}"></label>`).join('')}</div></div>`;
+  }
+  const picked = q.multi ? (a[q.id] || []) : [a[q.id]];
+  const full = q.multi && picked.length >= q.multi;
+  const tiles = q.opts.map(([v, label, sub]) => {
+    const on = picked.includes(v);
+    const off = !on && (full || (q.id === 'traits' && lcTraitBlocked(picked, v)));
+    return `<button type="button" class="lc-opt${on ? ' on' : ''}${sub ? '' : ' lc-opt-s'}" data-lc-q="${q.id}" data-lc-v="${v}" aria-pressed="${on}"${off ? ' disabled' : ''}>
+      <b>${esc(lcQuotes(tr(label)))}</b>${sub ? `<span>${esc(lcQuotes(tr(sub)))}</span>` : ''}<i class="lc-tick" aria-hidden="true">${hi('check')}</i></button>`;
+  }).join('');
+  const clubs = q.clubPick ? [...new Set((a.youthClubs || []).map((c) => String(c.name || '').trim()).filter(Boolean))] : [];
+  const cur = q.clubPick ? a[q.clubPick] || '' : '';
+  const pick = q.clubFree ? `<label class="lc-field">${esc(tr(q.clubFree))}<input data-lc-text="${q.clubPick}" maxlength="40" list="lc-yc-${q.id}" value="${esc(cur)}" placeholder="${esc(tr('Ex. : Paris FC'))}"><datalist id="lc-yc-${q.id}">${clubs.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>`
+    : clubs.length ? `<label class="lc-field">${tr('Avec quel club (facultatif)')}<select data-lc-pick="${q.clubPick}"><option value="">—</option>${[...(cur && !clubs.includes(cur) ? [cur] : []), ...clubs].map((c) => `<option value="${esc(c)}"${c === cur ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : '';
+  const input = q.field ? `<label class="lc-field${pick ? '' : ' lc-field-wide'}">${esc(tr(q.field[1]))}<input data-lc-text="${q.field[0]}" maxlength="${q.field[3] || 40}" value="${esc(a[q.field[0]] || '')}" placeholder="${esc(tr(q.field[2]))}"></label>` : '';
+  const age = q.ageField ? `<label class="lc-field">${tr('À quel âge (facultatif)')}<input type="number" min="6" max="20" data-lc-int="${q.ageField}" value="${esc(a[q.ageField] ?? '')}" placeholder="—"></label>` : '';
+  const field = pick || age ? `<div class="lc-fields lc-fields-after${age ? ' lc-fields-3' : ''}">${input}${pick}${age}</div>` : input;
+  return `<div class="lc-q">${head}<div class="lc-grid${q.chips ? ' lc-chips' : q.opts.length === 4 || q.opts.length === 8 ? ' lc-grid-4' : ''}">${tiles}</div>${field}</div>`;
+}
+
+function lcSiblingsHtml(head) {
+  const list = lc.answers.siblingList || [];
+  const opt = (v, label, on) => `<option value="${v}"${on ? ' selected' : ''}>${esc(label)}</option>`;
+  const rows = list.map((x, i) => {
+    const f = x.sex === 'f';
+    return `<div class="lc-sib">
+      <span class="lc-sib-tag">${f ? tr('Sœur') : tr('Frère')}</span>
+      <label class="lc-field">${tr('Prénom')}<input data-lc-sib="${i}" data-lc-k="name" maxlength="30" value="${esc(x.name || '')}" placeholder="${esc(tr('Facultatif'))}"></label>
+      <label class="lc-field">${f ? tr('Aînée ou cadette') : tr('Aîné ou cadet')}<select data-lc-sib="${i}" data-lc-k="older">${opt('1', f ? tr('Aînée') : tr('Aîné'), x.older !== false)}${opt('0', f ? tr('Cadette') : tr('Cadet'), x.older === false)}</select></label>
+      <label class="lc-field">${f ? tr('Ce qu’elle fait') : tr('Ce qu’il fait')}<select data-lc-sib="${i}" data-lc-k="does">${LC_SIB_DOES.map(([v, m, w]) => opt(v, tr(f ? w : m), (x.does || '') === v)).join('')}</select></label>
+      <label class="lc-field">${tr('Leur lien')}<select data-lc-sib="${i}" data-lc-k="bond">${LC_SIB_BOND.map(([v, l]) => opt(v, tr(l), (x.bond || 'close') === v)).join('')}</select></label>
+      <button type="button" class="lc-sib-x" data-lc-sib-del="${i}" aria-label="${esc(tr('Retirer'))}" title="${esc(tr('Retirer'))}">${hi('xmark')}</button>
+    </div>`;
+  }).join('');
+  const full = list.length >= LC_SIB_MAX;
+  return `<div class="lc-q">${head}${rows ? `<div class="lc-sibs">${rows}</div>` : `<p class="lc-hint">${tr('Personne : il est enfant unique.')}</p>`}
+    <div class="lc-sib-add"><button type="button" class="btn" data-lc-sib-add="m"${full ? ' disabled' : ''}>${hi('plus')}${tr('Un frère')}</button><button type="button" class="btn" data-lc-sib-add="f"${full ? ' disabled' : ''}>${hi('plus')}${tr('Une sœur')}</button></div></div>`;
+}
+
+// Ses clubs de jeunes : une ligne par club, du premier au dernier (nom, ville).
+const LC_CLUBS_MAX = 12; // plus de limite affichée (2026-12-14) ; celle du moteur
+function lcClubsHtml(head) {
+  const list = lc.answers.youthClubs || [];
+  const rows = list.map((c, i) => `<div class="lc-club">
+      <span class="lc-club-n">${i + 1}</span>
+      <label class="lc-field">${tr('Nom du club')}<input data-lc-club="${i}" data-lc-k="name" maxlength="40" value="${esc(c.name || '')}" placeholder="${esc(tr('Ex. : AS Bondy'))}"></label>
+      <label class="lc-field">${tr('Ville (facultatif)')}<input data-lc-club="${i}" data-lc-k="city" maxlength="40" value="${esc(c.city || '')}" placeholder="${esc(tr('Ex. : Bondy'))}"></label>
+      <label class="lc-field">${tr('Saisons')}<input type="number" min="1" max="20" data-lc-club="${i}" data-lc-k="seasons" value="${esc(c.seasons ?? '')}" placeholder="—"></label>
+      <button type="button" class="lc-sib-x" data-lc-club-del="${i}" aria-label="${esc(tr('Retirer'))}" title="${esc(tr('Retirer'))}">${hi('xmark')}</button>
+    </div>`).join('');
+  return `<div class="lc-q">${head}${rows ? `<div class="lc-sibs">${rows}</div>` : ''}
+    ${list.length < LC_CLUBS_MAX ? `<div class="lc-sib-add"><button type="button" class="btn" data-lc-club-add>${hi('plus')}${list.length ? tr('Un autre club') : tr('Son premier club')}</button></div>` : ''}</div>`;
+}
+
+// Ses rêves : le genre de rêve, puis ce qu'il faut (où, combien, pour qui, quel club). Les compétitions et les clubs de
+// la sauvegarde servent de liste ; sans elle (pas encore de synchro), il les écrit.
+const LC_DREAMS_MAX = 10; // plus de limite affichée (2026-12-14) ; celle du moteur
+const LC_DREAM_KINDS = [['topScorer', 'Meilleur buteur'], ['topAssists', 'Meilleur passeur'], ['goals', 'Marquer des buts'], ['assists', 'Faire des passes décisives'],
+  ['apps', 'Jouer des matchs'], ['oneClub', 'Joueur d’un seul club'], ['win', 'Gagner une compétition']];
+const LC_DREAM_FOR = [['nation', 'Sa sélection'], ['club', 'Un club'], ['career', 'Toute sa carrière en club']];
+const LC_DREAM_N = { goals: 100, assists: 50, apps: 100 };
+const lcDreamNum = (k) => Object.hasOwn(LC_DREAM_N, k);
+const LC_DREAM_TEXT = {
+  goals: { nation: 'Marquer {n} buts pour sa sélection', club: 'Marquer {n} buts pour {club}', career: 'Marquer {n} buts en club' },
+  assists: { nation: 'Délivrer {n} passes décisives pour sa sélection', club: 'Délivrer {n} passes décisives pour {club}', career: 'Délivrer {n} passes décisives en club' },
+  apps: { nation: 'Atteindre {n} sélections', club: 'Jouer {n} matchs pour {club}', career: 'Jouer {n} matchs en club' },
+};
+// Le rêve en une phrase (vide tant qu'il manque quelque chose).
+function lcDreamText(d) {
+  const club = String(d.club || '').trim(), comp = String(d.competition || '').trim();
+  if (d.kind === 'topScorer' || d.kind === 'topAssists') {
+    const top = d.kind === 'topScorer';
+    if (d.in === 'cup' && comp) return top ? tr('Finir meilleur buteur : {c}', { c: comp }) : tr('Finir meilleur passeur : {c}', { c: comp });
+    return top ? tr('Finir meilleur buteur de son championnat') : tr('Finir meilleur passeur de son championnat');
+  }
+  if (lcDreamNum(d.kind)) {
+    const n = Number(d.n);
+    if (!(n >= 2)) return '';
+    if (d.for === 'club' && !club) return '';
+    return tr(LC_DREAM_TEXT[d.kind][d.for || 'career'], { n, club });
+  }
+  if (d.kind === 'oneClub') return club ? tr('Toute sa carrière au même club : {club}', { club }) : '';
+  if (d.kind === 'win') return comp ? tr('Gagner la compétition : {c}', { c: comp }) : '';
+  return '';
+}
+function lcDreamsHtml(head) {
+  const list = lc.answers.dreams || [];
+  const comps = lc.game?.competitionNames?.length ? lc.game.competitionNames : null;
+  const clubs = [...new Set([...(lc.game?.clubNames || []), lc.answers.heartClub, ...(lc.answers.youthClubs || []).map((c) => c.name)].map((x) => String(x || '').trim()).filter(Boolean))];
+  const opt = (v, t, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
+  const field = (label, html, cls = '') => `<label class="lc-field${cls}">${esc(label)}${html}</label>`;
+  // Une compétition : la liste de la sauvegarde (une valeur d'avant qui n'y est pas reste choisie), sinon un champ libre.
+  const comp = (i, d, label, first = null) => {
+    const cur = d.in === 'cup' || d.kind === 'win' ? String(d.competition || '') : '';
+    if (!comps) return field(label, `<input data-lc-dream="${i}" data-lc-k="competition" maxlength="50" value="${esc(cur)}" placeholder="${esc(first ? tr('Vide : son championnat') : tr('Ex. : Ligue des champions'))}">`);
+    const extra = cur && !comps.includes(cur) ? [cur] : [];
+    return field(label, `<select data-lc-dream="${i}" data-lc-k="competition">${first ? opt('', first, cur) : opt('', '—', cur)}${[...extra, ...comps].map((c) => opt(c, c, cur)).join('')}</select>`);
+  };
+  const club = (i, d) => field(tr('Quel club'), `<input data-lc-dream="${i}" data-lc-k="club" maxlength="50" list="lc-clubs" value="${esc(d.club || '')}" placeholder="${esc(tr('Ex. : AS Bondy'))}">`);
+  const rows = list.map((d, i) => {
+    let fields = '';
+    if (d.kind === 'topScorer' || d.kind === 'topAssists') fields = comp(i, d, tr('De quoi'), tr('Son championnat, sur une saison'));
+    else if (lcDreamNum(d.kind)) {
+      fields = field(tr('Combien'), `<input type="number" min="2" max="2000" data-lc-dream="${i}" data-lc-k="n" value="${esc(d.n ?? '')}">`, ' lc-dream-n')
+        + field(tr('Pour'), `<select data-lc-dream="${i}" data-lc-k="for">${LC_DREAM_FOR.map(([v, t]) => opt(v, tr(t), d.for || 'career')).join('')}</select>`)
+        + (d.for === 'club' ? club(i, d) : '');
+    } else if (d.kind === 'oneClub') fields = club(i, d);
+    else if (d.kind === 'win') fields = comp(i, d, tr('Quelle compétition'));
+    const text = lcDreamText(d);
+    return `<div class="lc-dream">
+      <span class="lc-club-n">${i + 1}</span>
+      <div class="lc-dream-f">${field(tr('Son rêve'), `<select data-lc-dream="${i}" data-lc-k="kind">${LC_DREAM_KINDS.map(([v, t]) => opt(v, tr(t), d.kind)).join('')}</select>`)}${fields}</div>
+      <button type="button" class="lc-sib-x" data-lc-dream-del="${i}" aria-label="${esc(tr('Retirer'))}" title="${esc(tr('Retirer'))}">${hi('xmark')}</button>
+      <p class="lc-dream-t${text ? '' : ' lc-dream-wait'}">${esc(text || tr('Complète ce rêve, ou retire-le.'))}</p>
+    </div>`;
+  }).join('');
+  return `<div class="lc-q">${head}
+    <p class="lc-hint">${tr('Plus personnels que la promesse : LifeLegend les vérifie dans ta sauvegarde, et la presse raconte le jour où l’un d’eux se réalise. Un record, c’est le nombre que tu choisis.')}</p>
+    ${rows ? `<div class="lc-sibs">${rows}</div>` : ''}
+    ${clubs.length ? `<datalist id="lc-clubs">${clubs.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>` : ''}
+    ${list.length < LC_DREAMS_MAX ? `<div class="lc-sib-add"><button type="button" class="btn" data-lc-dream-add>${hi('plus')}${list.length ? tr('Un autre rêve') : tr('Un rêve')}</button></div>` : ''}</div>`;
+}
+
+function lcStoryHtml() {
+  return `<div class="lc-q"><div class="lc-q-head"><h3>${tr('Son histoire')}</h3></div>
+    <p class="lc-hint">${tr('L’IA écrit son histoire à partir de tes réponses, en une seule requête. Relis-la, corrige ce que tu veux : elle devient sa biographie, et la presse, Kop et Panthéon la tiendront pour vraie.')}</p>
+    <textarea id="lc-story" rows="10" maxlength="${BIO_MAX}" placeholder="${tr('Clique sur « Écrire son histoire », ou écris-la toi-même.')}"${lc.busy ? ' disabled' : ''}>${esc(lc.story || '')}</textarea>
+    ${lc.story && lc.storyFor && lc.storyFor !== JSON.stringify(lcAnswers()) ? `<p class="lc-stale">${tr('Tes réponses ont changé depuis cette histoire : réécris-la avec l’IA, ou corrige-la toi-même.')}</p>` : ''}
+    <div class="lc-story-bar"><button type="button" class="btn${lc.story ? '' : ' primary'}" id="lc-write"${lc.busy ? ' disabled' : ''}>${hi('pencil')}${lc.busy ? tr('L’IA écrit son histoire…') : lc.story ? tr('Réécrire avec l’IA') : tr('Écrire son histoire')}</button>
+      <span class="lc-count" id="lc-count">${(lc.story || '').length} / ${BIO_MAX}</span></div>
+    ${lcEffectsHtml()}</div>`;
+}
+
+function renderLicence() {
+  let box = document.getElementById('lc-root');
+  if (!lc) { box?.remove(); return; }
+  const fresh = !box;
+  if (fresh) {
+    box = document.createElement('div');
+    box.id = 'lc-root';
+    box.className = 'lc-back';
+    for (const ev of ['input', 'change', 'click']) box.addEventListener(ev, lcDraftSoon);
+    document.body.appendChild(box);
+  }
+  const step = LC_STEPS[lc.step];
+  let n = 0;
+  const numbers = LC_STEPS.map((s) => (s.qs || []).map(() => ++n));
+  const last = lc.step === LC_STEPS.length - 1;
+  box.innerHTML = `<div class="lc${fresh ? ' lc-pop' : ''}" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="lc-title">
+    <aside class="lc-side">
+      <p class="k-eyebrow">${tr('Joueur créé')}</p>
+      <h2 id="lc-title">${tr('La Licence')}</h2>
+      <p class="lc-lede">${tr('Six étapes pour dire qui il est et d’où il vient. Dans ce monde, tout sera vrai.')}</p>
+      <ol class="lc-steps">${LC_STEPS.map((s, i) => {
+        const cls = i === lc.step ? 'on' : i < lc.step || (lcStepReady(i) && s.qs && LC_STEPS.slice(0, i).every((x, j) => lcStepReady(j))) ? 'done' : '';
+        const reach = i <= lc.step || LC_STEPS.slice(0, i).every((x, j) => lcStepReady(j));
+        return `<li class="${cls}"><button type="button" data-lc-step="${i}"${reach ? '' : ' data-lc-far'}${lc.busy ? ' disabled' : ''}><span class="lc-dot">${cls === 'done' ? hi('check') : ''}</span><div><b>${esc(tr(s.title))}</b><span>${esc(tr(s.sub))}</span></div></button></li>`;
+      }).join('')}</ol>
+      <button type="button" class="lc-random" id="lc-random"${lc.busy ? ' disabled' : ''}>${hi('dice')}${tr('Tirer au sort')}</button>
+    </aside>
+    <section class="lc-main">
+      <button type="button" class="lc-close" id="lc-close" aria-label="${tr('Fermer')}"${lc.busy ? ' disabled' : ''}>${hi('xmark')}</button>
+      <div class="lc-body${!fresh && lc.shown !== lc.step ? ' lc-step-in' : ''}">${step.story ? lcStoryHtml() : step.identity ? lcIdentityHtml() + step.qs.map((q, j) => lcQuestionHtml(q, numbers[lc.step][j])).join('') : step.qs.map((q, j) => lcQuestionHtml(q, numbers[lc.step][j])).join('')}</div>
+      <div class="lc-nav">${lc.step > 0 ? `<button type="button" class="lc-prev" id="lc-prev"${lc.busy ? ' disabled' : ''}>${tr('Retour')}</button>` : ''}
+        <button type="button" class="lc-next${(last ? lcComplete() : lcStepReady(lc.step)) ? '' : ' lc-off'}" id="lc-next"${lc.busy ? ' disabled' : ''}>${last ? tr('Valider La Licence') : tr('Suivant')}</button></div>
+    </section></div>`;
+  lc.shown = lc.step;
+  bindLicence(box);
+}
+
+function lcGo(i) {
+  if (!lc || lc.busy) return;
+  lc.step = Math.max(0, Math.min(LC_STEPS.length - 1, i));
+  renderLicence();
+  document.querySelector('#lc-root .lc-main')?.scrollTo(0, 0);
+}
+
+function bindLicence(box) {
+  const a = lc.answers;
+  box.querySelectorAll('[data-lc-q]').forEach((b) => {
+    b.onclick = () => {
+      const q = b.dataset.lcQ, v = b.dataset.lcV;
+      const multi = lcQuestion(q)?.multi;
+      if (multi) {
+        const list = a[q] || [];
+        if (!list.includes(v) && q === 'traits' && lcTraitBlocked(list, v)) return;
+        a[q] = list.includes(v) ? list.filter((x) => x !== v) : [...list, v].slice(0, multi);
+      } else a[q] = lcQuestion(q)?.optional && a[q] === v ? undefined : v;
+      renderLicence();
+      document.querySelector(`#lc-root [data-lc-q="${q}"][data-lc-v="${v}"]`)?.focus();
+    };
+  });
+  box.querySelectorAll('[data-lc-text]').forEach((input) => {
+    input.oninput = () => {
+      a[input.dataset.lcText] = input.value;
+      const next = $('#lc-next');
+      if (next && lc.step < LC_STEPS.length - 1) next.classList.toggle('lc-off', !lcStepReady(lc.step));
+    };
+  });
+  // Ses frères et sœurs : ajouter, retirer, remplir.
+  box.querySelectorAll('[data-lc-sib-add]').forEach((b) => {
+    b.onclick = () => {
+      const list = a.siblingList || [];
+      if (list.length >= LC_SIB_MAX) return;
+      a.siblingList = [...list, { sex: b.dataset.lcSibAdd, older: true, bond: 'close' }];
+      renderLicence();
+      document.querySelector(`#lc-root [data-lc-sib="${a.siblingList.length - 1}"][data-lc-k="name"]`)?.focus();
+    };
+  });
+  box.querySelectorAll('[data-lc-sib-del]').forEach((b) => {
+    b.onclick = () => { a.siblingList = (a.siblingList || []).filter((x, i) => i !== Number(b.dataset.lcSibDel)); renderLicence(); };
+  });
+  box.querySelectorAll('[data-lc-sib]').forEach((el) => {
+    const x = (a.siblingList || [])[Number(el.dataset.lcSib)], k = el.dataset.lcK;
+    if (!x) return;
+    if (el.tagName === 'INPUT') el.oninput = () => { x.name = el.value; };
+    else el.onchange = () => { if (k === 'older') x.older = el.value === '1'; else if (k === 'does') x.does = el.value || undefined; else x[k] = el.value; };
+  });
+  // Ses clubs de jeunes : ajouter, retirer, remplir.
+  box.querySelectorAll('[data-lc-club-add]').forEach((b) => {
+    b.onclick = () => {
+      const list = a.youthClubs || [];
+      if (list.length >= LC_CLUBS_MAX) return;
+      a.youthClubs = [...list, { name: '', city: '' }];
+      renderLicence();
+      document.querySelector(`#lc-root [data-lc-club="${a.youthClubs.length - 1}"][data-lc-k="name"]`)?.focus();
+    };
+  });
+  box.querySelectorAll('[data-lc-club-del]').forEach((b) => {
+    b.onclick = () => { a.youthClubs = (a.youthClubs || []).filter((x, i) => i !== Number(b.dataset.lcClubDel)); renderLicence(); };
+  });
+  box.querySelectorAll('[data-lc-club]').forEach((el) => {
+    const c = (a.youthClubs || [])[Number(el.dataset.lcClub)];
+    if (c) el.oninput = () => { c[el.dataset.lcK] = el.dataset.lcK === 'seasons' ? (el.value === '' ? undefined : Math.round(Number(el.value))) : el.value; };
+  });
+  // Ses rêves : ajouter, retirer, choisir le genre (les champs suivent), remplir.
+  box.querySelectorAll('[data-lc-dream-add]').forEach((b) => {
+    b.onclick = () => {
+      const list = a.dreams || [];
+      if (list.length >= LC_DREAMS_MAX) return;
+      a.dreams = [...list, { kind: 'topScorer', in: 'league' }];
+      renderLicence();
+      document.querySelector(`#lc-root [data-lc-dream="${a.dreams.length - 1}"][data-lc-k="kind"]`)?.focus();
+    };
+  });
+  box.querySelectorAll('[data-lc-dream-del]').forEach((b) => {
+    b.onclick = () => { a.dreams = (a.dreams || []).filter((x, i) => i !== Number(b.dataset.lcDreamDel)); if (!a.dreams.length) delete a.dreams; renderLicence(); };
+  });
+  box.querySelectorAll('[data-lc-dream]').forEach((el) => {
+    const i = Number(el.dataset.lcDream), d = (a.dreams || [])[i], k = el.dataset.lcK;
+    if (!d) return;
+    const line = () => { const p = el.closest('.lc-dream')?.querySelector('.lc-dream-t'); const t = lcDreamText(d); if (p) { p.textContent = t || tr('Complète ce rêve, ou retire-le.'); p.classList.toggle('lc-dream-wait', !t); } };
+    if (k === 'kind') {
+      el.onchange = () => {
+        const kind = el.value, keep = d.club;
+        a.dreams[i] = lcDreamNum(kind) ? { kind, n: LC_DREAM_N[kind], for: kind === 'apps' ? 'nation' : 'career' } : kind === 'topScorer' || kind === 'topAssists' ? { kind, in: 'league' } : kind === 'oneClub' ? { kind, club: keep || a.heartClub || '' } : { kind };
+        renderLicence();
+      };
+    } else if (k === 'for') {
+      el.onchange = () => { d.for = el.value; renderLicence(); };
+    } else if (k === 'n') {
+      el.oninput = () => { d.n = el.value === '' ? undefined : Math.round(Number(el.value)); line(); };
+    } else if (k === 'competition') {
+      const set = () => { d.competition = el.value; if (d.kind !== 'win') d.in = el.value.trim() ? 'cup' : 'league'; line(); };
+      if (el.tagName === 'SELECT') el.onchange = set; else el.oninput = set;
+    } else {
+      el.oninput = () => { d[k] = el.value; line(); };
+    }
+  });
+  box.querySelectorAll('[data-lc-pick]').forEach((sel) => { sel.onchange = () => { a[sel.dataset.lcPick] = sel.value || undefined; }; });
+  box.querySelectorAll('[data-lc-int]').forEach((el) => { el.oninput = () => { a[el.dataset.lcInt] = el.value === '' ? undefined : Math.round(Number(el.value)); }; });
+  box.querySelectorAll('[data-lc-num]').forEach((sel) => {
+    sel.onchange = () => {
+      const k = sel.dataset.lcNum;
+      a[k] = Number(sel.value) || undefined;
+      if (k === 'birthMonth' && a.birthDay > LC_DAYS_IN[(a.birthMonth || 1) - 1]) a.birthDay = undefined;
+      renderLicence();
+      document.querySelector(`#lc-root [data-lc-num="${k}"]`)?.focus();
+    };
+  });
+  box.querySelectorAll('[data-lc-step]').forEach((b) => { b.onclick = () => (b.hasAttribute('data-lc-far') ? lcShowMissing(Number(b.dataset.lcStep)) : lcGo(Number(b.dataset.lcStep))); });
+  const ta = $('#lc-story');
+  if (ta) ta.oninput = () => { lc.story = ta.value; $('#lc-count').textContent = `${ta.value.length} / ${BIO_MAX}`; };
+  if ($('#lc-prev')) $('#lc-prev').onclick = () => lcGo(lc.step - 1);
+  $('#lc-close').onclick = () => closeLicence();
+  $('#lc-random').onclick = () => {
+    for (const s of LC_STEPS) for (const q of s.qs || []) {
+      if (!q.opts || q.multi) continue;
+      const pool = q.opts.map((o) => o[0]).filter((v) => !(q.id === 'dream' && v === 'heartClub' && !String(a.heartClub || '').trim()));
+      a[q.id] = pool[Math.floor(Math.random() * pool.length)];
+    }
+    a.birthMonth = 1 + Math.floor(Math.random() * 12);
+    a.birthDay = 1 + Math.floor(Math.random() * LC_DAYS_IN[a.birthMonth - 1]);
+    if (!Number.isInteger(lc.game?.age) && !a.birthYear) a.birthYear = 2000 + Math.floor(Math.random() * 9);
+    const one = (list) => list[Math.floor(Math.random() * list.length)];
+    a.siblingList = Array.from({ length: one([0, 1, 1, 2, 2, 3]) }, () => ({ sex: one(['m', 'f']), older: Math.random() < 0.5, does: one(LC_SIB_DOES.map((d) => d[0])) || undefined, bond: one(['inseparable', 'close', 'close', 'distant', 'tense']) }));
+    const all = lcQuestion('passions').opts.map((o) => o[0]).sort(() => Math.random() - 0.5);
+    a.passions = all.slice(0, 1 + Math.floor(Math.random() * 3));
+    const traits = [], want = 1 + Math.floor(Math.random() * 3);
+    for (const v of lcQuestion('traits').opts.map((o) => o[0]).sort(() => Math.random() - 0.5)) if (traits.length < want && !lcTraitBlocked(traits, v)) traits.push(v);
+    a.traits = traits;
+    a.signature = lcQuestion('signature').opts.map((o) => o[0]).sort(() => Math.random() - 0.5).slice(0, 1 + Math.floor(Math.random() * 2));
+    lcGo(LC_STEPS.length - 1);
+    toast(tr('Réponses tirées au sort : relis-les avec « Retour » si tu veux.'));
+  };
+  if ($('#lc-write')) $('#lc-write').onclick = lcWrite;
+  $('#lc-next').onclick = () => {
+    if (lc.step < LC_STEPS.length - 1) return lcStepReady(lc.step) ? lcGo(lc.step + 1) : lcShowMissing(lc.step + 1);
+    if (!lcComplete()) return lcShowMissing();
+    lcFinish();
+  };
+}
+
+async function lcWrite() {
+  if (!lc || lc.busy) return;
+  if (lcShowMissing()) return;
+  if (lc.story?.trim() && !(await kConfirm({ title: tr('Réécrire son histoire ?'), body: tr('L’IA écrit une nouvelle version (une requête). Celle que tu as maintenant sera remplacée.'), ok: tr('Réécrire') }))) return;
+  lc.busy = true;
+  renderLicence();
+  const mine = lc;
+  try {
+    const text = await live.licenceStory({ answers: lcAnswers(), player: mine.player || null });
+    if (lc === mine) { lc.story = text; lc.storyFor = JSON.stringify(lcAnswers()); lcSaveDraft(); }
+  } catch (err) { toast(err.message, true); }
+  if (lc !== mine) return;
+  lc.busy = false;
+  renderLicence();
+  $('#lc-story')?.focus();
+}
+
+// Les réponses envoyées : les champs libres nettoyés, les passions jamais absentes.
+function lcAnswers() {
+  const a = { ...lc.answers, passions: lc.answers.passions || [] };
+  for (const k of ['hometown', 'idol', 'heartClub', 'celebrationText', 'youthFeatText', 'youthFeatClub', 'youthMemoryText', 'youthMemoryClub', 'formationText', 'formationClub', ...LC_ID_TEXTS]) { const t = String(a[k] || '').trim(); if (t) a[k] = t; else delete a[k]; }
+  if (a.birthCity || a.birthCountry) delete a.birthPlace; // remplacé par sa ville et son pays
+  // Ses frères et sœurs : la liste remplace l'ancien choix ; les prénoms nettoyés.
+  a.siblingList = lcSiblings(a).map((x) => { const y = { ...x }; const n = String(y.name || '').trim(); if (n) y.name = n; else delete y.name; if (!y.does) delete y.does; return y; });
+  delete a.siblings;
+  // Ses clubs de jeunes : ceux qui ont un nom, nettoyés.
+  const clubs = (a.youthClubs || []).map((c) => ({ name: String(c.name || '').trim(), city: String(c.city || '').trim(), seasons: c.seasons >= 1 && c.seasons <= 20 ? c.seasons : null }))
+    .filter((c) => c.name).map((c) => ({ name: c.name, ...(c.city ? { city: c.city } : {}), ...(c.seasons ? { seasons: c.seasons } : {}) }));
+  if (clubs.length) a.youthClubs = clubs; else delete a.youthClubs;
+  // Ses rêves : ceux qui sont complets.
+  const dreams = (a.dreams || []).filter((d) => lcDreamText(d)).map((d) => {
+    const club = String(d.club || '').trim(), comp = String(d.competition || '').trim();
+    if (d.kind === 'topScorer' || d.kind === 'topAssists') return d.in === 'cup' && comp ? { kind: d.kind, in: 'cup', competition: comp } : { kind: d.kind, in: 'league' };
+    if (lcDreamNum(d.kind)) return { kind: d.kind, n: Number(d.n), for: d.for || 'career', ...(d.for === 'club' ? { club } : {}) };
+    return d.kind === 'oneClub' ? { kind: 'oneClub', club } : { kind: 'win', competition: comp };
+  });
+  if (dreams.length) a.dreams = dreams; else delete a.dreams;
+  // L'année d'après son âge dans le jeu (le moteur refait le même calcul).
+  if (lcBirthYear()) a.birthYear = lcBirthYear();
+  return a;
+}
+
+async function lcFinish() {
+  if (!lc || lc.busy || !lcComplete()) return;
+  const answers = lcAnswers(), story = String(lc.story || '').trim();
+  if (lc.mode === 'setup') {
+    const done = lc.onDone;
+    clearTimeout(lcDraftSoon.timer);
+    lcDropDraft(lc.draftKey);
+    closeLicence();
+    done?.(answers, story);
+    return;
+  }
+  lc.busy = true;
+  renderLicence();
+  try {
+    const key = lc.draftKey;
+    state = await live.saveLicence({ answers, story: story || undefined });
+    clearTimeout(lcDraftSoon.timer);
+    lcDropDraft(key);
+    const done = lc?.onDone;
+    lc.busy = false;
+    closeLicence();
+    done?.(answers, story);
+    toast(tr('La Licence est enregistrée : la presse, Kop et LifeStyle la suivent dès maintenant.'));
+  } catch (err) {
+    toast(err.message, true);
+    if (lc) { lc.busy = false; renderLicence(); }
+  }
+}
+
+function openLicence(opts) {
+  const { mode, answers = null, story = '', player = null, game = null, lifeStarted = false, onDone = null } = opts;
+  const draftKey = lcDraftKey(mode, player), draft = lcLoadDraft(draftKey);
+  lc = { mode, answers: { passions: [], ...(answers || {}) }, story: story || '', step: 0, busy: false, player, game, lifeStarted, onDone, draftKey };
+  lcFitCountries(lc.answers, game?.nations);
+  lc.answers.siblingList = lcSiblings(lc.answers);
+  delete lc.answers.siblings;
+  lc.storyFor = JSON.stringify(lcAnswers()); // l'histoire qu'il a déjà va avec ces réponses
+  // Déjà remplie : droit à son histoire ; une étape ajoutée depuis (la carte d'identité) : droit à elle.
+  if (answers) lc.step = lcComplete() ? LC_STEPS.length - 1 : Math.max(0, LC_STEPS.findIndex((s, i) => !lcStepReady(i)));
+  // Sa Licence en cours (pas encore validée) : reprise là où il l'avait laissée.
+  if (draft?.answers) {
+    lc.answers = { passions: [], ...draft.answers };
+    lcFitCountries(lc.answers, game?.nations);
+    lc.answers.siblingList = lcSiblings(lc.answers);
+    delete lc.answers.siblings;
+    if (typeof draft.story === 'string') lc.story = draft.story;
+    if (typeof draft.storyFor === 'string') lc.storyFor = draft.storyFor;
+    const stop = LC_STEPS.findIndex((s, i) => !lcStepReady(i));
+    lc.step = Math.min(Math.max(0, Number(draft.step) || 0), stop >= 0 ? stop : LC_STEPS.length - 1);
+  }
+  renderLicence();
+  if (draft?.answers) {
+    toast(tr('Ta Licence en cours est reprise là où tu l’avais laissée.'), false, {
+      label: tr('Repartir de la version enregistrée'),
+      run: () => { lcDropDraft(draftKey); if (lc && !lc.busy) { closeLicence(); openLicence(opts); } },
+    });
+  }
+  document.addEventListener('keydown', lcKey, true);
+  setTimeout(() => document.querySelector('#lc-root .lc')?.focus(), 30);
+}
+function closeLicence() {
+  if (lc?.busy) return;
+  lc = null;
+  renderLicence();
+  document.removeEventListener('keydown', lcKey, true);
+}
+function lcKey(ev) {
+  if (ev.key !== 'Escape' || !lc || document.querySelector('.k-modal-back')) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  closeLicence();
+}
+
+// Le bloc qui l'ouvre : dans « Sa biographie » (création de carrière) et dans Réglages › Ton histoire.
+const licenceBoxHtml = (done, id, extra = '') => `<div class="lc-entry${extra}" id="${id}-box"><div><b>${tr('La Licence')}</b>
+    <span class="fineprint">${done ? tr('Remplie : son identité, ses origines, sa famille, sa promesse d’enfant. LifeStyle, son agent et la presse la suivent.') : tr('Six étapes pour dire qui il est et d’où il vient : l’IA en tire son histoire, LifeStyle, son agent et la presse la suivent.')}</span></div>
+    <button type="button" class="btn${done ? '' : ' primary'}" id="${id}">${done ? tr('Modifier La Licence') : tr('Remplir La Licence')}</button></div>`;
+
 function renderSetup(page) {
-  const su = (view.setup ||= { step: 1, savePath: settings.savePath || null, info: null, saves: null, bio: settings.pendingBio?.text || '', kind: settings.pendingBio?.kind || null });
+  const su = (view.setup ||= { step: 1, savePath: settings.savePath || null, info: null, saves: null, bio: settings.pendingBio?.text || '', kind: settings.pendingBio?.kind || null, licence: settings.pendingBio?.licence || null });
   const steps = su.newCareer ? '' : `<ol class="su-steps">${SETUP_STEPS.map((l, i) => `<li class="${i + 1 === su.step ? 'on' : i + 1 < su.step ? 'done' : ''}"><b>${i + 1}</b><span>${tr(l)}</span></li>`).join('')}</ol>`;
   const hero = su.step === 1 ? `<p class="k-eyebrow">${tr('Première édition · bientôt en kiosque')}</p>
       <h1>${tr('Ta carrière va faire <em>la une</em>.')}</h1><div class="k-rule"></div>
       <p class="k-lede">${tr('LifeLegend lit ta sauvegarde Become a Legend et en tire un monde : la presse, les supporters, le réseau social, tes mails et tes statistiques réagissent à chaque match.')}</p>
       <label class="su-lang">${tr('Langue de LifeLegend')}<select id="su-lang">${LANGS.map(([v, l]) => `<option value="${v}"${v === lang() ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`
     : su.newCareer ? `<p class="k-eyebrow">${tr('Nouvelle carrière')}</p>` : '';
-  const body = su.step === 1 ? setupSaveHtml(su) : su.step === 2 ? setupAiHtml(su) : setupBioHtml(su);
+  const body = su.step === 1 ? setupSaveHtml(su) : su.step === 2 ? setupGameHtml(su) : su.step === 3 ? setupAiHtml(su) : setupBioHtml(su);
   page.innerHTML = `<div class="k-welcome su"><div class="k-welcome-in settings">${hero}${steps}${body}
     ${su.step === 1 ? `<p class="k-note su-note">${tr(REAL_PEOPLE_NOTE)}</p>` : ''}</div></div>`;
   if ($('#su-back')) $('#su-back').onclick = setupBack;
@@ -560,28 +1392,53 @@ function renderSetup(page) {
     };
     $('#su-next').onclick = () => { su.step = 2; render(); viewScrollTo(0); };
   } else if (su.step === 2) {
+    if (su.gameDirs === undefined && !su.gameDir) live.detectGame().then((dirs) => { su.gameDirs = dirs || []; }, () => { su.gameDirs = []; }).then(() => { if (view.setup === su && su.step === 2) render(); });
+    $('#su-game').onclick = async () => {
+      try { const dir = await live.browseGame(); if (dir) { su.gameDir = dir; render(); } } catch (err) { toast(err.message, true); }
+    };
+    $('#su-offerredirect').onchange = (ev) => { su.offerRedirect = ev.target.checked; };
+    $('#su-influencewrites').onchange = (ev) => { su.influenceWrites = ev.target.checked; };
+    $('#su-next').onclick = async () => {
+      try {
+        settings = await live.saveSettings({ ...(su.gameDir ? { gameDir: su.gameDir } : {}), offerRedirect: su.offerRedirect, influenceWrites: su.influenceWrites });
+        su.step = 3;
+        render();
+        viewScrollTo(0);
+      } catch (err) { toast(err.message, true); }
+    };
+  } else if (su.step === 3) {
     $('#su-provider').onchange = (ev) => { su.provider = ev.target.value; render(); };
     const key = $('#su-apikey');
-    const saved = settings.savedKeys.includes(su.provider) || su.provider === 'custom';
+    const saved = settings.savedKeys.includes(su.provider) || su.provider === 'custom' || Boolean(providers[su.provider]?.keyless);
     key.oninput = () => { $('#su-next').disabled = !saved && !key.value.trim(); };
     $('#su-next').onclick = async () => {
       const p = providers[su.provider] || {};
       const update = { provider: su.provider, model: su.provider === settings.provider ? settings.model : p.models?.[0] || '', ...($('#su-baseurl') ? { baseUrl: $('#su-baseurl').value.trim() } : {}), ...(key.value.trim() ? { apiKey: key.value.trim() } : {}) };
       try {
         settings = await live.saveSettings(update);
-        su.step = 3;
+        su.step = 4;
         render();
         viewScrollTo(0);
-        $('#su-bio')?.focus();
       } catch (err) { toast(err.message, true); }
     };
   } else {
     page.querySelectorAll('input[name=su-kind]').forEach((r) => {
-      r.onchange = () => { su.kind = r.value; render(); $('#su-bio')?.focus(); };
+      r.onchange = () => { su.kind = r.value; render(); };
     });
-    const ta = $('#su-bio');
-    if (ta) ta.oninput = () => { su.bio = ta.value; $('#su-count').textContent = `${ta.value.length} / ${BIO_MAX}`; };
+    // Les anciennes carrières, une fois : le choix de l'héritage en a besoin.
+    if (!su.careers) { su.careers = []; live.listCareers().then((list) => { su.careers = list || []; su.heirOf ||= su.careers.find((c) => c.name !== su.info?.player)?.id || null; if (view.setup === su) render(); }).catch(() => {}); }
+    setupLicenceGame(su); // lue d'avance : La Licence s'ouvre ensuite sans attendre
+    page.querySelectorAll('input[name=su-heir]').forEach((r) => { r.onchange = () => { su.heirRel = r.value; render(); }; });
+    const of = $('#su-heir-of');
+    if (of) { su.heirOf = of.value; of.onchange = () => { su.heirOf = of.value; }; }
     $('#su-publish').onclick = setupPublish;
+    if ($('#su-licence')) {
+      $('#su-licence').disabled = Boolean(su.busy);
+      $('#su-licence').onclick = async () => openLicence({
+        mode: 'setup', answers: su.licence, story: su.bio, player: { name: su.info?.player || null, club: su.info?.club || null, league: su.info?.league || null }, game: await setupLicenceGame(su),
+        onDone: (answers, story) => { su.licence = answers; if (story) su.bio = story; su.kind = 'created'; render(); },
+      });
+    }
   }
 }
 
@@ -598,6 +1455,31 @@ function modelOptions(id, current) {
 
 // Boîte de confirmation de la mod, à la place de confirm() (qui ouvrirait une fenêtre système). Échap ou un clic à
 // côté annulent ; le bouton « Annuler » a le focus, pour ne rien valider par mégarde.
+// Réglages › Ton histoire › La Licence : enregistrée tout de suite ; le texte de « Ton histoire » et le bloc se mettent à
+// jour sans redessiner la page (le reste des réglages n'est peut-être pas encore enregistré).
+// Ce que le jeu sait de son joueur, pour la carte d'identité (sa sélection, son âge, sa taille…).
+function licenceGame(st) {
+  const s = st?.snapshot, p = s?.player, prof = p?.profile || {};
+  return p ? { name: p.name, nationality: p.nationality || null, age: prof.age, height: prof.height, weight: prof.weight, foot: prof.strongFoot, position: prof.position || st.profile?.position || null, gameDate: s.gameDate, nations: s.nations || null,
+    playingStyle: prof.playingStyle || null, teamRole: prof.teamRole || null,
+    competitionNames: s.competitionNames || null, clubNames: [s.club?.name, ...(s.table || []).map((r) => r.team)].filter(Boolean) } : null;
+}
+function bindRgLicence() {
+  const btn = $('#rg-licence');
+  if (!btn) return;
+  btn.onclick = () => openLicence({
+    mode: 'settings', answers: state.licence?.answers || null, story: state.bio?.text || '', lifeStarted: Boolean(state.lifestyle), game: licenceGame(state),
+    onDone: () => {
+      const ta = $('#bio');
+      if (ta) ta.value = [state.bio?.text, ...(state.myLife || [])].filter(Boolean).join('\n');
+      const box = $('#rg-licence-box');
+      if (box) { box.outerHTML = licenceBoxHtml(Boolean(state.licence?.answers), 'rg-licence'); bindRgLicence(); }
+      const kind = document.querySelector('input[name=rg-kind][value=created]');
+      if (kind) kind.checked = true;
+    },
+  });
+}
+
 function kConfirm({ title, body, ok = tr('Confirmer'), cancel = tr('Annuler') }) {
   return new Promise((resolve) => {
     const box = document.createElement('div');
@@ -629,11 +1511,11 @@ function setSyncBusy(busy) {
 
 // ----- Le mouvement. Une page qui change entre à l'écran, bloc après bloc ; ce qui est plus bas apparaît quand on y arrive.
 // Un simple redessin (une synchro, un clic dans la même page) ne rejoue rien. Rien de tout ça si Windows demande moins d'animations.
-const LL_BLOCKS = ['.gz-lead-main', '.gz-lead-item', '.gz-authors', '.gz-feature-art', '.gz-feature-text', '.gz-card', '.gz-sc', '.gz-mc-card', '.gz-post', '.gz-sb', '.fb-side > *', '.fb-hero', '.fb-card', '.fb-m', '.fb-widget', '.fb-wall-row', '.fb-wall-card', '.fb-content', '.fb-author', '.fb-reactions', '.fb-postnav', '.fb-full',
+const LL_BLOCKS = ['.gz-lead-main', '.gz-lead-item', '.gz-authors', '.gz-feature-art', '.gz-feature-text', '.gz-card', '.gz-sc', '.gz-mc-card', '.gz-post', '.gz-sb',
   '.tw-form', '.tw-li', '.tw-detail', '.tw-profile', '.tw-explore', '.tw-aside-in > *', '.sm-band', '.sm-item', '.sm-bar', '.sm-thread > *', '.dc-side', '.dc-head', '.dc-sec', '.ds-foot', '.ib > *', '.hd-row', '.hd-msgs > *', '.sc-head', '.sc-card', '.sc .card', '.pt-id', '.pt-visual', '.pt-about', '.pt-card', '.rg .card'].join(', ');
 const LL_COUNTS = '.sc-hero-strip b, .ib-score-top b';
 const llPageKey = () => [current, setupActive(), view.skSec, view.skOpen, view.scPlayerTab, view.skTab, view.skCompTab, view.skComp, view.skTeam, view.skTeamTab, current === 'stats' && Boolean(skCache.data),
-  view.mailFolder, view.smDossier, view.smInfluence, view.natArticle?.edition, view.natArticle?.i, view.natAll, view.natAll && view.natOldest, view.locArticle?.edition, view.locArticle?.i, view.fbTab, view.blogCat, view.blogMonth, view.blogOld, view.press, view.twFilter, view.twPost, view.twAuthor, view.twFollowing, view.twDm, view.twQuery, view.hdGroup].map((x) => (x === false || x == null ? '' : typeof x === 'object' ? JSON.stringify(x) : x)).join('|');
+  view.mailFolder, view.smDossier, view.smInfluence, view.natArticle?.edition, view.natArticle?.i, view.natAll, view.natAll && view.natOldest, view.press, view.twFilter, view.twPost, view.twAuthor, view.twFollowing, view.twDm, view.twQuery, view.twCommunity, view.twCommTab, view.hdGroup].map((x) => (x === false || x == null ? '' : typeof x === 'object' ? JSON.stringify(x) : x)).join('|');
 let llKey = null, llSite = null, llThread = null, llWatch = null, llAt = -1e9, llFrame = false, llReader = false;
 function llCount(el) {
   const shown = el.textContent.trim(), m = /^(\d+)(?:([.,])(\d+))?$/.exec(shown);
@@ -661,7 +1543,7 @@ function llEnter(page) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   // Un autre message dans Mails : seule la lecture change, la liste ne bouge pas.
   const scope = llReader ? page.querySelector('.sm-content') || page : page;
-  if (llFrame) page.querySelectorAll('.hd, .sc-app, .sm, .site-tribune > .tw, .site-national > .gz, .site-local > .fb').forEach((f) => f.classList.add('ll-frame'));
+  if (llFrame) page.querySelectorAll('.hd, .sc-app, .sm, .site-tribune > .tw, .site-national > .gz').forEach((f) => f.classList.add('ll-frame'));
   llWatch?.disconnect();
   const watch = new IntersectionObserver((entries) => {
     for (const e of entries) {
@@ -673,17 +1555,20 @@ function llEnter(page) {
   });
   llWatch = watch;
   const vh = innerHeight;
+  // Toutes les positions d'abord (une seule mise en page), les classes ensuite : lire la position d'un bloc juste après
+  // avoir changé le précédent refaisait la mise en page de toute la page à chaque bloc (plus d'une seconde de blocage
+  // en ouvrant Kop ou La Transversale avec un long fil).
+  const blocks = [...scope.querySelectorAll(LL_BLOCKS)].map((el) => [el, el.getBoundingClientRect()]);
   let shown = 0, waiting = 0;
-  for (const el of scope.querySelectorAll(LL_BLOCKS)) {
-    const r = el.getBoundingClientRect();
+  for (const [el, r] of blocks) {
     if (!r.width || !r.height) continue;
-    if (r.top < vh) { if (shown < 18 && r.bottom > 0) { el.style.setProperty('--i', shown++); el.classList.add('ll-in'); } } else if (waiting < 60) { waiting++; el.classList.add('ll-wait'); watch.observe(el); }
+    if (r.top < vh) { if (shown < 18 && r.bottom > 0) { el.style.setProperty('--i', shown++); el.classList.add('ll-in'); } } else if (waiting < 60 && !el.classList.contains('tw-li')) { waiting++; el.classList.add('ll-wait'); watch.observe(el); }
   }
   scope.querySelectorAll(LL_COUNTS).forEach(llCount);
 }
 
 // Le cadre de LifeLegend : le rail des sites et son encoche, l'onglet du site ouvert, les outils et le profil.
-const SITE_ICON = { national: 'newspaper', local: 'pencil', tribune: 'hashtag', mail: 'envelope', huddle: 'chat', stats: 'poll', pantheon: 'trophy' };
+const SITE_ICON = { national: 'newspaper', local: 'pencil', tribune: 'hashtag', mail: 'envelope', dossier: 'briefcase', influence: 'users', huddle: 'chat', lifestyle: 'home', stats: 'poll', pantheon: 'trophy' };
 // La page défile dans la feuille du cadre, plus dans la fenêtre.
 const llView = () => document.getElementById('ll-view');
 const viewScrollTo = (top, smooth = false) => llView()?.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
@@ -736,7 +1621,7 @@ function paintShell() {
   bell.onclick = () => shellGo('tribune', '[data-twnav="mentions"]');
   const me = s ? state.profile?.displayName || s.player.name : '';
   const initials = me ? fbInitials(me) : hi('user');
-  const items = [[tr('Ton profil'), 'tribune', '[data-twnav="mine"]'], [tr('Dossier de carrière'), 'mail', '[data-smdossier]'], [tr('Influence'), 'mail', '[data-sminfluence]'], ['Panthéon', 'pantheon', null], [tr('Réglages'), 'settings', null]];
+  const items = [[tr('Ton profil'), 'tribune', '[data-twnav="mine"]'], [tr('Dossier de carrière'), 'dossier', null], [tr('Influence'), 'influence', null], ['Panthéon', 'pantheon', null], [tr('Réglages'), 'settings', null]];
   const box2 = $('#ll-me');
   box2.innerHTML = `<button class="ll-me-btn" id="ll-me-btn" aria-haspopup="true" aria-expanded="${shellMenu}"${s ? '' : ' disabled'}>${me ? `<span class="ll-me-name">${esc(me)}</span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 9.5h12L12 16z"/></svg>` : ''}<span class="ll-me-face">${s ? myFaceIn(initials) : initials}</span></button>
     ${shellMenu && s ? `<div class="ll-menu" role="menu"><small>LifeLegend</small>${items.map(([label], k) => `<button role="menuitem" data-llmenu="${k}">${esc(label)}</button>`).join('')}</div>` : ''}`;
@@ -750,24 +1635,27 @@ addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && shellMenu) { sh
 
 function render() {
   if (pressBox && (current !== 'national' || !pressNow())) closePressModal();
-  if (infBox && (current !== 'mail' || !view.smInfluence)) closeInfModal();
+  if (infBox && current !== 'influence') closeInfModal();
   trackNewPosts();
   facesFollowCareer();
   const tabs = $('#tabs');
   const unread = state?.mail?.filter((m) => m.unread).length || 0;
-  tabs.innerHTML = SITES.filter((s) => !s.hidden).map((s) => `
+  const offers = (state?.agent?.view?.offers || []).length, readyEffects = (state?.influence?.effects || []).filter((e) => e.status === 'ready').length;
+  tabs.innerHTML = SITES.filter((s) => !s.hidden && (!s.when || s.when())).map((s) => `
     <button class="tab${s.id === current ? ' active' : ''}" data-site="${s.id}" aria-label="${esc(s.label())}"${s.id === current ? ' aria-current="page"' : ''}>
-      ${hi(SITE_ICON[s.id])}<span class="tab-label">${esc(s.label())}</span>${s.id === 'mail' && unread ? `<span class="count">${unread}</span>` : ''}${s.id === 'huddle' && hdUnread() ? `<span class="count">${hdUnread()}</span>` : ''}${s.id === 'tribune' && current !== 'tribune' && heldPosts().length ? `<span class="tab-dot" title="${tr('Nouveaux posts sur Kop')}"></span>` : ''}
+      ${hi(SITE_ICON[s.id])}<span class="tab-label">${esc(s.label())}</span>${s.id === 'mail' && unread ? `<span class="count">${unread}</span>` : ''}${s.id === 'dossier' && offers ? `<span class="count">${offers}</span>` : ''}${s.id === 'influence' && readyEffects ? `<span class="count">${readyEffects}</span>` : ''}${s.id === 'huddle' && hdUnread() ? `<span class="count">${hdUnread()}</span>` : ''}${s.id === 'lifestyle' && lsOpenCount() ? `<span class="count">${lsOpenCount()}</span>` : ''}${s.id === 'tribune' && current !== 'tribune' && heldPosts().length ? `<span class="tab-dot" title="${tr('Nouveaux posts sur Kop')}"></span>` : ''}
     </button>`).join('');
   tabs.querySelectorAll('.tab').forEach((b) => { b.onclick = () => go(b.dataset.site); });
   paintTabs(tabs);
   const page = $('#page');
-  page.className = `site site-${current}`;
+  // Dossier et Influence : dessinés par Mails, avec ses styles.
+  page.className = current === 'dossier' || current === 'influence' ? `site site-mail site-${current}` : `site site-${current}`;
   if (setupActive() && current !== 'settings') { renderSetup(page); paintShell(); return; }
-  const renderers = { national: renderNational, local: renderLocal, tribune: renderTribune, mail: renderMail, huddle: renderHuddle, stats: renderStats, pantheon: renderPantheon, settings: renderSettings };
+  const renderers = { national: renderNational, tribune: renderTribune, mail: renderMail, dossier: renderCareerSite, influence: renderCareerSite, huddle: renderHuddle, lifestyle: renderLifestyle, stats: renderStats, pantheon: renderPantheon, settings: renderSettings };
   renderers[current](page);
   llEnter(page);
   paintShell();
+  autoLsPop();
 }
 
 function editionPicker(editions) {
@@ -794,18 +1682,21 @@ function factcheckHtml(e, { compact = false } = {}) {
 }
 
 function resultLine(m) {
-  const score = m.played ? `${m.score[0]} - ${m.score[1]}` : (m.hour ? hh(m.hour) : '—');
+  const score = m.played ? `${m.score[0]} - ${m.score[1]}${scoreNote(m)}` : (m.hour ? hh(m.hour) : '—');
   return `<div class="result"><span class="t home">${esc(m.home)}${crestHtml(m.home, ' crest-s crest-after')}</span><span class="score">${score}</span><span class="t away">${crestHtml(m.away, ' crest-s')}${esc(m.away)}</span></div>`;
 }
 
 // La Transversale (journal national). Le modèle « The Gazette » (gratuit, de uiCookies) qui a servi de point de départ reste crédité en pied de page.
 const GZ_ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+// La flèche en diagonale des boutons logés dans le coin découpé des illustrations (référence « Inkbyte », 2026-12-14).
+const GZ_GO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>';
 const GZ_LINK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>';
 
-// Écusson d'un club d'après son nom (fiches lues dans le jeu), pour illustrer la une et les résultats.
+// Écusson d'un club d'après son nom (fiches lues dans le jeu), pour illustrer la une et les résultats ; sinon celui
+// des clubs sans compte sur Kop (state.crests : les autres équipes de Scoreline).
 function teamEmblem(name) {
   const page = Object.values(state.clubPages || {}).find((p) => !p.kind || p.kind === 'national' ? p.name === name : false);
-  return emblemUrl(page?.emblem);
+  return emblemUrl(page?.emblem || state.crests?.[name]);
 }
 // Écusson d'un club sur tous les sites (classe crest), avec son initiale quand le jeu n'en a pas.
 const crestHtml = (name, cls = '') => { const u = teamEmblem(name); return u ? `<img class="crest${cls}" src="${esc(u)}" alt="">` : `<span class="crest crest-none${cls}">${esc(String(name || '?')[0])}</span>`; };
@@ -837,6 +1728,9 @@ function nationalArticles() {
   return out.sort((p, q) => String(q.date).localeCompare(String(p.date)) || q.edition - p.edition || p.i - q.i);
 }
 
+// L'écusson en pastille sur le médaillon d'un joueur.
+const gzPin = (url) => (url ? `<img class="gz-frame-pin" src="${esc(url)}" alt="">` : '');
+
 // Illustration d'un article : ce dont il parle (gzSubject) et rien d'autre, sur un fond graphite, avec en haut un liseré
 // aux couleurs des clubs (gzPaintColors). x : { a: l'article, date: la date de son édition }.
 function gzFrame(x, ratio = '3x2') {
@@ -848,14 +1742,14 @@ function gzFrame(x, ratio = '3x2') {
   const [one, two] = v.teams;
   let inner;
   if (v.mode === 'person') {
-    // Son visage, l'écusson de son club en filigrane, et (grandes vignettes) son nom : le prénom au-dessus, le nom en gros ;
-    // au-dessus encore sa distinction (joueur du mois…) ou son club.
+    // Son visage en médaillon, l'écusson de son club en pastille, et (grandes vignettes) son nom : le prénom au-dessus, le
+    // nom en gros ; au-dessus encore sa distinction (joueur du mois…) ou son club.
     const fallback = crest(one), club = one ? teamEmblem(one) : null;
     const words = String(v.person).trim().split(/\s+/), family = words.pop(), given = words.join(' ');
     const kicker = v.caption && v.caption !== v.person ? v.caption : one || '';
-    inner = `${club ? `<img class="gz-frame-wm" src="${esc(club)}" alt="">` : ''}<span class="gz-frame-who">${kicker ? `<span class="gz-frame-kick">${club ? gzCrest(one) : ''}${esc(kicker)}</span>` : ''}<b class="gz-frame-name">${given ? `<span>${esc(given)}</span>` : ''}${esc(family)}</b></span><span class="gz-frame-face">${v.isCoach ? coachFaceIn(v.person, fallback) : v.person === state.snapshot.player?.name ? myFaceIn(fallback) : faceIn(v.person, fallback)}</span>`;
+    inner = `<span class="gz-frame-who">${kicker ? `<span class="gz-frame-kick">${club ? gzCrest(one) : ''}${esc(kicker)}</span>` : ''}<b class="gz-frame-name">${given ? `<span>${esc(given)}</span>` : ''}${esc(family)}</b></span><span class="gz-frame-face">${gzPin(club)}${v.isCoach ? coachFaceIn(v.person, fallback) : v.person === state.snapshot.player?.name ? myFaceIn(fallback) : faceIn(v.person, fallback)}</span>`;
   } else if (v.mode === 'duel') {
-    const face = (n, i) => `<span class="gz-frame-face">${n === state.snapshot.player?.name ? myFaceIn(crest(v.teams[i])) : faceIn(n, crest(v.teams[i]))}</span>`;
+    const face = (n, i) => `<span class="gz-frame-face">${gzPin(v.teams[i] && teamEmblem(v.teams[i]))}${n === state.snapshot.player?.name ? myFaceIn(crest(v.teams[i])) : faceIn(n, crest(v.teams[i]))}</span>`;
     inner = `${face(v.persons[0], 0)}<span class="gz-frame-mid gz-frame-vs gz-frame-score">vs</span>${face(v.persons[1], 1)}`;
   } else if (logo) inner = `<span class="gz-frame-plate"><img src="${esc(logo)}" alt=""></span>${mid}`;
   else if (two) inner = `${crest(one)}${mid}${crest(two)}`;
@@ -935,7 +1829,7 @@ function gzScoreCard(match, s, compName) {
   const m = match.events ? match : (s.fixtures || []).find((f) => f.date === match.date && f.home === match.home && f.away === match.away) || match;
   const played = m.played && m.score;
   const side = (team) => `<span class="gz-sc-team">${gzCrest(team, ' gz-crest--md')}<em title="${esc(team)}">${esc(team)}</em></span>`;
-  const mid = played ? `<span class="gz-sc-mid"><b>${m.score[0]}<i>:</i>${m.score[1]}</b><small>${tr('Terminé')}</small></span>`
+  const mid = played ? `<span class="gz-sc-mid"><b>${m.score[0]}<i>:</i>${m.score[1]}</b><small>${esc(endNote(m, tr('Terminé')))}</small></span>`
     : `<span class="gz-sc-mid"><b>${m.hour != null ? hh(m.hour) : 'vs'}</b><small>${esc(gzDay(m.date))}</small></span>`;
   const isLast = played && s.last?.date === m.date && s.last?.home === m.home && s.last?.away === m.away;
   const scorers = [[m.home, gzGoals(m.events?.home)], [m.away, gzGoals(m.events?.away)]].filter(([, g]) => g);
@@ -990,7 +1884,7 @@ function gzHeader(s, e, idx, eds) {
   return `<div class="gz-masthead"><div class="gz-wrap gz-mast-in">
       <div class="gz-mast-l"><button class="gz-icon-btn" data-gzsearch aria-expanded="false" aria-controls="gz-searchbar" title="${tr('Rechercher dans le journal')}">${GZ_SEARCH}</button><i></i>
         <button class="gz-icon-btn" data-gzedition aria-expanded="false" aria-controls="gz-editionbar" title="${tr('Édition et archives')}">${GZ_BARS}</button></div>
-      <a class="gz-brand ll-wordmark" data-gzhome>La Transversale</a>
+      <a class="gz-brand ll-wordmark" data-gzhome>${esc(paperNow())}</a>
       <div class="gz-mast-r"><a class="gz-icon-btn" data-gzsite="tribune" title="Kop" aria-label="Kop">${hi('logo')}</a><a class="gz-icon-btn" data-gzsite="mail" title="Mails" aria-label="Mails">${hi('envelope')}</a><i></i>
         <a class="gz-icon-btn" data-gzprofile title="${tr('Ton profil')}" aria-label="${tr('Ton profil')}">${hi('user')}</a></div>
     </div></div>
@@ -1017,7 +1911,7 @@ function gzHeader(s, e, idx, eds) {
       <a data-gzgo="gz-newsletter">${settings?.transversaleBrief ? tr('Le brief ✓') : tr('Le brief du matin')}</a>
     </div></div></div>
   </header>
-  ${e.special === 'season_review' || unchecked ? `<div class="gz-notice"><div class="gz-wrap">${e.special === 'season_review' ? `<b>${esc(tr('Numéro spécial · Bilan de la saison {season}', { season: e.season || '' }))}</b>` : ''}${unchecked ? fc : ''}</div></div>` : ''}`;
+  ${e.special === 'season_review' || e.special === 'farewell' || unchecked ? `<div class="gz-notice"><div class="gz-wrap">${e.special === 'season_review' ? `<b>${esc(tr('Numéro spécial · Bilan de la saison {season}', { season: e.season || '' }))}</b>` : e.special === 'farewell' ? `<b>${esc(tr('Numéro spécial · La fin d’une carrière'))}</b>` : ''}${unchecked ? fc : ''}</div></div>` : ''}`;
 }
 
 // Compétition dont parle un article : la première citée dans le titre (nom long ou court), sinon dans le chapeau,
@@ -1294,7 +2188,7 @@ const gzRubricTitle = (name) => (name === GZ_AWARDS ? tr('Récompenses') : name 
 function gzWorldMatch(d, i) {
   const m = d.matches[i], det = d.details?.[i] || {}, played = m.length > 6;
   const side = (k) => ({ scorers: (det.ev || []).filter((e) => e[0] === k && e[2] > 0).map((e) => ({ name: e[1], goals: e[2] })) });
-  return { date: m[0], hour: m[1], home: skName(d, m[4]), away: skName(d, m[5]), homeRef: m[4], awayRef: m[5], played, score: played ? [m[6], m[7]] : null,
+  return { date: m[0], hour: m[1], home: skName(d, m[4]), away: skName(d, m[5]), homeRef: m[4], awayRef: m[5], played, score: played ? [m[6], m[7]] : null, ...(played ? skExtra(m) : {}),
     events: { home: side(0), away: side(1) }, motm: det.motm ? { name: det.motm[0], rating: det.motm[2] } : null, stadium: d.teams?.[m[4]]?.[2] || null };
 }
 // Les derniers résultats d'une compétition (sa dernière journée jouée, ou en coupe la dernière semaine), et ce qui vient.
@@ -1443,8 +2337,7 @@ function gzRubricArticles(list, comps) {
   if (!list.length) return `<section class="gz-wrap gz-sec"><p class="gz-empty">${tr('Pas encore d’article dans cette rubrique : il arrivera avec une prochaine édition.')}</p></section>`;
   const [big, ...rest] = list;
   return `<section class="gz-wrap gz-sec gz-rub-arts"><div class="gz-sec-head"><h2>${tr('Les articles')}</h2><span class="gz-mc-sub">${esc(trn(list.length, '{n} article', '{n} articles'))}</span></div>
-    <article class="gz-feature"><a class="gz-feature-art" ${gzOpen(big)} tabindex="-1" aria-hidden="true">${gzFrame(big, 'fill')}</a><div class="gz-feature-text">${gzBy(big)}
-      <h3><a ${gzOpen(big)}>${esc(big.a.headline)}</a></h3>${big.a.dek ? `<p>${esc(big.a.dek)}</p>` : ''}${gzTagLine(big, comps)}</div></article>
+    ${gzFeature(big)}
     ${rest.length ? `<div class="gz-grid4 gz-rub-grid">${rest.slice(0, 23).map((x) => gzCard(x, comps)).join('')}</div>` : ''}</section>`;
 }
 // La page d'une rubrique, aux couleurs de sa compétition quand on les connaît.
@@ -1469,43 +2362,79 @@ function renderRubric(page, s, e, idx, eds) {
   bindNational(page);
 }
 
-// La une : le grand article à gauche ; à droite, trois autres et les signatures du journal.
+// Référence « Inkbyte » (2026-12-14) : chaque illustration a un coin découpé en bas à droite, et le bouton qui ouvre l'article
+// s'y loge (size : '' petit et noir, 'accent' à la couleur de la ligue, 'xl' grand et noir, 'light' blanc sur la bande sombre).
 const gzOpen = (x) => `data-gzart="${x.edition}:${x.i}"`;
-const gzMeta = (x, comps, long = false) => `<div class="gz-meta"><span class="gz-avatar">${gzInitials(x.a.author)}</span><span class="gz-meta-name">${esc(x.a.author || tr('La rédaction'))}</span><i></i><span class="gz-kind">${esc(gzKind(x.a) || gzTopic(x.a, comps))}</span><time>${esc(gzDay(x.date))}${long ? ` · ${tr('{n} min de lecture', { n: readTime(x.a) })}` : ''}</time></div>`;
-function gzAuthors() {
-  const count = new Map();
-  for (const x of nationalArticles()) if (x.a.author) count.set(x.a.author, (count.get(x.a.author) || 0) + 1);
-  const top = [...count].sort((p, q) => q[1] - p[1]).slice(0, 2);
-  if (!top.length) return '';
-  return `<div class="gz-authors"><h2>${tr('Les signatures')}</h2><div>${top.map(([name, n]) => `<a class="gz-author" data-gzauthor="${esc(name)}"><span class="gz-avatar gz-avatar--lg">${gzInitials(name)}</span><span><b>${esc(name)}</b><small>${esc(trn(n, '{n} article', '{n} articles'))}</small></span>${GZ_ARROW}</a>`).join('')}</div></div>`;
+const gzGo = (x, size = '') => `<span class="gz-notch${size ? ` gz-notch--${size}` : ''}"><a class="gz-go" ${gzOpen(x)} title="${tr('Lire la suite')}" aria-label="${tr('Lire la suite')}">${GZ_GO}</a></span>`;
+const gzThumb = (x, ratio = '4x3', size = '') => `<div class="gz-shot"><a class="gz-framelink" ${gzOpen(x)} tabindex="-1" aria-hidden="true">${gzFrame(x, ratio)}</a>${gzGo(x, size)}</div>`;
+// Sous le titre : les initiales et le nom de l'auteur, la date à droite.
+const gzWho = (x) => `<div class="gz-who"><span class="gz-avatar">${gzInitials(x.a.author)}</span><span class="gz-who-name">${esc(x.a.author || tr('La rédaction'))}</span><time>${esc(gzDay(x.date))}</time></div>`;
+
+// L'ouverture de la une : la date de l'édition, la devise du journal et la recherche, sur un quadrillage léger.
+function gzHero(s, e, idx) {
+  return `<section class="gz-hero"><div class="gz-wrap">
+    <p class="gz-hero-kick">${esc(fmtDate(e.gameDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))} · ${tr('Édition nationale · N° {n}', { n: idx + 1 })}</p>
+    <h1 class="gz-hero-title">${tr('Toute l’actu de {league}, au jour le jour', { league: esc(gzShort(s.league.name) || tr('Championnat')) })}</h1>
+    <form class="gz-find" data-gzfind role="search"><span class="gz-find-ico">${GZ_SEARCH}</span><input type="search" id="gz-find" placeholder="${tr('Rechercher un article, un club, un joueur…')}" autocomplete="off" aria-label="${tr('Rechercher dans La Transversale')}"><button class="gz-pill" type="submit">${tr('Rechercher')}</button>
+      <ul class="gz-search-results gz-find-results" id="gz-find-results"></ul></form>
+  </div></section>`;
 }
-function gzLead(lead, side, comps) {
+
+// La une : le grand article à gauche, le titre posé sur l'illustration ; à droite, trois autres, l'illustration à côté du texte.
+function gzLead(lead, side) {
   if (!lead) return '';
-  return `<section class="gz-wrap gz-lead" id="gz-front">
-    <article class="gz-lead-main"><a class="gz-framelink" ${gzOpen(lead)} tabindex="-1" aria-hidden="true">${gzFrame(lead, 'lead')}</a>
-      ${gzMeta(lead, comps, true)}
-      <h1><a ${gzOpen(lead)}>${esc(lead.a.headline)}</a></h1>
-      ${lead.a.dek ? `<p class="gz-lead-dek">${esc(lead.a.dek)}</p>` : ''}
-      <a class="gz-lead-more" ${gzOpen(lead)}>${tr('Lire la suite')}</a></article>
-    <div class="gz-lead-side">${side.map((x) => `<article class="gz-lead-item"><div class="gz-lead-row"><a class="gz-framelink" ${gzOpen(x)} tabindex="-1" aria-hidden="true">${gzFrame(x, '3x2')}</a><h3><a class="gz-hl" ${gzOpen(x)}>${esc(x.a.headline)}</a></h3></div>${gzMeta(x, comps)}</article>`).join('')}${gzAuthors()}</div>
+  return `<section class="gz-wrap gz-lead${side.length ? '' : ' gz-lead--solo'}" id="gz-front">
+    <article class="gz-feature gz-lead-main"><a class="gz-feature-art" ${gzOpen(lead)} tabindex="-1" aria-hidden="true">${gzFrame(lead, 'fill')}</a>
+      <div class="gz-feature-text"><h1><a ${gzOpen(lead)}>${esc(lead.a.headline)}</a></h1>${lead.a.dek ? `<p>${esc(lead.a.dek)}</p>` : ''}${gzWho(lead)}</div>${gzGo(lead, 'accent')}</article>
+    ${side.length ? `<div class="gz-lead-side">${side.map((x) => `<article class="gz-lead-item">${gzThumb(x, '4x3')}<div class="gz-lead-txt"><h3><a class="gz-hl" ${gzOpen(x)}>${esc(x.a.headline)}</a></h3>${x.a.dek ? `<p>${esc(x.a.dek)}</p>` : ''}${gzWho(x)}</div></article>`).join('')}</div>` : ''}
   </section>`;
 }
 
-// Au-dessus du titre : les initiales et le nom de l'auteur, la date. En dessous : le genre de l'article et le temps de lecture.
-const gzBy = (x) => `<div class="gz-by"><span class="gz-avatar">${gzInitials(x.a.author)}</span><span class="gz-by-name">${esc(x.a.author || tr('La rédaction'))}</span><span class="gz-by-when">${esc(gzDay(x.date))}</span></div>`;
-const gzTagLine = (x, comps) => `<div class="gz-tagline"><span class="gz-kind">${esc(gzKind(x.a) || gzTopic(x.a, comps))}</span><span>${tr('{n} min de lecture', { n: readTime(x.a) })}</span></div>`;
-const gzCard = (x, comps, ratio = '4x3', dek = true) => `<article class="gz-card"><a class="gz-framelink" ${gzOpen(x)}>${gzFrame(x, ratio)}</a>${gzBy(x)}
-  <h3><a class="gz-hl" ${gzOpen(x)}>${esc(x.a.headline)}</a></h3>${dek && x.a.dek ? `<p>${esc(x.a.dek)}</p>` : ''}${gzTagLine(x, comps)}</article>`;
-const gzMore = () => `<a class="gz-more" data-gzall>${tr('Voir plus')} ${GZ_ARROW}</a>`;
+// Le bandeau des résultats (« In the Loop » d'Inkbyte) : la dernière journée de son championnat (son match d'abord), qui
+// défile ; sans résultat, les matchs à venir. Un clic mène aux scores.
+function gzTicker(s, comps) {
+  const c = comps.find((x) => x.main) || comps[0];
+  if (!c) return '';
+  const done = (c.main && s.roundResults?.length ? s.roundResults : c.results || []).filter((m) => m.score);
+  const list = done.length ? done : c.next || [];
+  if (!list.length) return '';
+  const mine = (m) => gzIsMine(m, s.club.ref);
+  const one = (m) => `<span class="gz-tick-item${mine(m) ? ' mine' : ''}">${gzCrest(m.home, ' gz-crest--s')}${esc(m.home)}<b>${m.score ? `${m.score[0]}-${m.score[1]}` : m.hour != null ? hh(m.hour) : 'vs'}</b>${esc(m.away)}${gzCrest(m.away, ' gz-crest--s')}</span>`;
+  const row = [...list.filter(mine), ...list.filter((m) => !mine(m))].map(one).join('');
+  return `<section class="gz-wrap gz-tick-wrap"><a class="gz-tick" data-gzgo="gz-scores" title="${tr('Les scores')}"><span class="gz-tick-label">${done.length ? tr('Résultats') : tr('À venir')}</span>
+    <span class="gz-tick-track"><span class="gz-tick-run" data-gztick="${Math.max(20, list.length * 5)}"><span>${row}</span><span aria-hidden="true">${row}</span></span></span></a></section>`;
+}
 
-// « Dernières infos » : le plus récent en grand, le titre posé sur l'illustration, et quatre autres dessous.
+// Le genre de l'article et le temps de lecture (page article, « À lire aussi »).
+const gzTagLine = (x, comps) => `<div class="gz-tagline"><span class="gz-kind">${esc(gzKind(x.a) || gzTopic(x.a, comps))}</span><span>${tr('{n} min de lecture', { n: readTime(x.a) })}</span></div>`;
+const gzCard = (x, comps, ratio = '4x3', dek = true) => `<article class="gz-card">${gzThumb(x, ratio)}
+  <h3><a class="gz-hl" ${gzOpen(x)}>${esc(x.a.headline)}</a></h3>${dek && x.a.dek ? `<p>${esc(x.a.dek)}</p>` : ''}${gzWho(x)}</article>`;
+const gzMore = () => `<a class="gz-more" data-gzall>${tr('Voir plus')}<i>${GZ_GO}</i></a>`;
+
+// Le grand article, le titre posé sur l'illustration, le bouton dans le coin (« Dernières infos », les rubriques).
+function gzFeature(big) {
+  return `<article class="gz-feature"><a class="gz-feature-art" ${gzOpen(big)} tabindex="-1" aria-hidden="true">${gzFrame(big, 'fill')}</a><div class="gz-feature-text">
+      <h3><a ${gzOpen(big)}>${esc(big.a.headline)}</a></h3>${big.a.dek ? `<p>${esc(big.a.dek)}</p>` : ''}${gzWho(big)}</div>${gzGo(big, 'xl')}</article>`;
+}
+
+// « Dernières infos » (« Highlight » d'Inkbyte) : le plus récent en grand, et quatre autres dessous.
 function gzLatest(list, comps) {
   if (!list.length) return '';
   const [big, ...rest] = list;
   return `<section class="gz-wrap gz-sec" id="gz-latest"><div class="gz-sec-head"><h2>${tr('Dernières infos')}</h2>${gzMore()}</div>
-    <article class="gz-feature"><a class="gz-feature-art" ${gzOpen(big)} tabindex="-1" aria-hidden="true">${gzFrame(big, 'fill')}</a><div class="gz-feature-text">${gzBy(big)}
-      <h3><a ${gzOpen(big)}>${esc(big.a.headline)}</a></h3>${big.a.dek ? `<p>${esc(big.a.dek)}</p>` : ''}${gzTagLine(big, comps)}</div></article>
-    ${rest.length ? `<div class="gz-grid4 gz-wide-cards gz-feature-rest">${rest.map((x) => gzCard(x, comps, '21x9', false)).join('')}</div>` : ''}</section>`;
+    ${gzFeature(big)}
+    ${rest.length ? `<div class="gz-grid4 gz-feature-rest">${rest.map((x) => gzCard(x, comps)).join('')}</div>` : ''}</section>`;
+}
+
+// « À la une aussi » sur une bande sombre (« Popular Story » d'Inkbyte) : le premier en grand, le texte à côté ; les autres dessous.
+function gzSpotlight(list) {
+  if (!list.length) return '';
+  const [big, ...rest] = list;
+  return `<section class="gz-dark"><div class="gz-wrap">
+    <div class="gz-sec-head"><h2>${tr('À la une aussi')}</h2>${gzMore()}</div>
+    <article class="gz-pop">${gzThumb(big, '16x9', 'light')}<div class="gz-pop-text"><h3><a class="gz-hl" ${gzOpen(big)}>${esc(big.a.headline)}</a></h3>${big.a.dek ? `<p>${esc(big.a.dek)}</p>` : ''}${gzWho(big)}</div></article>
+    ${rest.length ? `<div class="gz-pop-row">${rest.map((x) => `<article class="gz-pop-item">${gzThumb(x, '4x3', 'light')}<div><h3><a class="gz-hl" ${gzOpen(x)}>${esc(x.a.headline)}</a></h3>${gzWho(x)}</div></article>`).join('')}</div>` : ''}
+  </div></section>`;
 }
 
 // « Le match » (L'Équipe, Sky Sports) : le dernier match du club (score, buteurs, homme du match), les notes de ses
@@ -1518,7 +2447,7 @@ function gzMatchCentre(s) {
   const side = (team) => `<span class="gz-sb-team">${gzCrest(team, ' gz-crest--sb')}<em>${esc(team)}</em></span>`;
   const board = last ? (() => { const [label, cls] = verdict(last); return `<div class="gz-mc-card gz-mc-board">
       <div class="gz-mc-meta"><span class="gz-flag gz-flag--sm">${esc(gzShort(last.competition))}</span><span class="gz-mc-date">${esc(fmtDate(last.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</span><span class="gz-mb-verdict ${cls}">${label}</span></div>
-      <div class="gz-sb">${side(last.home)}<b class="gz-sb-score">${last.score[0]}<i>-</i>${last.score[1]}</b>${side(last.away)}</div>
+      <div class="gz-sb">${side(last.home)}<b class="gz-sb-score">${last.score[0]}<i>-</i>${last.score[1]}</b>${side(last.away)}</div>${scoreNote(last) ? `<p class="gz-sb-note">${esc(scoreNote(last).trim())}</p>` : ''}
       <div class="gz-sb-goals"><span>${gzGoals(last.events?.home)}</span><span>${gzGoals(last.events?.away)}</span></div>
       <p class="gz-mc-foot">${last.stadium ? `<span>${esc(last.stadium)}</span>` : ''}${last.motm?.name ? `<span>${tr('Homme du match')}${colon()} <strong>${esc(last.motm.name)}</strong>${last.motm.team ? ` (${esc(last.motm.team)})` : ''} ${ratingChip(last.motm.rating)}</span>` : ''}</p>
     </div>`; })() : '';
@@ -1696,13 +2625,14 @@ function renderNational(page) {
   const comps = transversaleComps(s);
   if (view.natRubric && !view.natAll) { renderRubric(page, s, e, idx, eds); return; }
   if (view.natAll) {
-    const club = view.natAll.club, author = view.natAll.author;
-    const all = nationalArticles().filter((x) => (!club || gzCites(`${x.a.headline} ${x.a.dek} ${x.a.body}`, club)) && (!author || x.a.author === author));
+    const club = view.natAll.club, author = view.natAll.author, q = view.natAll.q ? plainText(view.natAll.q).trim() : '';
+    const all = nationalArticles().filter((x) => (!club || gzCites(`${x.a.headline} ${x.a.dek} ${x.a.body}`, club)) && (!author || x.a.author === author)
+      && (!q || plainText(`${x.a.headline} ${x.a.dek} ${x.a.body} ${x.a.author}`).includes(q)));
     if (view.natOldest) all.sort((p, q) => String(p.date).localeCompare(String(q.date)) || p.edition - q.edition || p.i - q.i);
     const days = [];
     for (const x of all) { if (days.at(-1)?.date !== x.date) days.push({ date: x.date, list: [] }); days.at(-1).list.push(x); }
     page.innerHTML = `<div class="gz">${gzHeader(s, e, idx, eds)}
-      <main class="gz-wrap gz-sec"><div class="gz-sec-head"><h2>${author ? tr('Articles de {who}', { who: esc(author) }) : club ? tr('Articles sur {topic}', { topic: esc(club) }) : tr('Tous les articles')}</h2><span class="gz-mc-sub">${esc(trn(all.length, '{n} article', '{n} articles'))}</span>${all.length > 1 ? `<div class="gz-seg gz-order"><button data-gzorder="new" aria-pressed="${!view.natOldest}">${tr('Plus récents')}</button><button data-gzorder="old" aria-pressed="${Boolean(view.natOldest)}">${tr('Plus anciens')}</button></div>` : ''}</div>
+      <main class="gz-wrap gz-sec"><div class="gz-sec-head"><h2>${author ? tr('Articles de {who}', { who: esc(author) }) : club ? tr('Articles sur {topic}', { topic: esc(club) }) : q ? tr('Recherche : « {q} »', { q: esc(view.natAll.q.trim()) }) : tr('Tous les articles')}</h2><span class="gz-mc-sub">${esc(trn(all.length, '{n} article', '{n} articles'))}</span>${all.length > 1 ? `<div class="gz-seg gz-order"><button data-gzorder="new" aria-pressed="${!view.natOldest}">${tr('Plus récents')}</button><button data-gzorder="old" aria-pressed="${Boolean(view.natOldest)}">${tr('Plus anciens')}</button></div>` : ''}</div>
         ${all.length ? days.map((d) => `<section class="gz-day"><h3 class="gz-day-h">${esc(fmtDate(d.date, { day: 'numeric', month: 'long', year: 'numeric' }))}</h3><div class="gz-grid4">${d.list.map((x) => gzCard(x, comps)).join('')}</div></section>`).join('') : `<p class="gz-empty">${tr('Aucun article ne correspond.')}</p>`}</main>
       ${gzFooter()}</div>`;
     bindNational(page);
@@ -1712,10 +2642,12 @@ function renderNational(page) {
   page.innerHTML = `<div class="gz">
     ${gzHeader(s, e, idx, eds)}
     <main>
-      ${gzLead(f.lead, f.side, comps)}
+      ${gzHero(s, e, idx)}
+      ${gzLead(f.lead, f.side)}
+      ${gzTicker(s, comps)}
       ${gzMatchCentre(s)}
       ${gzLatest(f.latest, comps)}
-      ${f.spotlight.length ? `<section class="gz-wrap gz-sec"><div class="gz-sec-head"><h2>${tr('À la une aussi')}</h2>${gzMore()}</div><div class="gz-grid4">${f.spotlight.map((x) => gzCard(x, comps)).join('')}</div></section>` : ''}
+      ${gzSpotlight(f.spotlight)}
       ${gzScores(s, comps)}
       ${gzCentre(s, f, comps)}
       ${gzPowerFront(skData())}
@@ -1728,26 +2660,31 @@ function renderNational(page) {
   bindNational(page);
 }
 
-// Pied de page : le brief du matin dans son panneau (l'abonnement fait arriver un résumé de chaque édition dans Mails),
-// puis le journal, ses liens vers Kop et Mails, ses rubriques, sa rédaction, les mentions et le retour en haut de page.
+// Pied de page (Inkbyte) : le brief du matin au centre, sur le quadrillage (l'abonnement fait arriver un résumé de chaque
+// édition dans Mails) ; puis, sur fond sombre, le journal, ses liens vers Kop et Mails, ses rubriques, sa rédaction (chaque
+// plume ouvre ses articles), les mentions et le retour en haut de page.
 function gzFooter() {
   const s = state.snapshot;
   const on = Boolean(settings?.transversaleBrief);
   const me = state.profile?.displayName || s.player.name;
-  const desk = state.writers?.national_desk?.length ? state.writers.national_desk.map((w) => w.name) : [state.writers?.national_columnist].filter(Boolean);
-  return `<footer class="gz-footer" id="gz-newsletter"><div class="gz-wrap">
-    <div class="gz-news">
-      <div><span class="gz-news-label">${tr('Le brief du matin')}</span>
-        <p class="gz-news-pitch">${tr('À chaque édition : le dernier match de {club}, le classement en un coup d’œil et les titres du jour, dans ta boîte Mails.', { club: esc(s.club.name) })}</p></div>
-      <div><div class="gz-news-row"><span class="gz-news-input">${esc(`${mailSlug(state.profile?.handle || me)}@mails.foot`)}</span><button class="gz-pill" data-gzbrief>${on ? tr('Se désabonner') : tr('S’abonner')}</button></div>
-        <p class="gz-news-note">${on ? tr('✓ Abonnement actif : le brief arrive dans Mails à chaque nouvelle édition.') : tr('Gratuit · désinscription en un clic.')}</p></div>
-    </div>
+  const count = new Map();
+  for (const x of nationalArticles()) if (x.a.author) count.set(x.a.author, (count.get(x.a.author) || 0) + 1);
+  const deskNames = state.writers?.national_desk?.length ? state.writers.national_desk.map((w) => w.name) : [state.writers?.national_columnist].filter(Boolean);
+  const desk = [...new Set([...deskNames, ...[...count].sort((p, q) => q[1] - p[1]).slice(0, 4).map(([n]) => n)])].slice(0, 8);
+  return `<section class="gz-cta" id="gz-newsletter"><div class="gz-wrap">
+    <span class="gz-news-label">${esc(paperNow())}</span>
+    <h2>${tr('Le brief du matin')}</h2>
+    <p class="gz-news-pitch">${tr('À chaque édition : le dernier match de {club}, le classement en un coup d’œil et les titres du jour, dans ta boîte Mails.', { club: esc(s.club.name) })}</p>
+    <div class="gz-news-row"><span class="gz-news-input">${esc(`${mailSlug(state.profile?.handle || me)}@mails.foot`)}</span><button class="gz-pill" data-gzbrief>${on ? tr('Se désabonner') : tr('S’abonner')}</button></div>
+    <p class="gz-news-note">${on ? tr('✓ Abonnement actif : le brief arrive dans Mails à chaque nouvelle édition.') : tr('Gratuit · désinscription en un clic.')}</p>
+  </div></section>
+  <footer class="gz-footer"><div class="gz-wrap">
     <div class="gz-footer-top">
-      <div class="gz-footer-brand"><a class="gz-word" data-gzhome>La Transversale</a>
+      <div class="gz-footer-brand"><a class="gz-word" data-gzhome>${esc(paperNow())}</a>
         <p>${tr('Le quotidien sportif de LifeLegend : chaque édition est écrite par l’IA à partir de ta sauvegarde, puis relue face aux faits.')}</p>
         <div class="gz-foot-social"><a data-gzsite="tribune" title="Kop" aria-label="Kop">${hi('logo')}</a><a data-gzsite="mail" title="Mails" aria-label="Mails">${hi('envelope')}</a></div></div>
       <div class="gz-foot-col"><h4>${tr('Rubriques')}</h4><ul><li><a data-gzhome>${tr('À la une')}</a></li>${gzHasMatch(s) ? `<li><a data-gzgo="gz-match">${tr('Le match')}</a></li>` : ''}<li><a data-gzgo="gz-scores">${tr('Les scores')}</a></li>${s.table?.length ? `<li><a data-gzgo="gz-table">${tr('Classement')}</a></li>` : ''}<li><a data-gzrubric="${GZ_AWARDS}">${tr('Récompenses')}</a></li><li><a data-gzrubric="${GZ_MERCATO}">${tr('Mercato')}</a></li><li><a data-gzall>${tr('Tous les articles')}</a></li></ul></div>
-      <div class="gz-foot-col"><h4>${tr('La rédaction')}</h4><ul>${desk.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>
+      <div class="gz-foot-col"><h4>${tr('La rédaction')}</h4><ul>${desk.map((n) => `<li>${count.get(n) ? `<a data-gzauthor="${esc(n)}">${esc(n)}<small>${esc(trn(count.get(n), '{n} article', '{n} articles'))}</small></a>` : esc(n)}</li>`).join('')}</ul></div>
     </div>
     <div class="gz-footer-bottom"><span>${tr('Journal fictif de LifeLegend')} · ${tr('Articles écrits par l’IA')} · ${tr('Propos des vraies personnes inventés')}</span><span class="gz-uic">${tr('Mise en page : <b>The Gazette</b>, modèle gratuit de uiCookies')}</span>
       <button class="gz-top" data-gztop aria-label="${tr('Retour en haut')}" title="${tr('Retour en haut')}">${hi('arrowUp')}</button></div>
@@ -1760,6 +2697,8 @@ function bindNational(page) {
   const rub = !view.natArticle && !view.natAll && view.natRubric && !view.natRubric.startsWith('*') ? view.natRubric : null;
   gzTheme(box, rub ? { league: { name: rub } } : state.snapshot);
   gzPaintColors(page);
+  // La vitesse du bandeau des résultats (la page refuse les attributs style : la propriété se pose ici).
+  page.querySelectorAll('[data-gztick]').forEach((el) => el.style.setProperty('--gz-tick', `${el.dataset.gztick}s`));
   box.scrollTop = view.gzY || 0;
   page.querySelectorAll('[data-gzrubric]').forEach((a) => {
     a.onclick = () => {
@@ -1802,15 +2741,25 @@ function bindNational(page) {
     if (open) setTimeout(() => input.focus(), 120); // le menu est collant : la recherche s'ouvre là où l'on lit
   };
   page.querySelectorAll('[data-gzsearch]').forEach((b) => { b.onclick = () => setSearch(b === toggle ? !sbar.classList.contains('open') : true); });
-  if (input) {
-    input.oninput = () => {
-      const q = plainText(input.value).trim();
-      if (q.length < 2) { list.innerHTML = ''; return; }
+  // Les résultats sont focalisables : un clic garde le focus dans la recherche de la une, dont la liste reste ouverte.
+  const searchInto = (field, out) => {
+    field.oninput = () => {
+      const q = plainText(field.value).trim();
+      if (q.length < 2) { out.innerHTML = ''; return; }
       const hits = nationalArticles().filter((x) => plainText(`${x.a.headline} ${x.a.dek} ${x.a.body} ${x.a.author}`).includes(q)).slice(0, 8);
-      list.innerHTML = hits.length ? hits.map((x) => `<li><a data-gzart="${x.edition}:${x.i}"><span class="gz-dateline">${esc(fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' }))}</span><strong>${esc(x.a.headline)}</strong></a></li>`).join('') : `<li class="gz-search-none">${tr('Aucun article ne correspond.')}</li>`;
-      list.querySelectorAll('[data-gzart]').forEach(openArt);
+      out.innerHTML = hits.length ? hits.map((x) => `<li><a tabindex="0" data-gzart="${x.edition}:${x.i}"><span class="gz-dateline">${esc(fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' }))}</span><strong>${esc(x.a.headline)}</strong></a></li>`).join('') : `<li class="gz-search-none">${tr('Aucun article ne correspond.')}</li>`;
+      out.querySelectorAll('[data-gzart]').forEach((a) => { openArt(a); a.onkeydown = (ev) => { if (ev.key === 'Enter') a.click(); }; });
     };
+  };
+  if (input) {
+    searchInto(input, list);
     input.onkeydown = (ev) => { if (ev.key === 'Escape') { setSearch(false); toggle?.focus(); } };
+  }
+  const find = $('#gz-find'), findForm = page.querySelector('[data-gzfind]');
+  if (find && findForm) {
+    searchInto(find, $('#gz-find-results'));
+    find.onkeydown = (ev) => { if (ev.key === 'Escape') { find.value = ''; find.oninput(); } };
+    findForm.onsubmit = (ev) => { ev.preventDefault(); if (plainText(find.value).trim().length >= 2) openAll({ q: find.value }); };
   }
   // Abonnement au brief du matin (réglage enregistré, le brief part avec chaque nouvelle édition).
   const brief = page.querySelector('[data-gzbrief]');
@@ -1861,7 +2810,7 @@ function renderNationalArticle(page) {
   // Débat télévisé (« Le Débrief ») : une intervention par paragraphe, le nom de l'intervenant en gras, sans exergue.
   const tv = a.kind === 'débat télévisé';
   const line = (p) => { const m = tv && /^([^:«»\n]{2,40}?)\s?:\s+([\s\S]+)$/.exec(p); return m ? `<p class="gz-say"><b>${esc(m[1])}${colon()}</b> ${esc(m[2]).replace(/\n/g, '<br>')}</p>` : `<p>${esc(p).replace(/\n/g, '<br>')}</p>`; };
-  const bodyHtml = paragraphs.map((p, k) => `${line(p)}${pull && !tv && k === 1 ? `<div class="gz-pullquote"><p>${quote(esc(pull))}</p><cite>La Transversale</cite></div>` : ''}`).join('');
+  const bodyHtml = paragraphs.map((p, k) => `${line(p)}${pull && !tv && k === 1 ? `<div class="gz-pullquote"><p>${quote(esc(pull))}</p><cite>${esc(paperNow())}</cite></div>` : ''}`).join('');
   // D'abord les autres articles de l'édition, puis les plus récents.
   const others = nationalArticles().filter((x) => !(x.edition === edition && x.i === i));
   const related = [...others.filter((x) => x.edition === edition), ...others.filter((x) => x.edition !== edition)];
@@ -1899,7 +2848,7 @@ function renderNationalArticle(page) {
         </div>
       </div>
     </article>
-    ${picks.length ? `<section class="gz-wrap gz-sec"><div class="gz-sec-head"><h2>${tr('Recommandé')}</h2>${gzMore()}</div><div class="gz-grid4 gz-wide-cards">${picks.map((x) => gzCard(x, comps, '21x9', false)).join('')}</div></section>` : ''}
+    ${picks.length ? `<section class="gz-wrap gz-sec"><div class="gz-sec-head"><h2>${tr('Recommandé')}</h2>${gzMore()}</div><div class="gz-grid4">${picks.map((x) => gzCard(x, comps)).join('')}</div></section>` : ''}
     ${desk.length ? `<section class="gz-wrap gz-sec"><div class="gz-sec-head"><h2>${tr('La rédaction')}</h2></div><ul class="gz-desk">${desk.map((w) => `<li><span class="gz-avatar gz-avatar--lg">${gzInitials(w.name)}</span><div><strong>${esc(w.name)}</strong><span>${esc(gzRole(w.name))}</span></div></li>`).join('')}</ul></section>` : ''}
     ${gzFooter()}
   </div>`;
@@ -1911,10 +2860,42 @@ function renderNationalArticle(page) {
 const PRESS_ACTIVE = ['pending', 'open'];
 let pressLoading = false;
 let pressBox = null;
-const pressNow = () => { const p = state?.press; return p && PRESS_ACTIVE.includes(p.status) ? p : null; };
+// L'après-match d'abord (state.press), sinon l'avant-match annoncé par le coach (state.prePress, kind 'pre').
+const pressNow = () => [state?.press, state?.prePress].find((p) => p && PRESS_ACTIVE.includes(p.status)) || null;
+const pressPre = (p) => p?.kind === 'pre';
+
+// Mode streamer (src/stream.js) : ce que montre la conférence part vers les sources OBS, au plus un envoi toutes les
+// 120 ms ; rien ne part si le mode est éteint.
+// En pause (2026-12-12, à sa demande) : l'onglet est caché et rien ne part ; passer STREAMER à true pour le remettre.
+const STREAMER = false;
+let streamTimer = null, streamNext = null;
+function pushStream(s) {
+  if (!STREAMER || !settings?.streamer) return;
+  streamNext = s;
+  if (streamTimer) return;
+  streamTimer = setTimeout(() => { streamTimer = null; live.streamUpdate(streamNext).catch(() => {}); }, 120);
+}
+function pressStream(p, at, q) {
+  const s = state.snapshot, pre = pressPre(p);
+  const m = (s.fixtures || []).find((x) => x.id === p.matchId);
+  const club = s.club?.name || '';
+  const mine = q && !q.to;
+  return {
+    kind: pre ? 'pre' : 'post', step: q ? 'question' : 'intro',
+    label: pre ? tr('Conférence d’avant-match') : tr('Interview d’après-match'),
+    status: pre ? fmtDate(p.matchDate || m?.date, { weekday: 'short', day: 'numeric', month: 'short' }) : tr('Terminé'),
+    stepLabel: q ? tr('Question {n} sur {total}', { n: at + 1, total: p.questions.length }) : '',
+    home: m?.home || '', away: m?.away || '', score: !pre && m?.score ? m.score : null,
+    journalist: q?.journalist || '', outlet: q?.outlet || '', question: q?.question || '',
+    speaker: q?.to ? q.speaker : s.player?.name || '', speakerLine: q?.to === 'coach' ? tr('Entraîneur · {club}', { club }) : club,
+    answer: q ? (q.to ? q.answer : drafts.noComment[at] ? tr('Pas de commentaire') : drafts.press[at] || '') : '',
+    typing: Boolean(mine && !drafts.noComment[at]),
+  };
+}
 
 function closePressModal() {
   if (!pressBox) return;
+  pushStream({ idle: true });
   stopDictation(true);
   pressBox.remove();
   pressBox = null;
@@ -1941,23 +2922,25 @@ function paintPressModal() {
   const p = pressNow();
   if (!p) { closePressModal(); return; }
   const s = state.snapshot;
-  if (view.pressFor !== p.id) Object.assign(view, { pressFor: p.id, pressStep: 0, pressIn: false });
+  if (view.pressFor !== p.id) { Object.assign(view, { pressFor: p.id, pressStep: 0, pressIn: false }); drafts.press = {}; drafts.noComment = {}; }
+  const pre = pressPre(p), mate = pre ? p.coach : p.teammate;
   const total = p.questions?.length || 0;
   const at = Math.min(view.pressStep || 0, Math.max(0, total - 1));
   const q = view.pressIn ? p.questions?.[at] : null;
+  pushStream(pressStream(p, at, q));
   const m = (s.fixtures || []).find((f) => f.id === p.matchId);
   const side = (team) => `<span class="gz-sb-team">${gzCrest(team, ' gz-crest--sb')}<em>${esc(team)}</em></span>`;
   const head = `<button class="gz-modal-x" data-press-close aria-label="${tr('Revenir plus tard')}" title="${tr('Revenir plus tard')}">${hi('xmark')}</button>
-    <span class="gz-modal-label">${tr('Conférence de presse · après-match')}</span>`;
+    <span class="gz-modal-label">${pre ? tr('Conférence de presse · avant-match') : tr('Conférence de presse · après-match')}</span>`;
   let body;
   if (q) {
     body = `${head}<p class="gz-modal-match">${esc(p.match)}</p>
       <div class="gz-modal-progress"><span>${tr('Question {n} sur {total}', { n: at + 1, total })}</span><div class="gz-modal-bar">${p.questions.map((_, k) => `<i class="${k <= at ? 'on' : ''}"></i>`).join('')}</div></div>
       <p class="gz-modal-who"><span class="gz-avatar">${gzInitials(q.journalist)}</span><b>${esc(q.journalist)}</b>${q.outlet ? `<span>${esc(q.outlet)}</span>` : ''}</p>
       <h2 id="gz-modal-title">${esc(q.question)}</h2>
-      <textarea class="gz-answer" data-i="${at}" placeholder="${tr('Ta réponse…')}"${drafts.noComment[at] ? ' disabled' : ''}>${esc(drafts.press[at] || '')}</textarea>
+      ${q.to ? `<div class="gz-modal-reply"><span class="gz-avatar">${gzInitials(q.speaker)}</span><div><b>${esc(q.speaker)}</b><span>${esc(q.to === 'coach' ? tr('Ton entraîneur') : tr('Ton coéquipier'))}</span><p>« ${esc(q.answer)} »</p></div></div>` : `<textarea class="gz-answer" data-i="${at}" placeholder="${tr('Ta réponse…')}"${drafts.noComment[at] ? ' disabled' : ''}>${esc(drafts.press[at] || '')}</textarea>
       <div class="gz-answer-tools">${micHtml(at, drafts.noComment[at])}<label class="gz-check"><input type="checkbox" data-nc="${at}"${drafts.noComment[at] ? ' checked' : ''}> ${tr('Pas de commentaire')}</label>
-        ${settings?.provider === 'google' ? `<span class="gz-mic-note">${tr('Ta voix part chez Google pour être transcrite. Relis avant d’envoyer.')}</span>` : ''}</div>
+        ${settings?.provider === 'google' ? `<span class="gz-mic-note">${tr('Ta voix part chez Google pour être transcrite. Relis avant d’envoyer.')}</span>` : ''}</div>`}
       <div class="gz-modal-foot">
         ${at > 0 ? `<button class="gz-modal-btn gz-modal-btn--ghost" data-pstep="-1">← ${tr('Question précédente')}</button>` : ''}
         ${at < total - 1 ? `<button class="gz-modal-btn" data-pstep="1">${tr('Question suivante')} →</button>` : `<button class="gz-modal-btn" id="press-submit">${tr('Terminer la conférence')}</button>`}
@@ -1966,8 +2949,9 @@ function paintPressModal() {
   } else if (view.pressIn) {
     body = `${head}<h2 id="gz-modal-title">${tr('Les journalistes s’installent…')}</h2><p class="gz-modal-note">${tr('Préparation des questions.')}</p>`;
   } else {
-    body = `${head}${m?.score ? `<div class="gz-sb gz-modal-score">${side(m.home)}<b class="gz-sb-score">${m.score[0]}<i>-</i>${m.score[1]}</b>${side(m.away)}</div>` : `<p class="gz-modal-match">${esc(p.match)}</p>`}
+    body = `${head}${m?.score ? `<div class="gz-sb gz-modal-score">${side(m.home)}<b class="gz-sb-score">${m.score[0]}<i>-</i>${m.score[1]}</b>${side(m.away)}</div>${scoreNote(m) ? `<p class="gz-sb-note">${esc(scoreNote(m).trim())}</p>` : ''}` : `<p class="gz-modal-match">${esc(p.match)}</p>`}
       <h2 id="gz-modal-title">${tr('Les journalistes t’attendent en salle de presse.')}</h2>
+      ${mate ? `<p class="gz-modal-with">${esc(pre ? tr('{name}, ton entraîneur, sera assis à côté de toi.', { name: mate }) : tr('{name} t’accompagne en salle de presse.', { name: mate }))}</p>` : ''}
       <p class="gz-modal-note">${tr('Salle de presse')} · ${esc(fmtDate(p.gameDate, { day: 'numeric', month: 'long', year: 'numeric' }))} · ${tr('tes mots seront cités tels quels')}</p>
       <div class="gz-modal-foot"><button class="gz-modal-btn" id="press-go">${p.questions ? tr('Reprendre') : tr('Y aller')}</button><button class="gz-modal-btn gz-modal-btn--ghost" data-press-close>${tr('Revenir plus tard')}</button><button class="gz-modal-skip" id="press-skip">${tr('Ne pas venir')}</button></div>`;
   }
@@ -1982,7 +2966,7 @@ function paintPressModal() {
       paintPressModal();
       if (p.questions || pressLoading) return;
       pressLoading = true;
-      live.openPress()
+      live.openPress(p.kind)
         .then((st) => { state = st; })
         .catch((err) => { toast(err.message, true); view.pressIn = false; })
         .finally(() => { pressLoading = false; paintPressModal(); });
@@ -1991,15 +2975,17 @@ function paintPressModal() {
   }
   if (skip) {
     skip.onclick = async () => {
-      try { state = await live.skipPress(); closePressModal(); render(); toast(tr('Tu n’es pas venu à la conférence. Personne ne t’en tiendra rigueur.')); } catch (err) { toast(err.message, true); }
+      try { state = await live.skipPress(p.kind); closePressModal(); render(); toast(tr('Tu n’es pas venu à la conférence. Personne ne t’en tiendra rigueur.')); } catch (err) { toast(err.message, true); }
     };
   }
   if (!q) return;
+  root.querySelectorAll('[data-pstep]').forEach((b) => { b.onclick = () => { stopDictation(true); view.pressStep = at + Number(b.dataset.pstep); paintPressModal(); }; });
+  bindPressSubmit(root, p);
+  if (q.to) return; // la réponse du coach ou du coéquipier : rien à écrire
   const answer = root.querySelector('.gz-answer');
-  answer.oninput = () => { drafts.press[at] = answer.value; };
+  answer.oninput = () => { drafts.press[at] = answer.value; pushStream(pressStream(p, at, q)); };
   if (!answer.disabled) { answer.focus(); answer.setSelectionRange(answer.value.length, answer.value.length); }
   root.querySelector('input[data-nc]').onchange = (ev) => { drafts.noComment[at] = ev.target.checked; stopDictation(true); paintPressModal(); };
-  root.querySelectorAll('[data-pstep]').forEach((b) => { b.onclick = () => { stopDictation(true); view.pressStep = at + Number(b.dataset.pstep); paintPressModal(); }; });
   root.querySelectorAll('[data-mic]').forEach((b) => {
     b.onclick = () => {
       if (dictation) { stopDictation(); return; }
@@ -2007,15 +2993,17 @@ function paintPressModal() {
     };
   });
   if (dictation) paintMic();
+}
+function bindPressSubmit(root, p) {
   const submit = root.querySelector('#press-submit');
   if (submit) {
     submit.onclick = async () => {
-      const answers = p.questions.map((_, i) => (drafts.noComment[i] ? '' : (drafts.press[i] || '').trim()));
+      const answers = p.questions.map((x, i) => (x.to || drafts.noComment[i] ? '' : (drafts.press[i] || '').trim()));
       view.pressBusy = true;
       submit.disabled = true;
       submit.textContent = tr('Les journalistes rédigent…');
       try {
-        state = await live.submitPress(answers);
+        state = await live.submitPress(answers, p.kind);
         drafts.press = {};
         drafts.noComment = {};
         Object.assign(view, { pressStep: 0, pressIn: false, pressBusy: false, edition: null });
@@ -2115,7 +3103,7 @@ async function startDictation(index, onText, onDone) {
   paintMic();
 }
 
-// ---------- Le journal des supporters : un blog de supporters, aux couleurs du club ----------
+// ---------- Couleurs des clubs et petits utilitaires (venus du blog des supporters, devenu une communauté sur Kop) ----------
 
 // Chaque édition garde le journal où elle a paru ; les anciennes, celui du premier club suivi.
 function localPaperOf(ei) {
@@ -2123,24 +3111,12 @@ function localPaperOf(ei) {
   return eds[ei]?.paper || (state.pastPapers?.length && ei < eds.length - 1 ? state.pastPapers[0] : null) || state.localPaper || { name: tr('Journal local'), city: '' };
 }
 
-// Tous les billets du blog, du plus récent au plus ancien : { edition, i, a, date }.
-// Les billets du blog, du plus récent au plus ancien ; dans une édition, l'ordre où le blog les a écrits.
-function localArticles() {
-  const out = [];
-  // Billets sans texte (réponse vide de l'IA) : pas affichés.
-  (state.editions || []).forEach((e, ei) => (e.local || []).forEach((a, i) => { if (String(a.body || '').trim()) out.push({ edition: ei, i, a, date: e.gameDate }); }));
-  return out.sort((p, q) => String(q.date).localeCompare(String(p.date)) || q.edition - p.edition || p.i - q.i);
-}
-
-const fbSummary = (a, n = 220) => { const t = String(a.dek || a.body || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, t.lastIndexOf(' ', n))}…` : t; };
-const fbDay = (iso) => fmtDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
-const fbOpen = (x) => `data-fbart="${x.edition}:${x.i}"`;
 const fbInitials = (n) => esc(String(n || 'R').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase());
-const fbMonth = (iso) => fmtDate(iso, { month: 'long', year: 'numeric' });
 
 // Couleurs du club, tirées de son écusson (même calcul que src/world/clubColors.js) : par le processus principal
 // pour les fichiers du jeu, sur un canevas pour les images intégrées (aperçu). En cache, puis la page se redessine.
 const clubColorCache = {};
+
 function fbDominant(px, w, h) {
   const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 6000))), bins = new Map();
   let light = 0, dark = 0; const ds = [0, 0, 0];
@@ -2162,6 +3138,7 @@ function fbDominant(px, w, h) {
   const second = ranked.find((e) => e !== top && Math.min(Math.abs(e.k - top.k), 24 - Math.abs(e.k - top.k)) >= 3 && e.n >= top.n * 0.15);
   return { primary: avg(top), secondary: second ? avg(second) : light >= dark ? '#ffffff' : darkHex };
 }
+
 function clubColors(name) {
   if (clubColorCache[name] !== undefined) return clubColorCache[name];
   clubColorCache[name] = null;
@@ -2170,12 +3147,12 @@ function clubColors(name) {
     clubColorCache[name] = c || null;
     if (!c) return;
     if (current === 'huddle') hdPaintColors();
-    else if (current === 'mail' && view.smDossier) { dsPaintColors(); smPaintColors(); }
+    else if (current === 'dossier') { dsPaintColors(); smPaintColors(); }
     else if (current === 'pantheon') ptPaintColors();
     else if (current === 'national') gzPaintColors();
     else if (current === 'tribune') smPaintColors();
-    else if (current === 'mail' && !view.smInfluence) smPaintColors();
-    else if (current === 'local' || current === 'stats' || (current === 'mail' && view.smInfluence)) render();
+    else if (current === 'mail') smPaintColors();
+    else if (current === 'stats' || current === 'influence') render();
   };
   if (!page?.emblem) return null;
   if (String(page.emblem).startsWith('data:')) {
@@ -2185,8 +3162,10 @@ function clubColors(name) {
   } else if (live.emblemColors) live.emblemColors(page.emblem).then(done).catch(() => done(null));
   return null;
 }
+
 // Couleur lisible sur un fond : texte blanc sur les couleurs sombres, noir sur les claires.
 const fbInk = (hex) => { const v = parseInt(String(hex).slice(1), 16); const l = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; return l > 0.6 ? '#141414' : '#ffffff'; };
+
 function fbAccent(hex) {
   const lin = (v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
   const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -2195,414 +3174,23 @@ function fbAccent(hex) {
   while (f > 0.2 && 1.05 / (lum(f) + 0.05) < 4.5) f -= 0.05;
   return `#${rgb.map((v) => Math.round(v * f).toString(16).padStart(2, '0')).join('')}`;
 }
+
 // En thème sombre, la même couleur éclaircie jusqu'à rester lisible sur la page sombre (contraste 4,5 sur #15161c).
 const accentOnDark = (hex) => (COLOR_RE.test(String(hex)) ? pushUntil(hex.toLowerCase(), '#ffffff', (c) => contrastOf(c, '#15161c') >= 4.5) : '#e8e8ea');
-function applyClubColors(root, name) {
-  const c = clubColors(name);
-  if (!c) return;
-  root.style.setProperty('--fb-club', c.primary);
-  root.style.setProperty('--fb-accent', fbAccent(c.primary));
-  root.style.setProperty('--fb-accent-dark', accentOnDark(c.primary));
-  root.style.setProperty('--fb-club-2', c.secondary);
-  root.style.setProperty('--fb-club-ink', fbInk(c.primary));
-}
 
 // Position du premier mot qui désigne un club ou une personne dans un texte (Infinity s'il n'y est pas).
-const fbCitedAt = (text, words) => Math.min(...words.map((w) => { const m = new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').exec(text); return m ? m.index : Infinity; }));
+// Un mot absent du texte n'a pas besoin de l'expression ; chaque expression n'est créée qu'une fois (les recréer à chaque
+// appel coûtait plus de deux secondes au premier affichage de La Transversale).
+const fbWordRe = new Map();
 
-// De quoi parle un billet, d'après son titre et son chapeau, à défaut le début du texte : la conférence de presse, le mercato,
-// un match de son club, une personne du club, le championnat, sinon le club. Le score n'est donné que s'il figure dans le
-// billet : celui de la sauvegarde peut différer après une prolongation.
-function fbSubject(a, date) {
-  const s = state.snapshot, club = s.club.name, league = s.league?.name || '';
-  const head = a.headline, dek = a.dek || '', body = String(a.body || ''), all = `${head} ${dek} ${body}`;
-  const fixtures = (s.fixtures || []).filter((f) => f.home === club || f.away === club);
-  const rivals = [...new Set([...(s.table || []).map((r) => r.team), ...fixtures.flatMap((f) => [f.home, f.away])])].filter((t) => t && t !== club);
-  const firstRival = (text) => gzClubsCited(text, rivals, [club, ...rivals])[0];
-  const coach = s.coaches?.mine;
-  const people = [coach, s.player?.name, ...(s.squad || []).map((p) => p.name)].filter(Boolean);
-  const personIn = (text) => people.find((n) => text.includes(n)) || people.find((n) => { const last = n.split(/\s+/).pop(); return last.length >= 4 && fbCitedAt(text, [last]) < Infinity; });
-  const person = personIn(head) || personIn(dek);
-  const rival = firstRival(head) || firstRival(dek) || (person ? null : firstRival(body.slice(0, 400)));
-  const against = rival ? fixtures.filter((f) => f.home === rival || f.away === rival) : [];
-  const match = [...against].reverse().find((f) => f.date <= date) || against[0] || null;
-  const said = (x, y) => new RegExp(`(^|[^\\d])${x}\\s*(-|–|à)\\s*${y}($|[^\\d])`).test(all);
-  // Même règle que La Transversale : en championnat, le score du jeu ; en coupe, seulement si le billet donne le même.
-  const score = match?.played && match.score && (match.competition === league || said(match.score[0], match.score[1]) || said(match.score[1], match.score[0])) ? match.score : null;
-  const teams = match ? [match.home, match.away] : rival ? [club, rival] : [club];
-  const about = match ? `${gzShort(match.competition)} · ${gzDay(match.date)}` : '';
-  // Un billet qui parle d'abord de lui : son visage, comme dans La Transversale (son choix, avant tout le reste).
-  if (gzAboutMe(head, [...people, ...(s.rosters?.opponent?.players || [])])) return { kind: 'me', teams: [club], person: s.player.name, caption: s.player.name };
-  if (/presse|press/i.test(a.kicker || '')) return { kind: 'press', teams, caption: tr('Conférence de presse') };
-  if (/mercato|transfert|recrue|recrutement/i.test(head)) return { kind: 'mercato', teams: [club], caption: tr('Mercato') };
-  if (match || rival) return { kind: 'match', teams, score, played: Boolean(match?.played && match.date <= date), caption: about || gzDay(date) };
-  if (person) return { kind: 'person', teams: [club], person, caption: person === coach ? tr('Entraîneur') : tr('Joueur') };
-  if (league && (all.includes(league) || all.includes(gzShort(league)))) return { kind: 'league', teams: [club], league, caption: gzShort(league) };
-  return { kind: 'club', teams: [club], caption: gzDay(date) };
-}
+const fbCitedAt = (text, words) => Math.min(...words.map((w) => {
+  if (!text.includes(w)) return Infinity;
+  let re = fbWordRe.get(w);
+  if (!re) { re = new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u'); fbWordRe.set(w, re); }
+  const m = re.exec(text);
+  return m ? m.index : Infinity;
+}));
 
-const fbAbouts = new WeakMap();
-function fbAbout(a, date) {
-  const known = fbAbouts.get(a);
-  if (known?.lang === lang()) return known.v;
-  const v = fbSubject(a, date);
-  fbAbouts.set(a, { lang: lang(), v });
-  return v;
-}
-
-// La vignette d'un billet : les écussons sur les couleurs du club, avec ce dont il parle (le score, la personne, le micro de
-// la conférence de presse, le mercato, le championnat) et une légende.
-function fbVignette(a, date, cls = '') {
-  const v = fbAbout(a, date);
-  const crest = (n) => crestHtml(n, ' fb-banner-crest');
-  const badge = (icon) => `<span class="fb-banner-badge">${hi(icon)}</span>`;
-  const [one, two] = v.teams;
-  let inner = crest(one), solo = true;
-  // Un match joué sans score sûr affiche « Fin », comme Mails et La Transversale ; « vs » reste aux matchs à venir.
-  if (v.kind === 'match' && two) { solo = false; inner = `${crest(one)}${v.score ? `<b class="fb-banner-score">${v.score[0]}<i>-</i>${v.score[1]}</b>` : `<span class="fb-banner-vs">${v.played ? tr('Fin') : 'vs'}</span>`}${crest(two)}`; }
-  if (v.kind === 'press') { solo = !two; inner = `${crest(one)}${badge('mic')}${two ? crest(two) : ''}`; }
-  if (v.kind === 'mercato') inner = `${crest(one)}${badge('swap')}`;
-  if (v.kind === 'person') inner = `${crest(one)}<span class="fb-banner-name">${esc(v.person)}</span>`;
-  if (v.kind === 'me') inner = `<span class="fb-banner-face">${myFaceIn(crest(one))}</span><span class="fb-banner-mark">${crestHtml(one)}</span>`;
-  if (v.kind === 'league') { const logo = compEmblem(v.league); inner = `${crest(one)}${logo ? `<span class="fb-banner-plate"><img src="${esc(logo)}" alt=""></span>` : `<span class="fb-banner-name">${esc(gzShort(v.league))}</span>`}`; }
-  return `<div class="fb-banner${cls}"><div class="fb-banner-crests${solo && v.kind === 'club' ? ' solo' : ''}">${inner}</div><span class="fb-banner-cap">${esc(v.caption)}</span></div>`;
-}
-
-// Le blog défile dans sa carte, sous sa barre du haut. Sa position est gardée : la page se redessine à chaque action.
-const fbBox = () => document.querySelector('.site-local .fb-scroll');
-function fbScrollTo(top, smooth = false) {
-  const box = fbBox();
-  if (!box) { view.fbY = 0; viewScrollTo(0); return; }
-  box.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
-  view.fbY = smooth ? top : box.scrollTop;
-}
-const fbResetFilters = () => Object.assign(view, { blogCat: null, blogMonth: null, blogQ: '', blogPage: 0 });
-
-// Réactions des supporters sur Kop (le « mur » du blog et les commentaires d'un billet).
-function fbFanPosts(date = null, max = 5) {
-  const s = state.snapshot, club = s.club.name, short = s.club.short || '';
-  const fan = (p) => ['fan', 'rival', 'meme'].includes(p.author?.type) && !p.official;
-  const about = (p) => p.text.includes(club) || (short && p.text.includes(short)) || /#\w/.test(p.text);
-  let list = state.feed.filter((p) => fan(p) && (!date || p.gameDate === date));
-  const focused = list.filter(about);
-  if (focused.length >= 2) list = focused;
-  return list.slice(-max).reverse();
-}
-const fbFanInitial = (p) => esc(String(p.author.name || p.author.handle || '?').trim()[0] || '?');
-const fbComment = (p) => `<li class="fb-comment"><span class="fb-avatar fb-avatar--sm">${fbFanInitial(p)}</span>
-  <div><div class="fb-comment-head"><b>${esc(p.author.name || p.author.handle)}</b> <span>@${esc(p.author.handle)} · ${esc(fbDay(p.gameDate))}</span></div><p>${linkify(p.text)}</p></div></li>`;
-
-// Les rubriques : ce dont parle chaque billet, d'après son texte. Le chapeau de l'IA n'en donne presque jamais.
-const FB_RUBRIC = { match: 'Matchs', press: 'Conférence de presse', mercato: 'Mercato', person: 'Effectif', league: 'Championnat', club: 'Actu du club' };
-const fbRubricName = (kind) => tr(FB_RUBRIC[kind]);
-const fbKind = (x) => fbAbout(x.a, x.date).kind;
-const fbTag = (x) => `<span class="fb-tag">${esc(fbRubricName(fbKind(x)))}</span>`;
-const fbNorm = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
-const fbCap = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
-const fbReactions = (date) => fbFanPosts(date, Infinity).length;
-// Le temps de lecture et les réactions : les seuls chiffres vrais d'un billet (le blog ne compte pas ses lecteurs).
-const fbStats = (x) => { const n = fbReactions(x.date); return `<span class="fb-stats"><span>${hi('clock')}${tr('{n} min', { n: readTime(x.a) })}</span><span title="${esc(trn(n, '{n} réaction', '{n} réactions'))}">${hi('chat')}${n}</span></span>`; };
-
-// Un titre de section : le premier mot en gras (les deux premiers après un article), le reste en clair.
-function fbTitle(text) {
-  const w = String(text).split(' '), n = w[0].length <= 3 ? 2 : 1;
-  return `<b>${esc(w.slice(0, n).join(' '))}</b>${w.length > n ? ` ${esc(w.slice(n).join(' '))}` : ''}`;
-}
-const fbHead = (text, more = '') => `<div class="fb-h"><h2>${fbTitle(text)}</h2>${more}</div>`;
-const fbSeeAll = (tab) => `<a class="fb-all" data-fbtab="${tab}">${tr('Voir tout')}</a>`;
-
-// La barre du haut : le blog, ses pages, le bouton vers Kop, la recherche dans les billets.
-function fbHeader(paper, s, tab) {
-  const nav = (k, icon, label) => `<a data-fbtab="${k}"${tab === k ? ' aria-current="page"' : ''}>${hi(icon)}<span>${label}</span></a>`;
-  return `<header class="fb-header">
-    <a class="fb-logo" data-fbhome>${crestHtml(s.club.name, ' fb-logo-crest')}<b class="fb-title">${esc(paper.name)}</b></a>
-    <nav class="fb-nav">${nav('home', 'home', tr('Accueil'))}${nav('matches', 'calendar', tr('Matchs'))}${nav('table', 'poll', tr('Classement'))}${nav('wall', 'chat', tr('Le mur des supporters'))}</nav>
-    <a class="fb-btn fb-header-cta" data-fbtribune>${tr('Réagir sur Kop')}</a>
-    <label class="fb-search"><input type="search" id="fb-q" value="${esc(view.blogQ || '')}" placeholder="${tr('Rechercher un billet')}" aria-label="${tr('Rechercher un billet')}" autocomplete="off">${hi('search')}</label>
-  </header>`;
-}
-
-// La colonne de gauche : le joueur et ses chiffres, les rubriques, les archives.
-function fbSide(s, posts, cat, month) {
-  const st = s.stats?.total, eds = state.editions;
-  const kinds = new Map(), months = new Map();
-  for (const x of posts) {
-    const k = fbKind(x); kinds.set(k, (kinds.get(k) || 0) + 1);
-    const m = x.date.slice(0, 7); months.set(m, (months.get(m) || 0) + 1);
-  }
-  const row = (attr, value, label, n, on) => `<li><a ${attr}="${esc(value)}"${on ? ' aria-current="true"' : ''}><span>${esc(label)}</span><em>${n}</em></a></li>`;
-  return `<aside class="fb-side">
-    <section class="fb-panel fb-me">
-      <div class="fb-me-top"><span class="fb-avatar">${myFaceIn(fbInitials(s.player.name))}</span>
-        <button class="fb-me-cog" data-fbsettings title="${tr('Réglages')}" aria-label="${tr('Réglages')}">${sfi('cog')}</button></div>
-      <div class="fb-me-name"><b>${esc(s.player.name)}</b>${st?.avgRating ? ratingChip(st.avgRating) : ''}</div>
-      ${st ? `<p>${trn(st.apps, '{n} match', '{n} matchs', { n: fmtNum(st.apps) })} · ${trn(st.goals, '{n} but', '{n} buts', { n: fmtNum(st.goals) })} · ${trn(st.assists, '{n} passe déc.', '{n} passes déc.', { n: fmtNum(st.assists) })}</p>` : ''}
-    </section>
-    <section class="fb-panel fb-list fb-rubs"><h3>${tr('Rubriques')}</h3><ul>
-      ${row('data-fbcat', '', tr('Tous les billets'), posts.length, !cat && !month && !view.locArticle && !view.fbTab)}
-      ${Object.keys(FB_RUBRIC).filter((k) => kinds.has(k)).map((k) => row('data-fbcat', k, fbRubricName(k), kinds.get(k), k === cat)).join('')}
-    </ul></section>
-    ${months.size ? `<section class="fb-panel fb-list fb-arch"><h3>${tr('Archives')}</h3><ul>
-      ${[...months].slice(0, 12).map(([k, n]) => row('data-fbmonth', k, fbCap(fbMonth(`${k}-01`)), n, k === month)).join('')}
-    </ul>${eds.length > 1 ? `<label class="fb-select" title="${tr('Archives')}">${editionPicker(eds)}</label>` : ''}</section>` : ''}
-  </aside>`;
-}
-
-// Un match, à la manière du modèle : deux équipes l'une sous l'autre, le score au bout de la ligne. En coupe, le score de la
-// sauvegarde peut être faux après une prolongation : ni score ni verdict.
-function fbMatchCard(m, s) {
-  const scored = m.played && m.score && m.competition === s.league?.name;
-  const me = m.homeRef === s.club.ref ? 0 : 1;
-  const verdict = scored && (m.score[me] > m.score[1 - me] ? [tr('Victoire'), 'win'] : m.score[me] < m.score[1 - me] ? [tr('Défaite'), 'loss'] : [tr('Nul'), 'draw']);
-  const days = Math.round((Date.parse(`${m.date}T12:00:00Z`) - Date.parse(`${s.gameDate}T12:00:00Z`)) / 864e5);
-  const status = m.played ? tr('Terminé') : days === 0 ? tr('Jour de match') : days === 1 ? tr('Demain') : days > 1 ? tr('J-{n}', { n: days }) : tr('Prochain match');
-  const team = (name, i) => `<div class="fb-m-team">${crestHtml(name, ' fb-m-crest')}<b>${esc(name)}</b>${scored ? `<strong>${m.score[i]}</strong>` : ''}</div>`;
-  const where = [`${gzShort(m.competition)}${m.round && m.competition === s.league?.name ? ` · ${roundLabel(m.round)}` : ''}`, fmtDate(m.date, m.played ? { day: 'numeric', month: 'long' } : { weekday: 'long', day: 'numeric', month: 'long' }), !m.played && m.hour != null ? hh(m.hour) : '', m.stadium || ''].filter(Boolean).join(' · ');
-  return `<article class="fb-m" role="link" tabindex="0" data-fbmatch="${mailMatchKey(m)}" title="${tr('Voir le match')}">
-    ${team(m.home, 0)}
-    <div class="fb-m-vs"><span>VS</span><small>${esc(status)}</small>${verdict ? `<i class="fb-verdict ${verdict[1]}">${verdict[0]}</i>` : ''}</div>
-    ${team(m.away, 1)}
-    <p class="fb-m-note">${esc(where)}</p>
-    ${m.played && m.motm?.name ? `<p class="fb-m-note">${tr('Homme du match')}${colon()} <b>${esc(m.motm.name)}</b></p>` : ''}
-  </article>`;
-}
-
-// La colonne de droite : les matchs, le classement autour du club, la forme, le mur. Une page ne se répète pas à côté d'elle-même.
-function fbRail(s, tab) {
-  const table = s.table || [], mine = table.find((r) => r.mine), form = mine?.form || [];
-  const last = s.last?.played ? s.last : null, next = s.next || null;
-  // Classement autour du club : les 3 premiers, puis le club et ses voisins.
-  const around = mine ? table.filter((r) => r.pos <= 3 || Math.abs(r.pos - mine.pos) <= 2) : table.slice(0, 6);
-  const wall = fbFanPosts(null, 3);
-  return `<aside class="fb-rail">
-    ${tab !== 'matches' && (last || next) ? `<section class="fb-rail-sec">${fbHead(tr('Matchs'), fbSeeAll('matches'))}<div class="fb-rail-m">${[last, next].filter(Boolean).map((m) => fbMatchCard(m, s)).join('')}</div></section>` : ''}
-    ${tab !== 'table' && table.length ? `<section class="fb-rail-sec">${fbHead(`${tr('Classement')} · ${gzShort(s.league?.name || '')}`, fbSeeAll('table'))}<div class="fb-panel fb-widget">
-      <table class="fb-table"><thead><tr><th></th><th>${tr('Club')}</th><th>${tr('J')}</th><th>${tr('Pts')}</th></tr></thead><tbody>
-      ${around.map((r, k) => `${k && r.pos - around[k - 1].pos > 1 ? '<tr class="fb-gap"><td colspan="4">…</td></tr>' : ''}<tr class="${r.mine ? 'mine' : ''}"><td>${r.pos}</td><td>${crestHtml(r.team, ' crest-s')}${esc(r.team)}</td><td>${r.p}</td><td><b>${r.pts}</b></td></tr>`).join('')}
-      </tbody></table></div></section>` : ''}
-    ${form.length ? `<section class="fb-rail-sec">${fbHead(tr('La forme'))}<div class="fb-panel fb-widget">
-      <div class="fb-form">${form.map((f) => `<i class="fb-f fb-f-${esc(f)}">${esc(formLetter(f))}</i>`).join('')}</div><p class="fb-w-meta">${tr('Les cinq derniers matchs de championnat')}</p></div></section>` : ''}
-    ${tab !== 'wall' ? `<section class="fb-rail-sec">${fbHead(tr('Le mur des supporters'), fbSeeAll('wall'))}
-      ${wall.length ? `<div class="fb-wall-rows">${wall.map((p) => `<article class="fb-wall-row" data-fbtribune><span class="fb-avatar fb-avatar--sm">${fbFanInitial(p)}</span><div><p>${linkify(p.text)}</p><small>${esc(p.author.name || p.author.handle)} · ${esc(gzDay(p.gameDate))}</small></div></article>`).join('')}</div>` : `<p class="fb-w-meta">${tr('Rien pour l’instant sur Kop.')}</p>`}
-    </section>` : ''}
-  </aside>`;
-}
-
-// Le pied de la carte : le blog, ses pages, les autres sites, les mentions.
-function fbFooter(paper, s) {
-  const year = String(s.gameDate || '').slice(0, 4);
-  const writer = state.writers?.local_beat_writer || tr('la rédaction');
-  const about = paper.city ? tr('{paper}, c’est le blog des supporters de {club}, depuis {city} : avant-matchs, réactions à chaud, mercato et coups de gueule. Les billets sont signés {writer}.', { paper: paper.name, club: s.club.name, city: paper.city, writer }) : tr('{paper}, c’est le blog des supporters de {club} : avant-matchs, réactions à chaud, mercato et coups de gueule. Les billets sont signés {writer}.', { paper: paper.name, club: s.club.name, writer });
-  return `<footer class="fb-footer fb-panel">
-    <div class="fb-footer-top">
-      <div class="fb-footer-brand"><a class="fb-logo" data-fbhome>${crestHtml(s.club.name, ' fb-logo-crest')}<b class="fb-title">${esc(paper.name)}</b></a>
-        <p>${esc(about)}</p><p>${tr('Blog de supporters non officiel, sans lien avec le club.')}</p></div>
-      <div class="fb-foot-col"><h4>${tr('Le blog')}</h4><ul><li><a data-fbtab="home">${tr('Accueil')}</a></li><li><a data-fbtab="matches">${tr('Matchs')}</a></li><li><a data-fbtab="table">${tr('Classement')}</a></li><li><a data-fbtab="wall">${tr('Le mur des supporters')}</a></li></ul></div>
-      <div class="fb-foot-col"><h4>${tr('Sur LifeLegend')}</h4><ul><li><a data-fbtribune>Kop</a></li><li><a data-fbsite="national">La Transversale</a></li><li><a data-fbsite="stats">Scoreline</a></li></ul></div>
-    </div>
-    <p class="fb-footer-bottom">© ${esc(year)} ${esc(paper.name)} · ${tr('Le blog des supporters de {club}', { club: esc(s.club.name) })} · ${tr('Blog fictif de LifeLegend, billets écrits par l’IA à partir de ta sauvegarde.')}</p>
-  </footer>`;
-}
-
-// Une carte de billet : l'illustration, la rubrique, le temps de lecture, le titre, le résumé et la date.
-const fbCard = (x, mini = false) => `<article class="fb-card${mini ? ' fb-card--mini' : ''}"><a class="fb-card-art" ${fbOpen(x)}>${fbVignette(x.a, x.date, ' fb-banner--card')}</a>
-  <div class="fb-card-top">${fbTag(x)}${fbStats(x)}</div>
-  <h3><a ${fbOpen(x)}>${esc(x.a.headline)}</a></h3>${mini ? '' : `<p>${esc(fbSummary(x.a, 140))}</p><span class="fb-card-date">${esc(fbDay(x.date))}</span>`}</article>`;
-
-// Le grand billet : l'illustration, la rubrique et les chiffres, le titre et son bouton, le résumé, la signature.
-const fbHero = (x) => `<article class="fb-hero">
-    <a class="fb-hero-art" ${fbOpen(x)}>${fbVignette(x.a, x.date)}</a>
-    <div class="fb-hero-text">
-      <div class="fb-card-top">${fbTag(x)}${fbStats(x)}</div>
-      <div class="fb-hero-row"><h1><a ${fbOpen(x)}>${esc(x.a.headline)}</a></h1><a class="fb-act fb-act--club" ${fbOpen(x)}>${tr('Lire le billet')}</a></div>
-      <p class="fb-hero-sum">${esc(fbSummary(x.a, 300))}</p>
-      <p class="fb-meta"><span class="fb-avatar fb-avatar--xs">${fbInitials(x.a.author)}</span>${esc(x.a.author || tr('La rédaction'))} · ${esc(fbDay(x.date))}</p>
-    </div>
-  </article>`;
-
-// Les billets du blog (pas ceux du blog d'un ancien club), du plus récent au plus ancien.
-const fbBlogPosts = (idx, paper) => localArticles().filter((x) => x.edition <= idx && localPaperOf(x.edition).name === paper.name);
-
-// Accueil : le grand billet, puis les autres. Une rubrique, un mois ou une recherche ne font que restreindre la liste.
-function fbHomeMain(e, s, posts, cat, month) {
-  const q = fbNorm(view.blogQ);
-  const hits = posts.filter((x) => (!cat || fbKind(x) === cat) && (!month || x.date.startsWith(month)) && (!q || fbNorm(`${x.a.headline} ${x.a.dek || ''} ${x.a.body}`).includes(q)));
-  const [first, ...others] = hits;
-  const rest = view.blogOld ? [...others].sort((p, q) => String(p.date).localeCompare(String(q.date)) || p.edition - q.edition || p.i - q.i) : others;
-  const PER = 8, shown = rest.slice(0, PER * ((view.blogPage || 0) + 1));
-  const order = rest.length > 1 ? `<div class="fb-seg"><button data-fborder="new" aria-pressed="${!view.blogOld}">${tr('Plus récents')}</button><button data-fborder="old" aria-pressed="${Boolean(view.blogOld)}">${tr('Plus anciens')}</button></div>` : '';
-  const filtered = Boolean(q || cat || month);
-  const title = q ? tr('Résultats pour « {q} »', { q: String(view.blogQ).trim() }) : cat ? fbRubricName(cat) : month ? fbCap(fbMonth(`${month}-01`)) : tr('À la une');
-  const fc = factcheckHtml(e).replace('class="factcheck', 'class="fb-fc factcheck');
-  return `${fbHead(title, filtered ? `<a class="fb-all" data-fbcat="">← ${tr('Tous les billets')}</a>` : `<span class="fb-h-date">${esc(fmtDate(e.gameDate))}</span>`)}
-    ${first ? fbHero(first) : `<div class="fb-empty">${posts.length ? tr('Aucun billet ne correspond.') : tr('Pas encore de billet sur ce blog.')}</div>`}
-    ${filtered ? '' : fc}
-    ${shown.length ? `<section class="fb-sec">${fbHead(view.blogOld ? tr('Les billets') : tr('Derniers billets'), order)}<div class="fb-grid">${shown.map((x) => fbCard(x)).join('')}</div>
-      ${rest.length > shown.length ? `<div class="fb-more-row"><button class="fb-act" data-fbmore>${tr('Voir plus')}</button></div>` : ''}</section>` : ''}`;
-}
-
-// Page « Matchs » : ce qui vient, puis ce qui s'est joué.
-function fbMatchesMain(s) {
-  const club = s.club.name, all = (s.fixtures || []).filter((f) => f.home === club || f.away === club).sort((a, b) => a.date.localeCompare(b.date));
-  const up = all.filter((f) => !f.played).slice(0, 6), done = all.filter((f) => f.played).reverse().slice(0, 12);
-  return `${up.length ? `<section>${fbHead(tr('À venir'))}<div class="fb-grid">${up.map((m) => fbMatchCard(m, s)).join('')}</div></section>` : ''}
-    ${done.length ? `<section class="${up.length ? 'fb-sec' : ''}">${fbHead(tr('Résultats'))}<div class="fb-grid">${done.map((m) => fbMatchCard(m, s)).join('')}</div></section>` : ''}`;
-}
-
-// Page « Classement » : le championnat en entier.
-function fbTableMain(s) {
-  const table = s.table || [];
-  const diff = (r) => { const d = r.gf - r.ga; return d > 0 ? `+${d}` : String(d); };
-  return `${fbHead(`${tr('Classement')} · ${gzShort(s.league?.name || '')}`)}<div class="fb-panel fb-full"><table class="fb-table fb-table--full"><thead><tr><th></th><th>${tr('Club')}</th><th>${tr('J')}</th><th>${tr('G')}</th><th>${tr('N')}</th><th>${tr('P')}</th><th>${tr('BP')}</th><th>${tr('BC')}</th><th>${tr('Diff')}</th><th>${tr('Pts')}</th><th>${tr('Forme')}</th></tr></thead><tbody>
-    ${table.map((r) => `<tr class="${r.mine ? 'mine' : ''}"><td>${r.pos}</td><td>${crestHtml(r.team, ' crest-s')}${esc(r.team)}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td>${diff(r)}</td><td><b>${r.pts}</b></td><td><span class="fb-form fb-form--s">${(r.form || []).map((f) => `<i class="fb-f fb-f-${esc(f)}">${esc(formLetter(f))}</i>`).join('')}</span></td></tr>`).join('')}
-  </tbody></table></div>`;
-}
-
-// Page « Le mur des supporters » : ce que disent les supporters sur Kop.
-function fbWallMain(s) {
-  const wall = fbFanPosts(null, 12);
-  return `${fbHead(tr('Le mur des supporters'))}<p class="fb-lead">${tr('Ce que les supporters de {club} disent sur Kop.', { club: esc(s.club.name) })}</p>
-    ${wall.length ? `<div class="fb-grid">${wall.map((p) => `<article class="fb-wall-card" data-fbtribune><span class="fb-wall-date">${esc(fbDay(p.gameDate))}</span><p>${linkify(p.text)}</p>
-      <div class="fb-wall-who"><span class="fb-avatar fb-avatar--sm">${fbFanInitial(p)}</span><b>${esc(p.author.name || p.author.handle)}</b></div></article>`).join('')}</div>` : `<div class="fb-empty">${tr('Rien pour l’instant sur Kop.')}</div>`}
-    <div class="fb-more-row"><button class="fb-btn" data-fbtribune>${tr('Réagir sur Kop')}</button></div>`;
-}
-
-function renderLocal(page) {
-  const liveFb = fbBox();
-  if (liveFb) view.fbY = liveFb.scrollTop;
-  const eds = state?.editions || [];
-  if (!eds.length) { page.innerHTML = needSync(); return; }
-  if (view.locArticle) { renderLocalArticle(page); return; }
-  const idx = view.edition ?? eds.length - 1;
-  const e = eds[idx], s = state.snapshot, paper = localPaperOf(idx);
-  const posts = fbBlogPosts(idx, paper);
-  const tab = view.fbTab || 'home';
-  const cat = FB_RUBRIC[view.blogCat] && posts.some((x) => fbKind(x) === view.blogCat) ? view.blogCat : null;
-  const month = posts.some((x) => x.date.startsWith(view.blogMonth)) ? view.blogMonth : null;
-  const main = tab === 'matches' ? fbMatchesMain(s) : tab === 'table' ? fbTableMain(s) : tab === 'wall' ? fbWallMain(s) : fbHomeMain(e, s, posts, cat, month);
-  page.innerHTML = `<div class="fb">
-    ${fbHeader(paper, s, tab)}
-    <div class="fb-scroll"><div class="fb-cols">
-      ${fbSide(s, posts, tab === 'home' ? cat : null, tab === 'home' ? month : null)}
-      <div class="fb-main">${main}</div>
-      ${fbRail(s, tab)}
-      </div>
-      ${fbFooter(paper, s)}
-    </div>
-  </div>`;
-  bindLocal(page);
-}
-
-// Page d'un billet : la rubrique, l'illustration, les chiffres, le titre et ses boutons, la signature, le texte, l'auteur,
-// les réactions, les billets voisins ; à droite, ce qu'il y a d'autre à lire.
-function renderLocalArticle(page) {
-  const { edition, i } = view.locArticle;
-  const e = state.editions[edition];
-  const a = e?.local?.[i];
-  if (!a) { view.locArticle = null; renderLocal(page); return; }
-  const s = state.snapshot;
-  const paper = localPaperOf(edition);
-  const x = { edition, i, a, date: e.gameDate };
-  const isQuote = (p) => /^[«“]/.test(p) && /[»”]\s*[.!?]?$/.test(p);
-  const body = String(a.body || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
-    .map((p) => (isQuote(p) ? `<blockquote>${esc(p)}</blockquote>` : `<p>${esc(p).replace(/\n/g, '<br>')}</p>`)).join('');
-  const same = localArticles().filter((y) => localPaperOf(y.edition).name === paper.name);
-  const pos = same.findIndex((y) => y.edition === edition && y.i === i);
-  const newer = same[pos - 1], older = same[pos + 1];
-  const kind = fbKind(x), others = same.filter((y) => !(y.edition === edition && y.i === i));
-  // À lire aussi : la même rubrique d'abord.
-  const related = [...others.filter((y) => fbKind(y) === kind), ...others.filter((y) => fbKind(y) !== kind)].slice(0, 3);
-  const total = fbReactions(e.gameDate), comments = fbFanPosts(e.gameDate, 6);
-  page.innerHTML = `<div class="fb">
-    ${fbHeader(paper, s, null)}
-    <div class="fb-scroll"><div class="fb-cols">
-      ${fbSide(s, fbBlogPosts(view.edition ?? state.editions.length - 1, paper), kind, null)}
-      <div class="fb-main">
-        ${fbHead(fbRubricName(kind), `<a class="fb-all" data-fbback>← ${tr('Tous les billets')}</a>`)}
-        <article class="fb-hero fb-hero--post">
-          <div class="fb-hero-art">${fbVignette(a, e.gameDate)}</div>
-          <div class="fb-hero-text">
-            <div class="fb-card-top">${fbTag(x)}${fbStats(x)}</div>
-            <div class="fb-hero-row"><h1>${esc(a.headline)}</h1>
-              <div class="fb-acts"><button class="fb-act" data-fbcopy="${esc(`${a.headline} — ${paper.name}`)}">${hi('clipboard')}${tr('Copier le titre')}</button><button class="fb-act fb-act--kop" data-fbtribune>${hi('share')}${tr('Partager sur Kop')}</button></div></div>
-            ${a.dek ? `<p class="fb-hero-sum">${esc(a.dek)}</p>` : ''}
-            <p class="fb-meta"><span class="fb-avatar fb-avatar--xs">${fbInitials(a.author)}</span><span>${tr('Par {who}', { who: `<b>${esc(a.author || tr('la rédaction'))}</b>` })} · ${esc(fbDay(e.gameDate))} · ${tr('{n} min de lecture', { n: readTime(a) })}</span></p>
-          </div>
-        </article>
-        <div class="fb-content">${body}</div>
-        <div class="fb-panel fb-author"><span class="fb-avatar fb-avatar--lg">${fbInitials(a.author)}</span><div><b>${esc(a.author || tr('La rédaction'))}</b>
-          <p>${tr('Plume de {paper}, supporter de {club}. Avant-matchs, réactions à chaud et coups de gueule.', { paper: esc(paper.name), club: esc(s.club.name) })}</p></div></div>
-        <section class="fb-panel fb-reactions"><h3>${tr('Les réactions des supporters')} <span>(${tr('{n}, sur Kop', { n: total })})</span></h3>
-          ${comments.length ? `<ul class="fb-comments">${comments.map(fbComment).join('')}</ul>` : `<p class="fb-w-meta">${tr('Pas encore de réaction.')}</p>`}
-          <button class="fb-btn" data-fbtribune>${tr('Réagir sur Kop')}</button></section>
-        <nav class="fb-postnav">${newer ? `<a ${fbOpen(newer)}><span>← ${tr('Billet suivant')}</span><b>${esc(newer.a.headline)}</b></a>` : '<span></span>'}${older ? `<a class="right" ${fbOpen(older)}><span>${tr('Billet précédent')} →</span><b>${esc(older.a.headline)}</b></a>` : '<span></span>'}</nav>
-      </div>
-      <aside class="fb-rail">${related.length ? `<section class="fb-rail-sec">${fbHead(tr('À lire aussi sur le blog'), `<a class="fb-all" data-fbback>${tr('Voir tout')}</a>`)}<div class="fb-rail-m">${related.map((y) => fbCard(y, true)).join('')}</div></section>` : ''}</aside>
-      </div>
-      ${fbFooter(paper, s)}
-    </div>
-  </div>`;
-  bindLocal(page);
-}
-
-// Le centre et la droite défilent ensemble ; le plus court s'arrête sur sa fin : il ne laisse jamais de vide à côté de l'autre.
-let fbColsWatch = null;
-function fbFitColumns(box, cols) {
-  const fit = () => { const pad = parseFloat(getComputedStyle(box).paddingTop) * 2; for (const c of cols) c.style.setProperty('--fb-stick', `${Math.min(0, box.clientHeight - c.offsetHeight - pad)}px`); };
-  fbColsWatch?.disconnect();
-  fbColsWatch = new ResizeObserver(fit);
-  for (const el of [box, ...cols]) fbColsWatch.observe(el);
-  fit();
-}
-
-function bindLocal(page) {
-  const root = page.querySelector('.fb'), box = page.querySelector('.fb-scroll');
-  applyClubColors(root, state.snapshot.club.name);
-  fbFitColumns(box, [page.querySelector('.fb-main'), page.querySelector('.fb-rail')]);
-  box.scrollTop = view.fbY || 0;
-  box.onscroll = () => { view.fbY = box.scrollTop; };
-  const on = (attr, fn) => page.querySelectorAll(`[${attr}]`).forEach((el) => { el.onclick = () => fn(el); });
-  on('data-fbart', (a) => {
-    const [edition, i] = a.dataset.fbart.split(':').map(Number);
-    // D'un billet à l'autre, le retour reste celui de la liste.
-    if (!view.locArticle) view.locBack = box.scrollTop;
-    view.locArticle = { edition, i };
-    render();
-    fbScrollTo(0);
-  });
-  on('data-fbhome', () => { const plain = !view.locArticle && !view.fbTab && !view.blogCat && !view.blogMonth && !view.blogQ; view.locArticle = null; view.fbTab = null; fbResetFilters(); render(); fbScrollTo(0, plain); });
-  on('data-fbback', () => { view.locArticle = null; render(); fbScrollTo(view.locBack || 0); });
-  on('data-fbtab', (a) => { const k = a.dataset.fbtab; view.locArticle = null; view.fbTab = k === 'home' ? null : k; if (k === 'home') fbResetFilters(); render(); fbScrollTo(0); });
-  on('data-fbcat', (a) => { fbResetFilters(); view.blogCat = a.dataset.fbcat || null; view.locArticle = null; view.fbTab = null; render(); fbScrollTo(0); });
-  on('data-fbmonth', (a) => { const k = a.dataset.fbmonth; fbResetFilters(); view.blogMonth = k; view.locArticle = null; view.fbTab = null; render(); fbScrollTo(0); });
-  on('data-fbmore', () => { view.blogPage = (view.blogPage || 0) + 1; render(); });
-  on('data-fborder', (b) => { view.blogOld = b.dataset.fborder === 'old'; view.blogPage = 0; render(); });
-  on('data-fbtribune', () => go('tribune'));
-  on('data-fbsite', (a) => go(a.dataset.fbsite));
-  on('data-fbsettings', () => go('settings'));
-  // Un match : il s'ouvre dans Scoreline, dès que ses scores sont chargés.
-  page.querySelectorAll('[data-fbmatch]').forEach((m) => {
-    const openIt = () => { view.skMatchKey = m.dataset.fbmatch; go('stats'); };
-    m.onclick = openIt;
-    m.onkeydown = (ev) => { if (ev.key === 'Enter') openIt(); };
-  });
-  const picker = $('#edition-pick');
-  if (picker) picker.onchange = () => { view.edition = Number(picker.value); view.locArticle = null; view.fbTab = null; render(); fbScrollTo(0); };
-  // La recherche : la liste se restreint à chaque lettre, le curseur reste où il est.
-  const q = $('#fb-q');
-  if (q) {
-    q.oninput = () => {
-      const at = q.selectionStart;
-      view.blogQ = q.value; view.blogPage = 0; view.locArticle = null; view.fbTab = null;
-      render(); fbScrollTo(0);
-      const again = $('#fb-q');
-      if (again) { again.focus(); again.setSelectionRange(at, at); }
-    };
-    q.onkeydown = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); if (q.value) { q.value = ''; q.oninput(); } else q.blur(); } };
-  }
-  const copy = page.querySelector('[data-fbcopy]');
-  if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(copy.dataset.fbcopy); toast(tr('Titre copié.')); } catch { toast(tr('Copie impossible.'), true); } };
-}
 
 // Le joueur lui-même (ses posts, ses réponses, son compte) : c'est sa photo de profil qui s'affiche.
 const isMeAuthor = (a) => Boolean(state?.profile && a.handle && (a.isMe || a.type === 'me') && a.handle.toLowerCase() === state.profile.handle.toLowerCase());
@@ -2641,6 +3229,10 @@ function promiseBadge(p) {
 
 // Icônes Heroicons v2 (contour, © Tailwind Labs, licence MIT) : celles du modèle de Kop.
 const HI = {
+  bolt: 'm3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z',
+  arrowsIn: 'M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25',
+  arrowsOut: 'M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15',
+  arrowsLR: 'M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5',
   check: 'm4.5 12.75 6 6 9-13.5',
   lock: 'M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z',
   plane: 'M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5',
@@ -2660,6 +3252,7 @@ const HI = {
   user: 'M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z',
   moreCircle: 'M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   pencil: 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125',
+  trash: 'm14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0',
   ellipsis: 'M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM12.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM18.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z',
   chat: 'M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z',
   repost: 'M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99',
@@ -2676,6 +3269,12 @@ const HI = {
   logo: 'M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z',
   back: 'M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18',
   clock: 'M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  dice: 'M6 3.75h12A2.25 2.25 0 0 1 20.25 6v12A2.25 2.25 0 0 1 18 20.25H6A2.25 2.25 0 0 1 3.75 18V6A2.25 2.25 0 0 1 6 3.75ZM9 8.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM16.5 8.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM12.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM9 15.75a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM16.5 15.75a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z',
+  sparkles: 'M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z',
+  gift: 'M21 11.25v8.25a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 1 0 9.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1 1 14.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z',
+  // Voiture et montre de LifeStyle : dessinées dans le même trait (Heroicons n'en a pas).
+  car: 'M3.75 16.5V12l1.86-4.34A1.5 1.5 0 0 1 6.99 6.75h10.02a1.5 1.5 0 0 1 1.38.91L20.25 12v4.5m-16.5 0h16.5m-16.5 0v1.5a.75.75 0 0 0 .75.75h1.5a.75.75 0 0 0 .75-.75v-1.5m12 0v1.5a.75.75 0 0 0 .75.75h1.5a.75.75 0 0 0 .75-.75v-1.5M3.75 12h16.5M7.5 14.25h.008v.008H7.5v-.008Zm9 0h.008v.008H16.5v-.008Z',
+  watch: 'M9 6.75 9.75 3h4.5L15 6.75M9 17.25 9.75 21h4.5l.75-3.75M12 9.75V12l1.5 1.5M17.25 12a5.25 5.25 0 1 1-10.5 0 5.25 5.25 0 0 1 10.5 0Z',
   euro: 'M14.25 7.756a4.5 4.5 0 1 0 0 8.488M7.5 10.5h5.25m-5.25 3h5.25M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   newspaper: 'M12 7.5h1.5m-1.5 3h1.5m-7.5 3h7.5m-7.5 3h7.5m3-9h3.375c.621 0 1.125.504 1.125 1.125V18a2.25 2.25 0 0 1-2.25 2.25M16.5 7.5V18a2.25 2.25 0 0 0 2.25 2.25M16.5 7.5V4.875c0-.621-.504-1.125-1.125-1.125H4.125C3.504 3.75 3 4.254 3 4.875V18a2.25 2.25 0 0 0 2.25 2.25h13.5M6 7.5h3v3H6v-3Z',
   trophy: 'M16.5 18.75h-9m9 0a3 3 0 0 1 3 3h-15a3 3 0 0 1 3-3m9 0v-3.375c0-.621-.503-1.125-1.125-1.125h-.871M7.5 18.75v-3.375c0-.621.504-1.125 1.125-1.125h.872m5.007 0H9.497m5.007 0a7.454 7.454 0 0 1-.982-3.172M9.497 14.25a7.454 7.454 0 0 0 .981-3.172M5.25 4.236c-.982.143-1.954.317-2.916.52A6.003 6.003 0 0 0 7.73 9.728M5.25 4.236V4.5c0 2.108.966 3.99 2.48 5.228M5.25 4.236V2.721C7.456 2.41 9.71 2.25 12 2.25c2.291 0 4.545.16 6.75.47v1.516M7.73 9.728a6.726 6.726 0 0 0 2.748 1.35m8.272-6.842V4.5c0 2.108-.966 3.99-2.48 5.228m2.48-5.492a46.32 46.32 0 0 1 2.916.52 6.003 6.003 0 0 1-5.395 4.972m0 0a6.726 6.726 0 0 1-2.749 1.35m0 0a6.772 6.772 0 0 1-3.044 0',
@@ -2686,6 +3285,8 @@ const HI = {
   briefcase: 'M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 0 0 .75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 0 0-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0 1 12 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 0 1-.673-.38m0 0A2.18 2.18 0 0 1 3 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 0 1 3.413-.387m7.5 0V5.25A2.25 2.25 0 0 0 13.5 3h-3a2.25 2.25 0 0 0-2.25 2.25v.894m7.5 0a48.667 48.667 0 0 0-7.5 0M12 12.75h.008v.008H12v-.008Z',
   camera: 'M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316ZM16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z',
   xmark: 'M6 18 18 6M6 6l12 12',
+  // Les communautés de Kop (Heroicons « user-group »).
+  users: 'M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z',
   minus: 'M5 12h14',
   plus: 'M12 4.5v15m7.5-7.5h-15',
   language: 'm10.5 21 5.25-11.25L21 21m-9-3h7.5M3 5.621a48.474 48.474 0 0 1 6-.371m0 0c1.12 0 2.233.038 3.334.114M9 5.25V3m3.334 2.364C11.176 10.658 7.69 15.08 3 17.502m9.334-12.138c.896.061 1.785.147 2.666.257m-4.589 8.495a18.023 18.023 0 0 1-3.827-5.802',
@@ -2799,22 +3400,26 @@ function replyBoxHtml(handle) {
 }
 
 // Message cité par un post (citation) : un post du fil ou l'une de ses réponses.
+// GONE : le post cité a été supprimé.
+const GONE = Object.freeze({ gone: true });
 function quotedOf(p) {
-  const root = p.aboutPost && state.feed.find((x) => x.id === p.aboutPost);
-  if (!root) return null;
+  if (!p.aboutPost) return null;
+  const root = state.feed.find((x) => x.id === p.aboutPost);
+  if (!root) return GONE;
   const target = p.aboutReply ? (root.replies || []).find((r) => r.id === p.aboutReply) : root;
-  return target ? { root, target } : null;
+  return target ? { root, target } : GONE;
 }
 
 // Carte du message cité, comme sur X : auteur, date et texte ; un clic ouvre la discussion d'origine.
 function quotedHtml(q, { link = true } = {}) {
+  if (q === GONE) return `<div class="tw-quote tw-quote-gone">${tr('Ce post n’est plus disponible.')}</div>`;
   if (!q) return '';
   const t = q.target, parent = t === q.root ? null : q.root;
   const when = timeLabel(t, parent);
   return `<div class="tw-quote"${link ? ` role="link" tabindex="0" data-twopen="${esc(q.root.id)}"` : ''}>
     <div class="tw-quote-head">${avatar(t.author)}<span class="tw-name">${esc(t.author.name)}</span>${badgeHtml(t.author)}<span class="tw-user">@${esc(t.author.handle)}</span>${when ? `<span class="tw-user tw-quote-time">· ${esc(when)}</span>` : ''}</div>
     ${parent ? `<p class="tw-replying">${tr('En réponse à')} <span>@${esc(t.replyTo || parent.author.handle)}</span></p>` : ''}
-    <div class="tw-quote-text">${linkify(t.text)}</div></div>`;
+    <div class="tw-quote-text">${twLinkify(t.text)}</div></div>`;
 }
 
 // Bouton repost comme sur X : il ouvre un petit menu « Reposter » (ou « Annuler le repost ») et « Citer ».
@@ -2823,6 +3428,41 @@ function rtActionHtml(p, ids) {
   return `<li class="tw-rt-wrap"><button class="tw-act tw-rt${p.repostedByMe ? ' on' : ''}" data-twrtmenu="${esc(p.id)}" title="${tr('Reposter ou citer')}" aria-haspopup="menu" aria-expanded="${open}">${hi('repost')}${fmtCount(p.reposts || 0)}</button>${open ? `<div class="tw-dropdown tw-rt-menu" role="menu">
     <button role="menuitem" data-twrepost ${ids}>${hi('repost')}<span>${p.repostedByMe ? tr('Annuler le repost') : tr('Reposter')}</span></button>
     <button role="menuitem" data-twquote ${ids}>${hi('pencil')}<span>${tr('Citer')}</span></button></div>` : ''}</li>`;
+}
+
+// ---------- Les réponses arrivent une par une ----------
+// Sa demande du 2026-11-26 : après son post, sa citation ou sa réponse, les réponses écrites par l'IA (déjà toutes là)
+// n'apparaissent plus d'un coup mais une à une, avec « Quelqu'un écrit… » entre deux, comme sur un vrai réseau. Elles
+// sont dessinées cachées (tw-hold) puis montrées sur place, sans redessiner la page (le texte qu'il tape reste).
+let twDrip = null; // { postId, hidden: Set, queue: [ids], timer }
+const dripHidden = (id) => Boolean(twDrip?.hidden.has(id));
+const dripVisible = (p) => (p.replies || []).filter((r) => !dripHidden(r.id)).length;
+function startDrip(post, before = new Set()) {
+  clearTimeout(twDrip?.timer);
+  const queue = (post?.replies || []).filter((r) => !before.has(r.id) && !r.author?.isMe).map((r) => r.id);
+  twDrip = queue.length ? { postId: post.id, hidden: new Set(queue), queue, timer: setTimeout(dripStep, 900) } : null;
+}
+function dripStep() {
+  const d = twDrip;
+  if (!d) return;
+  const id = d.queue.shift();
+  d.hidden.delete(id);
+  document.querySelectorAll('[data-drip]').forEach((el) => { if (el.dataset.drip === id) { el.classList.remove('tw-hold'); el.classList.add('tw-drip-in'); } });
+  const post = state?.feed?.find((p) => p.id === d.postId);
+  if (post) document.querySelectorAll('[data-dripcount]').forEach((el) => { if (el.dataset.dripcount === d.postId) el.textContent = fmtCount(dripVisible(post)); });
+  if (!d.queue.length) { twDrip = null; document.querySelectorAll('[data-driptyping]').forEach((el) => el.remove()); return; }
+  d.timer = setTimeout(dripStep, 900 + Math.random() * 1100);
+}
+const dripTypingHtml = (p, tag = 'div') => (twDrip?.postId === p.id && twDrip.hidden.size
+  ? `<${tag} class="tw-typing" data-driptyping><span class="tw-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${tr('Quelqu’un écrit…')}</span></${tag}>` : '');
+
+// Menu « … » d'un post ou d'une réponse. « Supprimer » (sa demande du 2026-12-14) : ses posts comme ceux des autres comptes.
+function postMenuHtml(p, ids) {
+  return `<div class="tw-menu-wrap"><button class="tw-iconbtn" data-twmenu="${esc(p.id)}" aria-label="${tr('Plus d’options')}">${hi('ellipsis')}</button>${view.twMenu === p.id ? `<div class="tw-dropdown">
+    <button data-twprofile="${esc(p.author.isMe ? '' : p.author.handle)}">${hi('user')}<span>${tr('Voir le profil de {handle}', { handle: `@${esc(p.author.handle)}` })}</span></button>
+    <button data-twshare="${esc(p.id)}">${hi('share')}<span>${tr('Copier le post')}</span></button>
+    <button data-twshot="${esc(p.id)}">${hi('photo')}<span>${tr('Partager en image')}</span></button>
+    <button class="tw-danger" data-twdelete ${ids}>${hi('trash')}<span>${tr('Supprimer')}</span></button></div>` : ''}</div>`;
 }
 
 function postHtml(p, { reply = false, parent = null, open = false } = {}) {
@@ -2835,18 +3475,15 @@ function postHtml(p, { reply = false, parent = null, open = false } = {}) {
   const ids = `data-post="${esc(postId)}" data-reply="${esc(replyId)}"`;
   const replying = view.twReplyTo && view.twReplyTo.postId === postId && (view.twReplyTo.replyId || '') === replyId;
   const showThread = !reply && replies > 0 && (open || view.openPost === p.id);
-  return `${!reply && p.repostedByMe ? `<div class="tw-reposted">${hi('repost')}<span>${tr('Tu as reposté')}</span></div>` : ''}<div class="tw-post${reply ? ' reply' : ''}${showThread ? ' has-thread' : ''}" data-id="${esc(p.id)}" data-root="${esc(postId)}">
+  return `${!reply && p.repostedByMe ? `<div class="tw-reposted">${hi('repost')}<span>${tr('Tu as reposté')}</span></div>` : ''}${reply ? '' : commTagHtml(p)}<div class="tw-post${reply ? ' reply' : ''}${showThread ? ' has-thread' : ''}${reply && dripHidden(p.id) ? ' tw-hold' : ''}" data-id="${esc(p.id)}" data-root="${esc(postId)}"${reply ? ` data-drip="${esc(p.id)}"` : ''}>
     <div class="tw-post-av"><button class="tw-av-link" data-twprofile="${esc(p.author.isMe ? '' : p.author.handle)}" aria-label="${tr('Profil de {name}', { name: esc(p.author.name) })}">${avatar(p.author)}</button></div>
     <div class="tw-post-body">
       <div class="tw-post-head">
         <div class="tw-post-meta"><span class="tw-name" role="link" tabindex="0" data-twprofile="${esc(p.author.isMe ? '' : p.author.handle)}">${esc(p.author.name)}</span>${badgeHtml(p.author)}${badge ? `<span class="pill">${esc(badge)}</span>` : ''}<span class="tw-user">@${esc(p.author.handle)}</span>${timeLabel(p, parent) ? `·<span class="tw-user tw-time" title="${esc(fullStamp(p, parent))}">${esc(timeLabel(p, parent))}</span>` : ''}</div>
-        <div class="tw-menu-wrap"><button class="tw-iconbtn" data-twmenu="${esc(p.id)}" aria-label="${tr('Plus d’options')}">${hi('ellipsis')}</button>${view.twMenu === p.id ? `<div class="tw-dropdown">
-          <button data-twprofile="${esc(p.author.isMe ? '' : p.author.handle)}">${hi('user')}<span>${tr('Voir le profil de {handle}', { handle: `@${esc(p.author.handle)}` })}</span></button>
-          <button data-twshare="${esc(p.id)}">${hi('share')}<span>${tr('Copier le post')}</span></button>
-          <button data-twshot="${esc(p.id)}">${hi('photo')}<span>${tr('Partager en image')}</span></button></div>` : ''}</div>
+        ${postMenuHtml(p, ids)}
       </div>
       ${parent && (p.replyTo || !reply) ? `<p class="tw-replying">${tr('En réponse à')} <span>@${esc(p.replyTo || parent.author.handle)}</span></p>` : ''}
-      <div class="tw-post-text">${linkify(p.text)}</div>${twPollHtml(p)}
+      <div class="tw-post-text">${twTextHtml(p)}</div>${twPollHtml(p)}
       ${rumorBadge(p)}${promiseBadge(p)}
       ${p.media?.kind === 'video' ? videoHtml(p.media.path) : ''}
       ${p.replay && !p.media ? `<div class="replay-card">🎬 ${tr('Ralenti sauvegardé')}${p.replay.minute != null ? ` · ${tr('{n}e minute', { n: p.replay.minute })}` : ''}${p.replay.scorer ? ` · ${esc(p.replay.scorer)}` : ''}<br><span class="handle">${esc(p.replay.match)}</span></div>` : ''}
@@ -2854,7 +3491,7 @@ function postHtml(p, { reply = false, parent = null, open = false } = {}) {
       ${p.likedBy?.length ? `<div class="liked-by">❤️ ${trn(p.likedBy.length, '{who} a aimé', '{who} ont aimé', { who: esc(p.likedBy.join(', ')) })}</div>` : ''}
       <ul class="tw-actions">
         <li class="tw-views" title="${tr('Vues')}">${hi('views')}${fmtCount(postViews(p))}</li>
-        <li><button class="tw-act tw-reply${replying ? ' on' : ''}" data-twreply ${ids} title="${tr('Répondre')}">${hi('chat')}${reply ? '' : replies}</button></li>
+        <li><button class="tw-act tw-reply${replying ? ' on' : ''}" data-twreply ${ids} title="${tr('Répondre')}">${hi('chat')}${reply ? '' : `<span data-dripcount="${esc(p.id)}">${dripVisible(p)}</span>`}</button></li>
         ${rtActionHtml(p, ids)}
         <li><button class="tw-act tw-like${p.likedByMe ? ' on' : ''}" data-twlike ${ids} title="${p.likedByMe ? tr('Retirer le j’aime') : tr('J’aime')}">${hi('heart')}${fmtCount(p.likes || 0)}</button></li>
         <li><button class="tw-act" data-twshare="${esc(p.id)}" title="${tr('Copier le post')}">${hi('share')}</button></li>
@@ -2862,7 +3499,7 @@ function postHtml(p, { reply = false, parent = null, open = false } = {}) {
       ${replying ? replyBoxHtml(p.author.handle) : ''}
       ${!reply && replies && !showThread ? `<button class="tw-link tw-showthread show-replies">${trn(replies, 'Afficher la réponse', 'Afficher les {n} réponses')}</button>` : ''}
     </div></div>${showThread ? `
-    <div class="tw-thread">${p.replies.map((r) => postHtml(r, { reply: true, parent: p })).join('')}</div>
+    <div class="tw-thread">${p.replies.map((r) => postHtml(r, { reply: true, parent: p })).join('')}${dripTypingHtml(p)}</div>
     ${open ? '' : `<button class="tw-link tw-showthread tw-hidethread show-replies" data-id="${esc(p.id)}">${tr('Masquer les réponses')}</button>`}` : ''}`;
 }
 
@@ -2937,6 +3574,7 @@ const TW_NAV = [
   ['mentions', 'Notifications', 'bell'],
   ['messages', 'Messages', 'envelope'],
   ['promises', 'Promesses', 'bookmark'],
+  ['communities', 'Communautés', 'users'],
   ['mine', 'Profil', 'user'],
 ];
 const TW_MORE = [['replays', 'Ralentis', 'film']];
@@ -2970,8 +3608,10 @@ const TW_FILTER = {
   mine: (p) => p.author.isMe || p.repostedByMe,
   myreplies: (p) => (p.replies || []).some((r) => r.author.isMe),
   mylikes: (p) => p.likedByMe || (p.replies || []).some((r) => r.likedByMe),
+  // Communautés : toutes les siennes, ou celle qui est ouverte.
+  communities: (p) => Boolean(p.community) && (!view.twCommunity || p.community === view.twCommunity),
 };
-const TW_TITLE = { all: 'Accueil', following: 'Accueil', official: 'Accueil', fans: 'Accueil', explore: 'Explorer', mentions: 'Notifications', messages: 'Messages', replays: 'Ralentis', promises: 'Promesses', mine: 'Profil', myreplies: 'Profil', mylikes: 'Profil' };
+const TW_TITLE = { all: 'Accueil', following: 'Accueil', official: 'Accueil', fans: 'Accueil', explore: 'Explorer', mentions: 'Notifications', messages: 'Messages', replays: 'Ralentis', promises: 'Promesses', mine: 'Profil', myreplies: 'Profil', mylikes: 'Profil', communities: 'Communautés' };
 const TW_PROFILE_TABS = [['mine', 'Posts'], ['myreplies', 'Réponses'], ['mylikes', 'J’aime']];
 // Vues où les discussions s'affichent ouvertes (on y vient pour lire les réponses).
 const TW_OPEN_THREADS = new Set(['mentions', 'myreplies']);
@@ -2983,6 +3623,7 @@ const TW_EMPTY = {
   mine: ['Aucun post de toi', 'Écris ton premier post depuis l’accueil, ou reposte celui d’un autre : supporters, journalistes et rivaux réagiront.'],
   myreplies: ['Aucune réponse', 'Clique sur la bulle d’un post pour répondre : la discussion apparaîtra ici.'],
   mylikes: ['Aucun j’aime', 'Clique sur le cœur d’un post : il apparaîtra ici.'],
+  communities: ['Rien dans la communauté', 'Les supporters y postent à chaque synchro.'],
   mentions: ['Aucune notification', () => tr('Personne ne t’a encore cité avec {handle} ni répondu.', { handle: `@${state.profile.handle}` })],
   replays: ['Aucun ralenti', 'Sauvegarde un ralenti dans le jeu : il sera publié ici avec ta vidéo.'],
   promises: ['Aucune promesse', 'Promets quelque chose dans un post (un but, une victoire…) : LifeLegend vérifiera si tu as tenu parole.'],
@@ -3042,6 +3683,14 @@ function twWorldNames(leagueTeams = []) {
   }
   twWorldCache = { key: skCache.key, list };
   return list;
+}
+// Les tendances ne changent qu’avec les données : calculées une fois, pas à chaque clic dans Kop (8 ms à chaque
+// redessin, 85 ms à la première ouverture).
+let twTrendsMemo = null;
+function twTrendsNow() {
+  const key = [state, state.feed.length, state.transfers?.length, state.rumors?.length, state.snapshot?.gameDate, lang()];
+  if (!twTrendsMemo || twTrendsMemo.key.some((x, k) => x !== key[k])) twTrendsMemo = { key, trends: tribuneTrends() };
+  return twTrendsMemo.trends;
 }
 function tribuneTrends(days = 3) {
   const counts = new Map();
@@ -3221,6 +3870,7 @@ function tribuneFeed() {
     return items;
   }
   const held = !q && TW_HOME.has(view.twFilter) ? new Set(heldPosts().map((p) => p.id)) : null;
+  const top = view.twFilter === 'communities' && view.twCommunity && view.twCommTab === 'top';
   for (const p of [...state.feed].reverse()) {
     if (held?.has(p.id)) continue;
     if (filter(p) && keep(p)) items.push({ post: p });
@@ -3230,17 +3880,52 @@ function tribuneFeed() {
       for (const r of p.replies || []) if (keep(r)) items.push({ post: p, reply: r });
     }
   }
+  if (top) items.sort((a, b) => (b.post.likes || 0) + 40 * (b.post.replies?.length || 0) - (a.post.likes || 0) - 40 * (a.post.replies?.length || 0));
   return items;
 }
 
+// Le fil par paquets, comme sur X : 30 posts d'abord, les 30 suivants quand on approche du bas (twWatchMore), ajoutés
+// sans redessiner la page. Tout le fil d'un coup (près de 300 posts sur « Pour toi », 12 000 éléments) était redessiné à
+// chaque clic (j'aime, menu, onglet) : 150 à 500 ms de blocage. Le nombre affiché est gardé tant qu'on reste sur la même
+// liste, pour retrouver sa place en revenant d'un post.
+const TW_PAGE = 30;
+function twShown() {
+  const key = [view.twFilter, view.twAuthor, view.twAuthor ? view.twAuthorTabEff : '', view.twQuery, view.twCommunity, view.twCommTab].join('|');
+  if (view.twShownKey !== key) { view.twShownKey = key; view.twShown = TW_PAGE; }
+  return view.twShown;
+}
+const twItemHtml = (it, open) => `<li class="tw-li${!it.reply && view.twFresh?.has(it.post.id) ? ' tw-fresh' : ''}">${it.reply ? postHtml(it.reply, { parent: it.post }) : postHtml(it.post, { open: open || it.open })}</li>`;
+const TW_MORE_LI = '<li class="tw-feed-more" id="tw-feed-more" aria-hidden="true"><span class="tw-feed-spin"></span></li>';
 function tribuneFeedHtml() {
-  const feed = tribuneFeed();
+  const all = tribuneFeed();
+  const feed = all.slice(0, twShown());
   const open = TW_OPEN_THREADS.has(view.twFilter);
-  if (feed.length) return feed.map((it) => `<li class="tw-li${!it.reply && view.twFresh?.has(it.post.id) ? ' tw-fresh' : ''}">${it.reply ? postHtml(it.reply, { parent: it.post }) : postHtml(it.post, { open: open || it.open })}</li>`).join('');
+  if (feed.length) return feed.map((it) => twItemHtml(it, open)).join('') + (all.length > feed.length ? TW_MORE_LI : '');
   if (view.twAuthor) return `<li>${empty(view.twAuthorTabEff === 'replies' ? tr('Aucune réponse') : tr('Aucun post'), tr('Ce compte n’a encore rien publié ici.'))}</li>`;
   if (view.twQuery) return `<li>${empty(tr('Aucun post trouvé'), tr('Essaie un autre mot, ou reviens à l’accueil.'))}</li>`;
   const [title, text] = TW_EMPTY[view.twFilter] || TW_EMPTY.all;
   return `<li>${empty(tr(title), typeof text === 'function' ? text() : tr(text))}</li>`;
+}
+
+// Approche du bas du fil : le paquet suivant s'ajoute sous les autres, sans redessiner la page.
+let twMoreWatch = null;
+function twWatchMore(page) {
+  twMoreWatch?.disconnect();
+  twMoreWatch = null;
+  const more = page.querySelector('#tw-feed-more'), main = page.querySelector('.tw-main');
+  if (!more || !main) return;
+  const watch = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting) || !more.isConnected) return;
+    const all = tribuneFeed(), from = twShown(), open = TW_OPEN_THREADS.has(view.twFilter);
+    view.twShown = Math.min(all.length, from + TW_PAGE);
+    more.insertAdjacentHTML('beforebegin', all.slice(from, view.twShown).map((it) => twItemHtml(it, open)).join(''));
+    bindTribuneFeed(page);
+    twPaintPolls(page.querySelector('#tw-feed') || page);
+    watch.unobserve(more);
+    if (all.length > view.twShown) watch.observe(more); else { more.remove(); watch.disconnect(); }
+  }, { root: main, rootMargin: '0px 0px 1400px 0px' });
+  twMoreWatch = watch;
+  watch.observe(more);
 }
 
 const twTrendHtml = (t, i) => `<div class="tw-trend" role="button" tabindex="0" data-twquery="${esc(t.query)}">
@@ -3315,6 +4000,14 @@ function bindTribuneFeed(page) {
       openPostPage(el.dataset.root);
     };
   });
+  page.querySelectorAll('[data-twcomm]').forEach((b) => {
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      Object.assign(view, { twFilter: 'communities', twCommunity: b.dataset.twcomm, twCommTab: 'recent', twPost: null, twReplyTo: null, twAuthor: null, twQuery: '', twFollowing: null, twStack: [], twMenu: null });
+      render();
+      twScrollTo(0);
+    };
+  });
   page.querySelectorAll('[data-twopen]').forEach((el) => {
     el.onclick = (ev) => { ev.stopPropagation(); if (!ev.target.closest('[data-twprofile]')) openPostPage(el.dataset.twopen); };
     el.onkeydown = (ev) => { if (ev.key === 'Enter') openPostPage(el.dataset.twopen); };
@@ -3385,11 +4078,13 @@ function bindTribuneFeed(page) {
       const text = rt.value.trim();
       if (!text) return;
       rs.disabled = true; rt.disabled = true; rs.textContent = tr('Envoi…');
+      const before = new Set((state.feed.find((p) => p.id === postId)?.replies || []).map((r) => r.id));
       try {
         state = await live.replyPost(postId, replyId || null, text);
         drafts.reply = '';
         view.twReplyTo = view.twPost ? { postId: view.twPost, replyId: '' } : null;
         view.openPost = postId;
+        startDrip(state.feed.find((p) => p.id === postId), before);
         render();
       } catch (err) {
         state = await live.getState();
@@ -3401,6 +4096,27 @@ function bindTribuneFeed(page) {
   }
   page.querySelectorAll('[data-twmenu]').forEach((b) => {
     b.onclick = (ev) => { ev.stopPropagation(); view.twMenu = view.twMenu === b.dataset.twmenu ? null : b.dataset.twmenu; view.twMore = false; view.twRtMenu = null; render(); };
+  });
+  page.querySelectorAll('[data-twdelete]').forEach((b) => {
+    b.onclick = async (ev) => {
+      ev.stopPropagation();
+      const postId = b.dataset.post, replyId = b.dataset.reply || null;
+      view.twMenu = null;
+      render();
+      const ok = await kConfirm(replyId
+        ? { title: tr('Supprimer la réponse ?'), body: tr('Elle disparaîtra de Kop. C’est définitif.'), ok: tr('Supprimer') }
+        : { title: tr('Supprimer le post ?'), body: tr('Il disparaîtra de Kop avec ses réponses. C’est définitif.'), ok: tr('Supprimer') });
+      if (!ok) return;
+      try {
+        state = await live.deletePost(postId, replyId);
+        if (!replyId && view.twPost === postId) view.twPost = null;
+        if (view.twReplyTo?.postId === postId && (!replyId || view.twReplyTo.replyId === replyId)) view.twReplyTo = null;
+        render();
+        toast(replyId ? tr('Réponse supprimée.') : tr('Post supprimé.'));
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
   });
   page.querySelectorAll('[data-twshot]').forEach((b) => {
     b.onclick = (ev) => {
@@ -3426,8 +4142,11 @@ function bindTribuneFeed(page) {
       ev.stopPropagation();
       const h = b.dataset.twprofile;
       view.twMenu = null; view.twQuery = ''; view.twMore = false;
-      if (view.twAuthor && h) view.twStack = [...(view.twStack || []), { twAuthor: view.twAuthor, twFollowing: view.twFollowing, twAuthorTab: view.twAuthorTab }].slice(-10);
+      // Depuis un profil ou un post ouvert, le retour y ramène ; depuis le fil, la pile repart de zéro. Le post ouvert se
+      // ferme : il restait affiché et le profil n'apparaissait pas (2026-12-01).
+      if (h && (view.twAuthor || view.twPost)) view.twStack = [...(view.twStack || []), { twAuthor: view.twAuthor, twFollowing: view.twFollowing, twAuthorTab: view.twAuthorTab, twPost: view.twPost || null, twReplyTo: view.twReplyTo || null }].slice(-10);
       else view.twStack = [];
+      view.twPost = null; view.twReplyTo = null;
       view.twFollowing = null;
       if (!h) { view.twAuthor = null; view.twFilter = 'mine'; } else { view.twAuthor = h; view.twAuthorTab = null; view.twFilter = 'all'; }
       render();
@@ -3480,7 +4199,7 @@ function profileHeaderHtml() {
       <h1 class="tw-profile-name">${esc(prof.displayName)}${badgeHtml({ ...me0(), isMe: true })}</h1>
       <p class="tw-profile-handle">@${esc(prof.handle)}</p>
     </div>
-    ${prof.bio ? `<p class="tw-profile-bio">${linkify(prof.bio)}</p>` : ''}
+    ${prof.bio ? `<p class="tw-profile-bio">${twLinkify(prof.bio)}</p>` : ''}
     ${meta.length ? `<div class="tw-profile-meta">${meta.join('')}</div>` : ''}
     <div class="tw-profile-counts"><span>${tr('{n} abonnements', { n: `<b>${fmtCount(followingCount(prof) + Object.keys(state.follows || {}).length)}</b>` })}</span><span>${tr('{n} abonnés', { n: `<b>${fmtCount(prof.followers)}</b>` })}</span></div>
   </div>`;
@@ -3489,6 +4208,21 @@ function profileHeaderHtml() {
 // ---------- Pages profil des autres comptes ----------
 
 // Un compte du fil (auteur d'un post ou d'une réponse), ou connu de Kop.
+// Les @ du texte, cliquables : le profil du compte cité (le sien pour son propre @), seulement s'il existe sur Kop.
+// Les comptes trouvés sont gardés tant que le fil ne change pas (un fil long cite des centaines de fois).
+let twMentionMemo = { feed: null, n: -1, map: new Map() };
+function twMentionAccount(h) {
+  if (twMentionMemo.feed !== state.feed || twMentionMemo.n !== state.feed.length) twMentionMemo = { feed: state.feed, n: state.feed.length, map: new Map() };
+  const k = h.toLowerCase();
+  if (!twMentionMemo.map.has(k)) twMentionMemo.map.set(k, accountOf(h));
+  return twMentionMemo.map.get(k);
+}
+const twLinkify = (text) => linkify(text).replace(/<span class="mention">@(\w+)<\/span>/g, (m, h) => {
+  const mine = [state.profile?.handle, ...(state.profile?.formerHandles || [])].some((x) => String(x || '').toLowerCase() === h.toLowerCase());
+  const a = mine ? null : twMentionAccount(h);
+  return mine || a ? `<span class="mention" role="link" tabindex="0" data-twprofile="${mine ? '' : esc(a.handle)}">@${h}</span>` : m;
+});
+
 function accountOf(handle) {
   const h = String(handle || '').toLowerCase();
   if (!h) return null;
@@ -3607,7 +4341,7 @@ function accountHeaderHtml(a) {
       <h1 class="tw-profile-name">${esc(a.name)}${badgeHtml(a)}</h1>
       <p class="tw-profile-handle">@${esc(a.handle)}${followsMe(a.handle) ? `<span class="tw-follows-you">${tr('Te suit')}</span>` : ''}</p>
     </div>
-    ${bio ? `<p class="tw-profile-bio">${linkify(bio)}</p>` : ''}
+    ${bio ? `<p class="tw-profile-bio">${twLinkify(bio)}</p>` : ''}
     <div class="tw-profile-meta">${meta.join('')}</div>
     <div class="tw-profile-counts">${followingOf(a) ? `<button class="tw-count-link" data-twfollowing="${esc(a.handle)}">${tr('{n} abonnements', { n: `<b>${fmtCount(stats.following)}</b>` })}</button>` : `<span>${tr('{n} abonnements', { n: `<b>${fmtCount(stats.following)}</b>` })}</span>`}<span title="${esc(tr('{n} abonnés', { n: fmtNum(stats.followers) }))}">${tr('{n} abonnés', { n: `<b>${followersText(a, stats)}</b>` })}</span></div>
   </div>`;
@@ -3637,27 +4371,27 @@ function postDetailHtml(p) {
   const replying = view.twReplyTo && view.twReplyTo.postId === p.id && !view.twReplyTo.replyId;
   const ids = `data-post="${esc(p.id)}" data-reply=""`;
   const prof = p.author.isMe ? '' : p.author.handle;
-  return `<div class="tw-detail">
+  return `<div class="tw-detail">${commTagHtml(p, true)}
     <div class="tw-detail-head">
       <button class="tw-av-link" data-twprofile="${esc(prof)}" aria-label="${tr('Profil de {name}', { name: esc(p.author.name) })}">${avatar(p.author)}</button>
       <div class="tw-detail-who"><p><span class="tw-name" role="link" tabindex="0" data-twprofile="${esc(prof)}">${esc(p.author.name)}</span>${badgeHtml(p.author)}${badge ? `<span class="pill">${esc(badge)}</span>` : ''}</p><p class="tw-user">@${esc(p.author.handle)}</p></div>
-      ${p.author.isMe ? '' : followBtnHtml(p.author.handle, true)}
+      ${p.author.isMe ? '' : followBtnHtml(p.author.handle, true)}${postMenuHtml(p, ids)}
     </div>
-    <div class="tw-detail-text">${linkify(p.text)}</div>${twPollHtml(p)}
+    <div class="tw-detail-text">${twTextHtml(p, true)}</div>${twPollHtml(p)}
     ${promiseBadge(p)}
     ${p.media?.kind === 'video' ? videoHtml(p.media.path) : ''}
     ${quotedHtml(quoted)}
     ${p.likedBy?.length ? `<div class="liked-by">❤️ ${trn(p.likedBy.length, '{who} a aimé', '{who} ont aimé', { who: esc(p.likedBy.join(', ')) })}</div>` : ''}
     <p class="tw-detail-time">${esc(fullStamp(p))} · ${trn(postViews(p), '{n} vue', '{n} vues', { n: `<b>${fmtCount(postViews(p))}</b>` })}</p>
     <ul class="tw-actions tw-detail-actions">
-      <li><button class="tw-act tw-reply${replying ? ' on' : ''}" data-twreply ${ids} title="${tr('Répondre')}">${hi('chat')}${fmtCount(p.replies?.length || 0)}</button></li>
+      <li><button class="tw-act tw-reply${replying ? ' on' : ''}" data-twreply ${ids} title="${tr('Répondre')}">${hi('chat')}<span data-dripcount="${esc(p.id)}">${fmtCount(dripVisible(p))}</span></button></li>
       ${rtActionHtml(p, ids)}
       <li><button class="tw-act tw-like${p.likedByMe ? ' on' : ''}" data-twlike ${ids} title="${p.likedByMe ? tr('Retirer le j’aime') : tr('J’aime')}">${hi('heart')}${fmtCount(p.likes || 0)}</button></li>
       <li><button class="tw-act" data-twshare="${esc(p.id)}" title="${tr('Copier le post')}">${hi('share')}</button></li>
     </ul>
     ${replying ? replyBoxHtml(p.author.handle) : ''}
   </div>
-  <ul class="tw-feed tw-detail-replies" id="tw-feed">${(p.replies || []).map((r) => `<li class="tw-li">${postHtml(r, { reply: true, parent: p })}</li>`).join('')}</ul>`;
+  <ul class="tw-feed tw-detail-replies" id="tw-feed">${(p.replies || []).map((r) => `<li class="tw-li${dripHidden(r.id) ? ' tw-hold' : ''}" data-drip="${esc(r.id)}">${postHtml(r, { reply: true, parent: p })}</li>`).join('')}${dripTypingHtml(p, 'li')}</ul>`;
 }
 
 // Notifications comme sur X : j'aime et reposts de tes posts (regroupés), réponses, mentions et citations.
@@ -3672,7 +4406,7 @@ function notifications() {
       if (p.reposts) out.push({ kind: 'repost', post: p, order: base + 900 });
       if (p.likes) out.push({ kind: 'like', post: p, order: base + 950 });
     } else if (mentionsMe(p.text)) out.push({ kind: 'mention', post: p, order: base + 10 });
-    else if (quotedOf(p)?.target.author.isMe) out.push({ kind: 'quote', post: p, order: base + 10 });
+    else if (quotedOf(p)?.target?.author.isMe) out.push({ kind: 'quote', post: p, order: base + 10 });
     (p.replies || []).forEach((r, k) => {
       if (r.author.isMe) { if (r.likes) out.push({ kind: 'like', post: p, reply: r, order: base + 960 + k }); return; }
       const toMe = p.author.isMe ? (!r.replyTo || mine.includes(String(r.replyTo).toLowerCase())) : mine.includes(String(r.replyTo || '').toLowerCase());
@@ -3752,7 +4486,7 @@ function notificationHtml(n) {
     <div class="tw-notif-body">
       <div class="tw-notif-avs">${people.map((x) => avatar(x)).join('')}</div>
       <p class="tw-notif-what">${trn(total, ...what, { who })}</p>
-      <p class="tw-notif-text">${linkify(target.text)}</p>
+      <p class="tw-notif-text">${twLinkify(target.text)}</p>
     </div></li>`;
 }
 
@@ -3788,13 +4522,24 @@ function openQuoteComposer(postId, replyId) {
       <div class="tw-qc-main">
         <textarea id="tw-qc-text" rows="2" maxlength="${KOP_MAX}" placeholder="${tr('Ajouter un commentaire')}"></textarea>
         ${quotedHtml({ root, target }, { link: false })}
-        <div class="tw-qc-foot"><span class="tw-chars" id="tw-qc-chars">${charRing(0)}</span><button class="tw-btn" id="tw-qc-send" disabled>${tr('Poster')}</button></div>
-      </div></div></div></div>`;
+        <div class="tw-qc-foot"><button type="button" class="tw-form-emoji" id="tw-qc-emoji" title="${tr('Émojis')}" aria-label="${tr('Émojis')}">${hi('smile')}</button><span class="tw-chars" id="tw-qc-chars">${charRing(0)}</span><button class="tw-btn" id="tw-qc-send" disabled>${tr('Poster')}</button></div>
+      </div></div></div></div><div class="hd-pop hidden" id="tw-qc-emoji-pop"></div>`;
   document.body.appendChild(box);
   const ta = box.querySelector('#tw-qc-text'), send = box.querySelector('#tw-qc-send');
+  const emojiBtn = box.querySelector('#tw-qc-emoji'), emojiPop = box.querySelector('#tw-qc-emoji-pop');
+  bindKopEmoji(emojiBtn, emojiPop, ta);
+  const openEmoji = emojiBtn.onclick;
+  emojiBtn.onclick = (ev) => {
+    openEmoji(ev);
+    if (!emojiPop.dataset.kind) return;
+    // Au-dessus du bouton s'il y a la place, sinon en dessous ; toujours dans la fenêtre de LifeLegend.
+    const r = emojiBtn.getBoundingClientRect(), h = emojiPop.offsetHeight, w = emojiPop.offsetWidth;
+    const top = r.top - h - 8 >= 8 ? r.top - h - 8 : Math.min(innerHeight - h - 8, r.bottom + 8);
+    Object.assign(emojiPop.style, { position: 'fixed', top: `${Math.max(8, top)}px`, left: `${Math.max(8, Math.min(innerWidth - w - 8, r.left))}px`, right: 'auto', bottom: 'auto', zIndex: '5' });
+  };
   let busy = false;
   const close = () => { if (busy) return; box.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); close(); } };
+  const onKey = (ev) => { if (ev.key !== 'Escape') return; ev.preventDefault(); if (emojiPop.dataset.kind) closeKopEmoji(); else close(); };
   document.addEventListener('keydown', onKey);
   box.querySelector('[data-close]').onclick = close;
   box.onclick = (ev) => { if (ev.target === box && !ta.value.trim()) close(); };
@@ -3812,6 +4557,7 @@ function openQuoteComposer(postId, replyId) {
       mentionDir = null; // de nouveaux comptes ont pu apparaître
       Object.assign(view, { twFilter: 'all', twAuthor: null, twQuery: '', twPost: null, twFollowing: null, twStack: [] });
       view.openPost = state.feed.filter((p) => p.author.isMe).at(-1)?.id;
+      startDrip(state.feed.find((p) => p.id === view.openPost));
       render();
       twScrollTo(0);
     } catch (err) {
@@ -3976,6 +4722,109 @@ function openProfileEditor() {
   box.querySelector('[data-f="displayName"]')?.focus();
 }
 
+// ---------- Communautés ----------
+// Le blog des supporters devenu une communauté, comme sur X (sa demande du 2026-12-14, src/world/community.js) : celle de
+// son club, où il peut poster, et celles de ses anciens clubs, en lecture. Elle garde le nom du blog ; son rédacteur
+// l'administre et y publie ses posts longs.
+const TW_COMM_TABS = [['top', 'À la une'], ['recent', 'Récent'], ['about', 'À propos']];
+const commAdmin = (name) => {
+  const hit = Object.entries(state.accounts || {}).find(([, a]) => a?.name === name);
+  return { handle: hit ? hit[0] : String(name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 15), name, type: hit?.[1]?.type || 'journalist' };
+};
+function communityList() {
+  if (!state?.snapshot) return [];
+  const map = new Map();
+  const add = (name, info) => { if (name && !map.has(name)) map.set(name, { name, ...info }); };
+  if (state.localPaper?.name) add(state.localPaper.name, { current: true, admin: state.writers?.local_beat_writer || null, club: state.snapshot.club.name });
+  for (const p of [...(state.pastPapers || [])].reverse()) {
+    const season = p.clubRef != null && Object.entries(state.seasons || {}).find(([k]) => k.endsWith(`|${p.clubRef}`));
+    add(p.name, { current: false, admin: p.beatWriter || null, club: season?.[1]?.club || null });
+  }
+  for (const p of state.feed) add(p.community, { current: false, admin: null, club: null });
+  for (const c of map.values()) {
+    const posts = state.feed.filter((p) => p.community === c.name);
+    c.posts = posts;
+    c.since = posts.reduce((d, p) => (p.gameDate && (!d || p.gameDate < d) ? p.gameDate : d), null) || state.snapshot.gameDate;
+    c.adminAuthor = c.admin ? commAdmin(c.admin) : null;
+  }
+  return [...map.values()];
+}
+// Ses membres : une part des abonnés du compte du club (4 %) ; sans compte connu, d'après ce qui s'y écrit.
+function commMembers(c) {
+  const page = c.club && Object.values(state.clubPages || {}).find((p) => !p.kind && p.name === c.club);
+  const n = Number.isFinite(page?.followers) ? page.followers * 0.04 : 600 + c.posts.length * 25;
+  return Math.max(120, Math.round(n / 10) * 10);
+}
+const commDay = (iso) => fmtDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+const commOpen = () => view.twFilter === 'communities' && view.twCommunity && !view.twPost && !view.twAuthor && !view.twQuery;
+// Au-dessus d'un post de communauté, comme sur X : le nom de la communauté (sauf dans la communauté elle-même).
+const commTagHtml = (p, detail = false) => (p.community && !(commOpen() && !detail)
+  ? `<div class="tw-reposted tw-commtag"><button type="button" data-twcomm="${esc(p.community)}">${hi('users')}<span>${esc(p.community)}</span></button></div>` : '');
+// Le texte d'un post. Un post long de l'administrateur : son titre en tête ; dans le fil, le début et « Afficher plus ».
+const TW_LONG = 280;
+function twTextHtml(p, full = false) {
+  const head = p.headline ? `<span class="tw-long-head">${esc(p.headline)}</span>` : '';
+  const text = String(p.text || '');
+  if (full || !p.billet || text.length <= TW_LONG + 80) return `${head}${twLinkify(text)}`;
+  const cut = text.slice(0, text.lastIndexOf(' ', TW_LONG)).replace(/[\s,;:.]+$/, '');
+  return `${head}${twLinkify(cut)}… <button type="button" class="tw-link tw-showmore" data-twopen="${esc(p.id)}">${tr('Afficher plus')}</button>`;
+}
+const commCover = (c, cls) => { const crest = c.club ? teamEmblem(c.club) : null; return `<span class="${cls}" data-cmclub="${esc(c.club || '')}">${crest ? `<img src="${esc(crest)}" alt="">` : ''}</span>`; };
+// La page « Communautés » : la sienne, les anciennes, puis les derniers posts de toutes.
+function communitiesHtml(list) {
+  if (!list.length) return `<ul class="tw-feed" id="tw-feed"><li>${empty(tr('Pas encore de communauté'), tr('La communauté des supporters de ton club arrive avec ta prochaine synchro.'))}</li></ul>`;
+  const card = (c) => `<button type="button" class="tw-comm-card" data-twcomm="${esc(c.name)}">${commCover(c, 'tw-comm-cover')}
+    <span class="tw-comm-card-text"><b>${esc(c.name)}</b><span>${tr('{n} membres', { n: fmtCount(commMembers(c)) })} · ${c.current ? tr('Membre') : tr('Ancien membre')}</span></span></button>`;
+  const cur = list.filter((c) => c.current), old = list.filter((c) => !c.current);
+  return `<div class="tw-comms">
+    ${cur.length ? `<div class="tw-panel-title"><h2>${tr('Ta communauté')}</h2></div><div class="tw-comm-cards">${cur.map(card).join('')}</div>` : ''}
+    ${old.length ? `<div class="tw-panel-title"><h2>${tr('Anciennes communautés')}</h2></div><div class="tw-comm-cards">${old.map(card).join('')}</div>` : ''}
+    <div class="tw-panel-title"><h2>${tr('Derniers posts')}</h2></div></div>
+    <ul class="tw-feed" id="tw-feed">${tribuneFeedHtml()}</ul>`;
+}
+// Une communauté : sa bannière aux couleurs du club, ses membres, ses onglets ; la zone d'écriture dans la sienne.
+function communityPageHtml(c, me) {
+  const tab = view.twCommTab || 'recent';
+  const faces = [...new Map([...c.posts].reverse().filter((p) => !p.author.isMe).map((p) => [p.author.handle.toLowerCase(), p.author])).values()].slice(0, 4);
+  const admin = c.adminAuthor;
+  const about = `<div class="tw-comm-about">
+      <h3>${tr('Informations sur la communauté')}</h3>
+      <p>${hi('lock')}<span>${tr('Seuls les membres peuvent poster.')}</span></p>
+      ${c.club ? `<p>${hi('flag')}<span>${tr('La communauté des supporters de {club}.', { club: esc(c.club) })}</span></p>` : ''}
+      <p>${hi('calendar')}<span>${admin ? tr('Créée le {d} par {who}', { d: esc(commDay(c.since)), who: `<b>@${esc(admin.handle)}</b>` }) : tr('Créée le {d}', { d: esc(commDay(c.since)) })}</span></p>
+      ${c.current ? '' : `<p>${hi('exit')}<span>${tr('Tu l’as quittée en changeant de club.')}</span></p>`}
+      <h3>${tr('Règles')}</h3>
+      <ol class="tw-comm-rules"><li>${tr('Respecte les autres supporters.')}</li><li>${tr('Parle du club et de ses matchs.')}</li><li>${tr('Pas d’insultes, même après une défaite.')}</li></ol>
+      ${admin ? `<h3>${tr('Administrateur')}</h3></div>${twWhoHtml(admin)}` : '</div>'}`;
+  return `<div class="tw-comm">${commCover(c, 'tw-comm-banner')}
+      <div class="tw-comm-id"><h1 class="tw-comm-name">${esc(c.name)}</h1>
+        <div class="tw-comm-row"><span class="tw-comm-faces">${faces.map(avatar).join('')}</span><span class="tw-comm-count">${tr('{n} membres', { n: `<b>${fmtCount(commMembers(c))}</b>` })}</span>
+          <span class="tw-comm-state${c.current ? '' : ' off'}">${c.current ? tr('Membre') : tr('Ancien membre')}</span></div></div></div>
+    <div class="tw-tabs tw-tabs-line">${TW_COMM_TABS.map(([k, l]) => `<button class="tw-tab${tab === k ? ' active' : ''}" data-twcommtab="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>
+    ${tab === 'about' ? about : `${c.current ? composerHtml(me, tr('Poste dans la communauté')) : ''}<ul class="tw-feed" id="tw-feed">${tribuneFeedHtml()}</ul>`}`;
+}
+// Couleurs du club sur les bannières des communautés (posées en propriétés CSS : pas de style en ligne).
+function cmPaintColors() {
+  document.querySelectorAll('[data-cmclub]').forEach((el) => {
+    const c = el.dataset.cmclub && clubColors(el.dataset.cmclub);
+    if (!c) return;
+    el.style.setProperty('--cm-c1', c.primary);
+    el.style.setProperty('--cm-c2', c.secondary || c.primary);
+  });
+}
+// La zone d'écriture (accueil et communauté).
+const composerHtml = (me, placeholder) => `<div class="tw-form">${avatar(me)}
+          <div class="tw-form-main">
+            <div class="tw-form-input"><textarea id="composer" rows="1" maxlength="${KOP_MAX}" placeholder="${esc(placeholder)}">${esc(drafts.post)}</textarea>
+              <div class="mention-pop hidden" id="mention-pop"></div></div>
+            <div class="mention-warn hidden" id="mention-warn"></div>${twPollEditHtml()}
+            <div class="tw-form-foot">
+              <div class="tw-form-tools"><button type="button" class="tw-form-poll${drafts.poll ? ' on' : ''}" id="poll-btn" title="${tr(drafts.poll ? 'Retirer le sondage' : 'Ajouter un sondage')}" aria-pressed="${Boolean(drafts.poll)}">${hi('poll')}</button><button type="button" class="tw-form-emoji" id="tw-emoji-btn" title="${tr('Émojis')}" aria-label="${tr('Émojis')}">${hi('smile')}</button><div class="tw-form-icons" title="${tr('Images, GIF et lieux ne sont pas disponibles sur Kop')}">${['photo', 'gif', 'pin'].map((k) => `<span>${hi(k)}</span>`).join('')}</div><div class="hd-pop hidden" id="tw-emoji-pop"></div></div>
+              <div class="tw-form-send"><span class="tw-chars" id="chars">${charRing(drafts.post.length)}</span><button class="tw-btn" id="post-btn"${drafts.post.trim() ? '' : ' disabled'}>${tr('Poster')}</button></div>
+            </div>
+          </div>
+        </div>`;
+
 function renderTribune(page) {
   if (!state) { page.innerHTML = needSync(); return; }
   const liveMain = page.querySelector('.tw-main');
@@ -3997,14 +4846,19 @@ function renderTribune(page) {
   const notifTotal = notifications().length;
   if (notifPage) markNotificationsSeen(notifTotal);
   const unseen = unseenNotifications(notifTotal);
-  const trends = tribuneTrends();
+  const trends = twTrendsNow();
   const accounts = tribuneAccounts();
   const promises = state.promises || [];
   const nPromise = (s) => promises.filter((p) => p.status === s).length;
   const myPosts = state.feed.filter((p) => p.author.isMe).length;
   const ownPage = profile && !author && !view.twQuery;
+  // Communautés : la liste, ou celle qui est ouverte.
+  const commPage = view.twFilter === 'communities' && !openPost && !author && !view.twQuery;
+  const commList = commPage ? communityList() : [];
+  const comm = commPage && view.twCommunity ? commList.find((c) => c.name === view.twCommunity) || null : null;
+  if (commPage && view.twCommunity && !comm) view.twCommunity = null;
   const followingPage = author && view.twFollowing && view.twFollowing.toLowerCase() === author.handle.toLowerCase() && followingOf(author);
-  const title = openPost ? tr('Post') : dmAccount ? dmAccount.name : author ? author.name : ownPage ? prof.displayName : tr(TW_TITLE[view.twFilter]);
+  const title = openPost ? tr('Post') : dmAccount ? dmAccount.name : author ? author.name : ownPage ? prof.displayName : comm ? comm.name : tr(TW_TITLE[view.twFilter]);
   const authorPosts = author ? state.feed.filter((p) => !p.author.isMe && p.author.handle.toLowerCase() === author.handle.toLowerCase()).length : 0;
   // Onglet par défaut : ses posts, ou ses réponses s'il n'a fait que répondre.
   const authorReplied = author && !authorPosts && state.feed.some((p) => (p.replies || []).some((r) => !r.author.isMe && r.author.handle.toLowerCase() === author.handle.toLowerCase()));
@@ -4022,23 +4876,14 @@ function renderTribune(page) {
     ? `<div class="tw-explore">
         <div class="tw-panel-title"><h2>${tr('Tendances')}</h2></div>${trends.length ? trends.map(twTrendHtml).join('') : `<p class="tw-note">${tr('Pas encore de tendance : il faut quelques posts sur le même sujet.')}</p>`}
         <div class="tw-panel-title"><h2>${tr('Comptes')}</h2></div>${accounts.map(twWhoHtml).join('')}</div>`
-    : `${home && !author && !view.twQuery ? `<div class="tw-form">${avatar(me)}
-          <div class="tw-form-main">
-            <div class="tw-form-input"><textarea id="composer" rows="1" maxlength="${KOP_MAX}" placeholder="${tr('Quoi de neuf ?')}">${esc(drafts.post)}</textarea>
-              <div class="mention-pop hidden" id="mention-pop"></div></div>
-            <div class="mention-warn hidden" id="mention-warn"></div>${twPollEditHtml()}
-            <div class="tw-form-foot">
-              <div class="tw-form-tools"><button type="button" class="tw-form-poll${drafts.poll ? ' on' : ''}" id="poll-btn" title="${tr(drafts.poll ? 'Retirer le sondage' : 'Ajouter un sondage')}" aria-pressed="${Boolean(drafts.poll)}">${hi('poll')}</button><button type="button" class="tw-form-emoji" id="tw-emoji-btn" title="${tr('Émojis')}" aria-label="${tr('Émojis')}">${hi('smile')}</button><div class="tw-form-icons" title="${tr('Images, GIF et lieux ne sont pas disponibles sur Kop')}">${['photo', 'gif', 'pin'].map((k) => `<span>${hi(k)}</span>`).join('')}</div><div class="hd-pop hidden" id="tw-emoji-pop"></div></div>
-              <div class="tw-form-send"><span class="tw-chars" id="chars">${charRing(drafts.post.length)}</span><button class="tw-btn" id="post-btn"${drafts.post.trim() ? '' : ' disabled'}>${tr('Poster')}</button></div>
-            </div>
-          </div>
-        </div>` : ''}
+    : commPage ? (comm ? communityPageHtml(comm, me) : communitiesHtml(commList))
+    : `${home && !author && !view.twQuery ? composerHtml(me, tr('Quoi de neuf ?')) : ''}
       ${followingPage ? followingPageHtml(author) : author ? `${accountHeaderHtml(author)}<div class="tw-tabs tw-tabs-line">${TW_ACCOUNT_TABS.map(([k, l]) => `<button class="tw-tab${view.twAuthorTabEff === k ? ' active' : ''}" data-twauthortab="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>` : ''}
       ${ownPage ? `${profileHeaderHtml()}<div class="tw-tabs tw-tabs-line">${TW_PROFILE_TABS.map(([k, l]) => `<button class="tw-tab${view.twFilter === k ? ' active' : ''}" data-twfilter="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>` : ''}
       ${view.twQuery && !author && !followingPage ? searchAccountsHtml() : ''}
       ${followingPage ? '' : `${newBar}<ul class="tw-feed" id="tw-feed">${tribuneFeedHtml()}</ul>`}`;
   page.innerHTML = `
-    <div class="tw">
+    <div class="tw tw-flat">
       <header class="tw-nav"><div class="tw-nav-in">
         <div class="tw-nav-top">
           <button class="tw-navitem tw-logo" data-twnav="all" title="Kop"><span class="ll-sitemark ll-wordmark">Kop</span></button>
@@ -4051,7 +4896,7 @@ function renderTribune(page) {
           <span class="tw-account-more">${hi('ellipsis')}</span></div>
       </div></header>
       <main class="tw-main">
-        <div class="tw-header${home && !openPost && !author && !view.twQuery ? ' tw-header-home' : ''}"><div class="tw-header-in">${openPost || author || view.twQuery || dmAccount ? `<button class="tw-iconbtn tw-back" data-twback aria-label="${tr('Revenir au fil')}">${hi('back')}</button>` : ''}<div class="tw-header-title"${dmAccount ? ` role="link" tabindex="0" data-twprofile="${esc(dmAccount.handle)}"` : ''}><h2>${esc(title)}</h2>${sub ? `<p class="tw-header-sub">${sub}</p>` : ''}</div></div>
+        <div class="tw-header${home && !openPost && !author && !view.twQuery ? ' tw-header-home' : ''}"><div class="tw-header-in">${openPost || author || view.twQuery || dmAccount || comm ? `<button class="tw-iconbtn tw-back" data-twback aria-label="${tr('Revenir au fil')}">${hi('back')}</button>` : ''}<div class="tw-header-title"${dmAccount ? ` role="link" tabindex="0" data-twprofile="${esc(dmAccount.handle)}"` : ''}><h2>${esc(title)}</h2>${sub ? `<p class="tw-header-sub">${sub}</p>` : ''}</div></div>
           ${notifPage ? `<div class="tw-tabs">${TW_NOTIF_TABS.map(([k, l]) => `<button class="tw-tab${(view.twNotifTab || 'all') === k ? ' active' : ''}" data-twnotiftab="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>` : ''}
           ${home && !openPost && !author && !view.twQuery ? `<div class="tw-tabs">${TW_TABS.map(([k, l]) => `<button class="tw-tab${view.twFilter === k ? ' active' : ''}" data-twfilter="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>` : ''}${newPill}</div>
         ${mainBody}
@@ -4079,7 +4924,7 @@ function renderTribune(page) {
     if (k === view.twFilter && TW_HOME.has(k) && !view.twAuthor && !view.twPost && !view.twQuery && held.length) { revealNewPosts(); return; }
     view.twMore = false; view.twMenu = null;
     if (view.twPost) view.twReplyTo = null;
-    view.twFilter = k; view.twAuthor = null; view.twQuery = ''; view.twPost = null; view.twFollowing = null; view.twStack = []; view.twDm = null; view.twDmNew = false; view.twDmBack = null;
+    view.twFilter = k; view.twAuthor = null; view.twQuery = ''; view.twPost = null; view.twFollowing = null; view.twStack = []; view.twDm = null; view.twDmNew = false; view.twDmBack = null; view.twCommunity = null;
     render();
     twScrollTo(0);
   };
@@ -4087,6 +4932,8 @@ function renderTribune(page) {
   // Retour : d'abord de la page du post vers là d'où on venait, sinon vers le fil.
   page.querySelectorAll('[data-twback]').forEach((b) => {
     b.onclick = () => {
+      // D'une communauté vers la liste des communautés.
+      if (commOpen()) { view.twCommunity = null; render(); twScrollTo(0); return; }
       if (view.twFilter === 'messages' && view.twDm) {
         const from = view.twDmBack;
         Object.assign(view, { twDm: null, twDmBack: null }, from ? { twAuthor: from, twFilter: 'all' } : {});
@@ -4110,6 +4957,7 @@ function renderTribune(page) {
     b.onclick = (ev) => { ev.stopPropagation(); view.twFollowing = b.dataset.twfollowing; render(); twScrollTo(0); };
   });
   page.querySelectorAll('[data-twnotiftab]').forEach((b) => { b.onclick = () => { view.twNotifTab = b.dataset.twnotiftab; render(); }; });
+  page.querySelectorAll('[data-twcommtab]').forEach((b) => { b.onclick = () => { view.twCommTab = b.dataset.twcommtab; render(); }; });
   page.querySelectorAll('[data-twauthortab]').forEach((b) => { b.onclick = () => { view.twAuthorTab = b.dataset.twauthortab; render(); }; });
   page.querySelectorAll('[data-twtoggle]').forEach((b) => { b.onclick = () => { view[b.dataset.twtoggle] = !view[b.dataset.twtoggle]; render(); }; });
   $('#tw-more-btn').onclick = (ev) => { ev.stopPropagation(); view.twMore = !view.twMore; view.twMenu = null; render(); };
@@ -4146,7 +4994,7 @@ function renderTribune(page) {
     if (view.twFilter === 'explore' || view.twFilter === 'messages') view.twFilter = 'all';
     showPop();
     const feed = $('#tw-feed');
-    if (feed) { feed.innerHTML = tribuneFeedHtml(); bindTribuneFeed(page); }
+    if (feed) { feed.innerHTML = tribuneFeedHtml(); bindTribuneFeed(page); twWatchMore(page); }
   };
   search.onfocus = showPop;
   search.onblur = () => setTimeout(() => pop.classList.add('hidden'), 150);
@@ -4155,6 +5003,7 @@ function renderTribune(page) {
     if (ev.key === 'Escape') { view.twQuery = ''; render(); }
   };
   bindTribuneFeed(page);
+  twWatchMore(page);
   bindDms(page);
   page.querySelectorAll('#tw-newbar, #tw-newpill').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); revealNewPosts(); }; });
   syncNewPill();
@@ -4205,11 +5054,12 @@ function renderTribune(page) {
     confirmUnknown = false;
     btn.disabled = true; ta.disabled = true; btn.textContent = tr('Quelqu’un écrit…');
     try {
-      state = await live.post(text, null, poll);
+      state = await live.post(text, null, poll, Boolean(commOpen()));
       drafts.post = '';
       drafts.poll = null;
       mentionDir = null; // de nouveaux comptes ont pu apparaître
       view.openPost = state.feed.filter((p) => p.author.isMe).at(-1)?.id;
+      startDrip(state.feed.find((p) => p.id === view.openPost));
       render();
     } catch (err) {
       state = await live.getState();
@@ -4223,19 +5073,24 @@ function renderTribune(page) {
 const dmOf = (handle) => (state.dms || []).find((t) => t.handle.toLowerCase() === String(handle).toLowerCase()) || null;
 const dmUnread = () => (state.dms || []).filter((t) => t.unread).length;
 // Bouton sur un profil : ses coéquipiers du moment et les supporters (le moteur revérifie).
-const canDm = (a) => ['fan', 'rival'].includes(a.type) || (a.type === 'player' && (state.snapshot?.rosters?.mine || []).includes(a.name));
+const canDm = (a) => ['fan', 'rival'].includes(a.type) || (a.type === 'player' && (a.verified || (state.snapshot?.rosters?.mine || []).includes(a.name)));
 let dmDir = null;
+// Joueurs du monde trouvés par la recherche (au moins 3 lettres), et celui qu'il a choisi avant son premier message.
+let dmPlayers = [], dmPlayersQ = '';
+const dmPicked = new Map();
 
 const dmRowHtml = (a, last = null) => `<button class="tw-dm-row${a.unread ? ' unread' : ''}" data-twdm="${esc(a.handle)}">${avatar(a)}
   <span class="tw-dm-text"><span class="tw-dm-head"><span class="tw-who-name"><span>${esc(a.name)}</span>${badgeHtml(a)}</span><span class="tw-who-user">@${esc(a.handle)}</span>${last ? `<span class="tw-dm-date">${esc(fmtDate(last.gameDate, { day: 'numeric', month: 'short' }))}</span>` : ''}</span>
-  ${last ? `<span class="tw-dm-last">${last.who === 'me' ? `${tr('Toi :')} ` : ''}${esc(last.text)}</span>` : ''}</span>${a.unread ? '<span class="tw-dm-dot"></span>' : ''}</button>`;
+  ${last ? `<span class="tw-dm-last">${last.who === 'me' ? `${tr('Toi :')} ` : ''}${esc(last.text)}</span>` : a.team ? `<span class="tw-dm-last">${esc(a.team)}</span>` : ''}</span>${a.unread ? '<span class="tw-dm-dot"></span>' : ''}</button>`;
 
 function dmFoundHtml(query = '') {
   if (!dmDir) return '';
   const q = plainText(query).trim();
   const found = dmDir.filter((c) => !q || plainText(`${c.name} @${c.handle}`).includes(q));
   const group = (title, list) => (list.length ? `<div class="tw-panel-title"><h2>${title}</h2></div>${list.slice(0, q ? 20 : 40).map((c) => dmRowHtml(c)).join('')}` : '');
-  const html = group(tr('Coéquipiers'), found.filter((c) => c.kind === 'teammate')) + group(tr('Supporters'), found.filter((c) => c.kind === 'fan'));
+  const players = q.length >= 3 && plainText(dmPlayersQ).trim() === q ? dmPlayers : [];
+  const html = group(tr('Coéquipiers'), found.filter((c) => c.kind === 'teammate')) + group(tr('Supporters'), found.filter((c) => c.kind === 'fan')) + group(tr('Joueurs'), players);
+  if (!html && q.length > 0 && q.length < 3) return `<p class="tw-note tw-dm-none">${tr('Tape au moins 3 lettres pour chercher un joueur.')}</p>`;
   return html || `<p class="tw-note tw-dm-none">${tr('Aucun compte trouvé.')}</p>`;
 }
 
@@ -4243,24 +5098,26 @@ function dmPageHtml() {
   if (view.twDm) return dmThreadHtml(view.twDm);
   const threads = [...(state.dms || [])].filter((t) => t.messages.length).sort((a, b) => (b.messages.at(-1).at || 0) - (a.messages.at(-1).at || 0));
   return `<div class="tw-dm-bar"><button class="tw-btn tw-btn-sm${view.twDmNew ? ' tw-btn-outline' : ''}" id="tw-dm-new">${view.twDmNew ? tr('Fermer') : tr('Nouveau message')}</button></div>
-    ${view.twDmNew ? `<div class="tw-dm-picker"><div class="tw-dm-search"><input type="search" id="tw-dm-q" placeholder="${tr('Rechercher un coéquipier ou un supporter')}" autocomplete="off"></div><div id="tw-dm-found">${dmFoundHtml()}</div></div>` : ''}
+    ${view.twDmNew ? `<div class="tw-dm-picker"><div class="tw-dm-search"><input type="search" id="tw-dm-q" placeholder="${tr('Rechercher un coéquipier, un supporter ou un joueur')}" autocomplete="off"></div><div id="tw-dm-found">${dmFoundHtml()}</div></div>` : ''}
     ${threads.length ? threads.map((t) => dmRowHtml(t, t.messages.at(-1))).join('') : view.twDmNew ? '' : empty(tr('Aucun message'), tr('Écris à un coéquipier ou à un supporter. Ce qui se dit ici reste entre vous : ni la presse ni Kop n’en sauront rien.'))}`;
 }
 
 function dmThreadHtml(handle) {
   const t = dmOf(handle);
-  const a = accountOf(handle) || t || { handle, name: handle, type: 'fan' };
+  const a = accountOf(handle) || t || dmPicked.get(handle.toLowerCase()) || { handle, name: handle, type: 'fan' };
   const pending = view.twDmPending === handle.toLowerCase();
+  const seen = !pending && t?.kind === 'player' && t.seenOn && t.seenOn === state.snapshot?.gameDate && t.messages.at(-1)?.who === 'me';
   let day = null;
   const msgs = (t?.messages || []).map((m) => {
     const sep = m.gameDate !== day ? `<div class="tw-dm-day">${esc(fmtDate(m.gameDate, { day: 'numeric', month: 'long', year: 'numeric' }))}</div>` : '';
     day = m.gameDate;
     return `${sep}<div class="tw-dm-msg${m.who === 'me' ? ' me' : ''}">${esc(m.text)}</div>`;
   }).join('');
-  const waiting = !pending && t && !t.closed && t.messages.at(-1)?.who === 'me';
+  const waiting = !pending && !seen && t && !t.closed && t.messages.at(-1)?.who === 'me';
   return `<div class="tw-dm-thread">
     <p class="tw-dm-private">${hi('envelope')}<span>${tr('Entre vous : ni la presse ni Kop n’en sauront rien.')}</span></p>
     <div class="tw-dm-msgs">${msgs}${pending ? `<div class="tw-dm-msg tw-dm-typing">${tr('Quelqu’un écrit…')}</div>` : ''}</div>
+    ${seen ? `<p class="tw-note tw-dm-wait">${esc(tr('Vu. {name} n’a pas répondu : retente plus tard dans ta carrière.', { name: a.name }))}</p>` : ''}
     ${waiting ? `<p class="tw-note tw-dm-wait">${esc(tr('{name} n’a pas encore répondu.', { name: a.name }))} <button class="tw-link" id="tw-dm-retry">${tr('Réessayer')}</button></p>` : ''}
     ${t?.closed ? `<p class="tw-note tw-dm-wait">${esc(tr('{name} ne répond plus à tes messages.', { name: a.name }))}</p>` : `<div class="tw-dm-compose"><textarea id="tw-dm-text" rows="1" maxlength="1000" placeholder="${tr('Écris ton message…')}"${pending ? ' disabled' : ''}>${esc(drafts.dm[handle.toLowerCase()] || '')}</textarea><button class="tw-btn" id="tw-dm-send"${pending || !(drafts.dm[handle.toLowerCase()] || '').trim() ? ' disabled' : ''}>${tr('Envoyer')}</button></div>`}
   </div>`;
@@ -4270,6 +5127,8 @@ function bindDms(page) {
   page.querySelectorAll('[data-twdm]').forEach((b) => {
     b.onclick = (ev) => {
       ev.stopPropagation();
+      const pickedP = dmPlayers.find((p) => p.handle === b.dataset.twdm);
+      if (pickedP) dmPicked.set(pickedP.handle.toLowerCase(), pickedP);
       Object.assign(view, { twDmBack: view.twAuthor || null, twFilter: 'messages', twDm: b.dataset.twdm, twDmNew: false, twAuthor: null, twPost: null, twQuery: '', twFollowing: null, twStack: [] });
       render();
       twScrollTo(1e9);
@@ -4285,7 +5144,14 @@ function bindDms(page) {
     };
   }
   const q = $('#tw-dm-q');
-  if (q) q.oninput = () => { $('#tw-dm-found').innerHTML = dmFoundHtml(q.value); bindDms($('#tw-dm-found')); };
+  if (q) q.oninput = () => {
+    const show = () => { $('#tw-dm-found').innerHTML = dmFoundHtml(q.value); bindDms($('#tw-dm-found')); };
+    show();
+    const asked = q.value;
+    if (plainText(asked).trim().length < 3) return;
+    clearTimeout(q._dmT);
+    q._dmT = setTimeout(() => live.dmSearch(asked).then((list) => { if (q.value !== asked) return; dmPlayers = list || []; dmPlayersQ = asked; show(); }).catch(() => {}), 250);
+  };
   const handle = view.twDm;
   if (!handle || view.twFilter !== 'messages') return;
   if (dmOf(handle)?.unread) live.readDm(handle).then((s) => { state = s; render(); }).catch(() => {});
@@ -4296,7 +5162,7 @@ function bindDms(page) {
     if (text) {
       const t = dmOf(handle);
       if (t) t.messages.push({ who: 'me', text, gameDate: state.snapshot.gameDate });
-      else state.dms = [...(state.dms || []), { ...(accountOf(handle) || { handle, name: handle, type: 'fan' }), messages: [{ who: 'me', text, gameDate: state.snapshot.gameDate }] }];
+      else state.dms = [...(state.dms || []), { ...(accountOf(handle) || dmPicked.get(key) || { handle, name: handle, type: 'fan' }), messages: [{ who: 'me', text, gameDate: state.snapshot.gameDate }] }];
     }
     render();
     twScrollTo(1e9);
@@ -4743,7 +5609,7 @@ function redirectBlock(a, v) {
   const lastHtml = last ? `<p class="fineprint">${esc(tr('Dernière réorientation : {from} → {to}, le {d}.', { from: last.from || '?', to: last.to, d: fmtDate(last.on, { day: 'numeric', month: 'long', year: 'numeric' }) }))}</p>` : '';
   // Expérimental : seulement si le joueur l'a activé dans les réglages (LifeLegend modifie alors la sauvegarde).
   if (!settings?.offerRedirect || !offers.length || !targets.length) return lastHtml;
-  const options = targets.map((c) => `<option value="${c.ref}">${esc(c.team)} · ${esc(tr(c.role))}${c.league ? ` · ${esc(c.league)}` : ''}</option>`).join('');
+  const options = targets.map((c) => `<option value="${c.ref}">${esc(c.team)} · ${esc(tr(c.role))}${c.starter != null ? ` · ${esc(tr('titulaire {p}', { p: pct(c.starter) }))}` : ''}${c.league ? ` · ${esc(c.league)}` : ''}</option>`).join('');
   return `<h4 class="ds-sub">${tr('Réorienter une offre')}</h4>
     <p class="fineprint">${esc(tr('Tu veux partir : {agent} fait jouer ses contacts. Une vraie offre reçue dans le jeu devient celle d’un club de ton choix, aux mêmes conditions (salaire, contrat, date limite). LifeLegend modifie ta sauvegarde : sauvegarde et quitte le jeu avant. Une copie est gardée.', { agent: agentFirst() }))}</p>
     ${offers.map((o) => `<div class="ds-redirect"><span><b>${esc(o.club)}</b><small>${esc(euros(o.salary))}</small></span>
@@ -4980,7 +5846,7 @@ function dossierPage() {
     const asked = a.request?.club === c.team;
     return `<article class="ds-tc${asked ? ' asked' : ''}" data-dsclub="${esc(c.team)}">
       <div class="ds-tc-band">${dsRoute(club, c.team)}${c.chance != null ? ibRing(c.chance) : ''}</div>
-      <div class="ds-tc-body"><b>${esc(c.team)}</b>${c.league ? `<span>${esc(c.league)}</span>` : ''}${c.role ? `<em>${esc(tr(c.role))}</em>` : ''}</div>
+      <div class="ds-tc-body"><b>${esc(c.team)}</b>${c.league ? `<span>${esc(c.league)}</span>` : ''}${c.role ? `<em>${esc(tr(c.role))}</em>` : ''}${c.starter != null ? `<small class="ds-tc-start">${esc(tr('Place de titulaire : {p}', { p: pct(c.starter) }))}</small>` : ''}</div>
       ${asked ? `<div class="ds-tc-foot"><div><b>${tr('Demande en cours')}</b><small>${esc(tr('demande faite le {d}', { d: fmtDate(a.request.on, { day: 'numeric', month: 'long', year: 'numeric' }) }))} · ${tr('en attente de la réponse du club')}</small></div><button class="btn" data-request="">${tr('Annuler')}</button></div>`
     : a.stance === 'leave' && !a.request ? `<div class="ds-tc-foot"><button class="btn primary" data-request="${esc(c.team)}">${tr('J’ai fait la demande')}</button></div>` : ''}
     </article>`;
@@ -5114,7 +5980,7 @@ function bindDossierSheet(page, root) {
   }
   root.querySelectorAll('[data-gpct]').forEach((i) => { i.style.width = `${i.dataset.gpct}%`; });
   const inf = root.querySelector('[data-dcinf]');
-  if (inf) inf.onclick = () => page.querySelector('[data-sminfluence]')?.click();
+  if (inf) inf.onclick = () => go('influence');
 }
 // Les couleurs des écussons, posées à mesure qu'elles arrivent.
 function dsPaintColors() {
@@ -5214,7 +6080,7 @@ const IB_STYLE = [
   ['Style défensif', ['Pressing attaquants', 'Défense totale']], ['Zone de pressing', ['Centre', 'Écarté']], ['Pressing constant', ['Agressif', 'Prudent']],
 ];
 // Les consignes qui changent, avec leur nouvelle valeur (« Jeu de possession, Défense totale »).
-const styleChanges = (values, previous) => (Array.isArray(values) ? IB_STYLE.flatMap(([, vals], i) => (previous && previous[i] === values[i] ? [] : [tr(vals[values[i]])])).join(', ') : '');
+const styleChanges = (values, previous) => (Array.isArray(values) ? values.flatMap((x, i) => (previous && previous[i] === x ? [] : [i < IB_STYLE.length ? tr(IB_STYLE[i][1][x]) : `${tr(IB_SLIDERS[i - IB_STYLE.length][0])} ${x}/10`])).join(', ') : '');
 const INF_STATUS = { waiting: 'En attente du mercato', ready: 'Prête à écrire', applied: 'Écrite dans ta sauvegarde', confirmed: 'Gardée par le jeu', reverted: 'Pas gardée par le jeu', expired: 'Expirée', cancelled: 'Annulée' };
 const INF_REASON = {
   same: 'C’est déjà le plan de jeu du club.', cooldown: 'Tu as fait une demande de ce genre il y a peu : laisse passer quelques semaines.', pending: 'Une décision de ce genre est déjà en cours.',
@@ -5225,6 +6091,7 @@ const INF_REASON = {
   squad_big: 'l’effectif est déjà chargé', in_form: 'tu es en forme', out_of_form: 'ta forme n’est pas bonne', average_form: 'ta forme est moyenne', long_contract: 'ton contrat court encore plus de trois ans',
   thin_position: 'ton club manque de joueurs à ce poste', deep_position: 'ton club a déjà du monde à ce poste',
   contract_ending: 'ton contrat se termine bientôt', low_influence: 'tu n’as pas encore assez de poids dans le vestiaire',
+  tactician: 'ton entraîneur est un tacticien : il tient à son plan',
   same_style: 'Ce sont déjà les consignes de l’équipe.', winning_style: 'l’équipe gagne avec ses consignes actuelles', recent_style_change: 'les consignes viennent de changer',
 };
 // Formation : le nom affiché par le jeu d'abord (celui du plan de jeu), le nom courant ensuite s'il diffère.
@@ -5289,6 +6156,7 @@ function ibLineup(d, f) {
   return slots.flatMap((s, i) => (out[i] ? [{ ...out[i], ...s }] : []));
 }
 // Les jetons gardent leur joueur d'un système à l'autre : ils glissent à leur nouvelle place, les sortants s'effacent.
+// Terrain en traits, vu en entier, attaque vers le haut (ses captures « Tactics ») : photo, poste, nom.
 function ibPaintPitch(page, d, f) {
   const field = page.querySelector('.ib-xi');
   if (!field) return;
@@ -5299,18 +6167,16 @@ function ibPaintPitch(page, d, f) {
     if (el) old.delete(String(t.id));
     else {
       el = document.createElement('div');
-      el.className = `ib-token${t.me ? ' me' : ''}`;
+      el.className = `ib-tok${t.me ? ' me' : ''}`;
       el.dataset.id = t.id;
       el.title = t.me ? t.name : `${t.name} · ${tr('temps de jeu {p}', { p: pct(t.share) })}`;
-      el.innerHTML = `<span>${faceIn(t.name, fbInitials(t.name))}</span><b><em>${esc(ibShort(t.name))}</em><i></i></b>`;
+      el.innerHTML = `<span class="ib-tok-face">${faceIn(t.name, fbInitials(t.name))}</span><b></b><small>${esc(t.me ? tr('Toi') : ibShort(t.name))}</small>`;
       if (!t.me) { el.tabIndex = 0; el.setAttribute('role', 'button'); el.onclick = () => ibOpenPlayer(page, d, t.id); el.onkeydown = (ev) => { if (ev.key === 'Enter') ibOpenPlayer(page, d, t.id); }; }
       field.appendChild(el);
     }
-    el.querySelector('i').textContent = posLabel(t.role);
-    el.classList.toggle('tight', lineup.filter((o) => o.x === t.x).length >= 5);
-    // Le terrain est plus étroit que long : la ligne prend un peu plus de largeur, cinq défenseurs tiennent côte à côte.
-    el.style.left = `${50 + (t.y - 50) * 1.1}%`;
-    el.style.top = `${7 + (100 - t.x) * 0.86}%`;
+    el.querySelector('b').textContent = posLabel(t.role);
+    el.style.left = `${50 + (t.y - 50) * 1.12}%`;
+    el.style.top = `${96 - t.x * 0.96}%`;
   });
   old.forEach((el) => { el.classList.add('out'); setTimeout(() => el.remove(), 300); });
 }
@@ -5336,9 +6202,11 @@ function ibShow(page, d) {
   const ask = page.querySelector('[data-infformation]');
   if (ask) ask.disabled = !chosen || Boolean(chosen.assess.blocked);
   const tag = page.querySelector('.ib-tag');
-  tag.classList.toggle('prev', Boolean(chosen));
-  tag.firstElementChild.textContent = chosen ? tr('Aperçu') : tr('Plan de jeu actuel');
-  tag.lastElementChild.textContent = (chosen || d.formation)?.gameName || '—';
+  if (tag) {
+    tag.classList.toggle('prev', Boolean(chosen));
+    tag.firstElementChild.textContent = chosen ? tr('Aperçu') : tr('Plan de jeu actuel');
+    tag.lastElementChild.textContent = (chosen || d.formation)?.gameName || '—';
+  }
   ibPaintPitch(page, d, chosen || d.formation);
 }
 
@@ -5350,64 +6218,326 @@ const ibCode = (x) => (x.role !== null && x.role !== undefined ? posLabel(POS_CO
 const ibNote = (st) => (st?.avgRating ? fmtNote(st.avgRating) : '—');
 const ibLine = () => IB_LINES.find(([k]) => k === view.infLine) || IB_LINES[0];
 const ibLineList = (d) => { const roles = ibLine()[2]; return d.squad.filter((x) => !roles || roles.includes(x.role)); };
-const ibPicked = (d) => d.squad.find((x) => x.id === view.infPlayer) || ibLineList(d)[0] || d.squad[0] || null;
+const ibPicked = (d) => (view.infPlayer == null || view.infPlayer === 'me' ? null : d.squad.find((x) => x.id === view.infPlayer) || null);
 const ibNameHtml = (name) => { const w = String(name).trim().split(/\s+/), last = w.pop(); return `${w.length ? `<span>${esc(w.join(' '))}</span>` : ''}<b>${esc(last)}</b>`; };
-function ibCardsHtml(d) {
-  const picked = ibPicked(d);
-  return ibLineList(d).map((x) => {
-    const st = ibStatsOf(x);
-    return `<button type="button" class="ib-pcard${x === picked ? ' on' : ''}" data-infplayer="${x.id}"><span class="ib-pcut">${faceIn(x.name, fbInitials(x.name))}</span>
-      <span class="ib-pid"><span class="ib-pname">${ibNameHtml(x.name)}</span>
-        <span class="ib-pfacts"><span><small>${tr('Matchs')}</small><b>${st?.apps ?? 0}</b></span><span><small>${tr('Note')}</small><b>${ibNote(st)}</b></span><span><small>${tr('Temps de jeu')}</small><b>${pct(x.share)}</b></span></span></span>
-      <i class="ib-pcode">${esc(ibCode(x))}</i></button>`;
-  }).join('') || `<p class="fineprint">${tr('Aucun joueur à ce poste.')}</p>`;
+// L'effectif en liste (sa capture « Player ») : toi d'abord, puis le onze probable, puis les autres ; la barre dit la ligne.
+const ibByRole = (a, b) => (a.role ?? 99) - (b.role ?? 99) || b.share - a.share;
+const ibMeRole = () => { const i = POS_CODES.indexOf(state.snapshot.player.profile?.position); return i >= 0 ? i : null; };
+function ibListHtml(d) {
+  const picked = ibPicked(d), me = state.snapshot.player;
+  const xi = new Set(ibLineup(d, d.formation).filter((t) => !t.me).map((t) => t.id));
+  const all = [...d.squad].sort(ibByRole);
+  const row = (x) => `<button type="button" class="ib-li${ibLn(x.role) ? ` ln-${ibLn(x.role)}` : ''}${picked === x ? ' on' : ''}" data-infplayer="${x.id}"><span class="ib-li-t"><b>${esc(x.name)}</b><small>${esc(ibCode(x))} · ${esc(tr('temps de jeu {p}', { p: pct(x.share) }))}</small></span>${ibFace(x.name)}</button>`;
+  const group = (title, list) => (list.length ? `<h4 class="ib-li-h">${esc(title)}</h4>${list.map(row).join('')}` : '');
+  const meLn = ibLn(ibMeRole());
+  return `<h4 class="ib-li-h">${tr('Toi')}</h4>
+    <button type="button" class="ib-li me${meLn ? ` ln-${meLn}` : ''}${picked ? '' : ' on'}" data-infplayer="me"><span class="ib-li-t"><b>${esc(me.name)}</b><small>${esc(posLabel(me.profile?.position) || '')}</small></span>${ibFace(me.name)}</button>
+    ${group(tr('Onze probable'), all.filter((x) => xi.has(x.id)))}${group(tr('Le reste de l’effectif'), all.filter((x) => !xi.has(x.id)))}`;
 }
+// Le tableau de l'Aperçu (sa capture « Overview ») : une ligne par coéquipier, rangés par poste, la barre de couleur dit la ligne.
+function ibTableHtml(d) {
+  const rows = [...d.squad].sort(ibByRole);
+  const rat = (st) => (!st?.avgRating ? '' : st.avgRating >= 7 ? ' hi' : st.avgRating >= 6 ? ' mid' : ' lo');
+  return `<div class="ib-tbl-wrap"><table class="ib-tbl"><thead><tr><th>${tr('Poste')}</th><th>${tr('Joueur')}</th><th>${tr('Matchs')}</th><th>${tr('Tit.')}</th><th>${tr('Minutes')}</th><th>${tr('Buts')}</th><th>${tr('Passes D.')}</th><th>${tr('Note')}</th><th>${tr('Temps de jeu')}</th></tr></thead><tbody>
+    ${rows.map((x) => {
+    const st = ibStatsOf(x);
+    return `<tr class="${ibLn(x.role) ? `ln-${ibLn(x.role)}` : ''}" data-infrow="${x.id}" tabindex="0"><td class="c-pos"><b>${esc(ibCode(x))}</b><small>${esc(x.role !== null && x.role !== undefined ? tr(INF_POS[x.role]) : '')}</small></td>
+      <td><span class="ib-tbl-who">${ibFace(x.name)}<b>${esc(x.name)}</b></span></td><td>${st?.apps ?? 0}</td><td>${x.starts}</td><td>${fmtNum(st?.minutes ?? 0)}</td><td>${st?.goals ?? 0}</td><td>${st?.assists ?? 0}</td>
+      <td><span class="ib-rat${rat(st)}">${ibNote(st)}</span></td><td class="c-share"><span class="ib-share"><i data-pct="${x.share}"></i></span><small>${pct(x.share)}</small></td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+// Une jauge en segments (ses captures) : « heat » va du vert au rouge selon l'intensité, « gold » suit l'accent.
+const ibMeter = (level, max = 5, tone = 'heat') => `<span class="ib-mt">${Array.from({ length: max }, (_, i) => `<i${i < level ? ` class="h${tone === 'heat' ? Math.max(1, Math.round((level / max) * 5)) : 0}"` : ''}></i>`).join('')}</span>`;
+// Un anneau sans texte, pour les chiffres posés à côté.
+const ibDial = (n) => `<svg class="ib-dial" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="14"/><circle class="v" cx="18" cy="18" r="14" pathLength="100" stroke-dasharray="${Math.max(0, Math.min(100, n || 0))} 100" transform="rotate(-90 18 18)"/></svg>`;
+// La fiche d'un coéquipier (sa capture « Player ») ; la tienne, c'est ta place dans l'équipe.
 function ibSheetHtml(d, x) {
-  if (!x) return '';
+  if (!x) return ibPlace(d) || `<p class="ib-empty">${tr('Pas encore assez de matchs avec ton club pour le dire (3 au minimum).')}</p>`;
   const s = state.snapshot, st = ibStatsOf(x);
   const games = (s.fixtures || []).filter((f) => f.played && (f.home === s.club.name || f.away === s.club.name)).length;
-  const most = Math.max(1, ...(s.squad || []).map((p) => p.goals + p.assists));
-  const gp = (st?.goals || 0) + (st?.assists || 0);
-  const bar = (label, text, n) => `<div class="ib-sb"><div><span>${esc(label)}</span><b>${esc(text)}</b></div><span class="ib-sb-t"><i class="${n >= 70 ? 'hi' : n >= 45 ? 'mid' : 'lo'}" data-pct="${Math.max(0, Math.min(100, n))}"></i></span></div>`;
-  const odds = (label, a, none) => (a && !a.blocked ? bar(label, pct(a.chance), a.chance) : `<div class="ib-sb off"><div><span>${esc(label)}</span><small>${esc(a ? tr(INF_REASON[a.blocked] || INF_REASON.unknown) : none)}</small></div></div>`);
   const line = x.role !== null && x.role !== undefined ? tr(INF_POS[x.role]) : '';
+  const lvl = (n) => Math.max(0, Math.min(5, Math.round(n / 20)));
+  const stat = (icon, label, value, n) => `<div class="ib-tcard"><span class="ib-tcard-ico">${hi(icon)}</span><b>${esc(label)}</b><span class="ib-tcard-v">${esc(value)}</span>${ibMeter(lvl(n), 5, 'gold')}</div>`;
+  const ask = (kind, title, a, none, label, off) => `<div class="ib-ask2${!a || a.blocked || off ? ' off' : ''}"><div><b>${esc(title)}</b><small>${esc(!a ? none : a.blocked ? tr(INF_REASON[a.blocked] || INF_REASON.unknown) : tr('{p} de chances', { p: pct(a.chance) }))}</small></div>${a && !a.blocked ? ibDial(a.chance) : ''}<button type="button" class="btn${kind === 'keep' ? ' primary' : ''}" data-infsheet="${kind}"${!a || a.blocked || off ? ' disabled' : ''}>${esc(label)}</button></div>`;
   const noSale = tr('Aucun club intéressé pour l’instant.');
-  return `<div class="ib-sheet-top"><span class="ib-sheet-cut">${faceIn(x.name, fbInitials(x.name))}</span>
-      <div class="ib-sheet-id"><span class="ib-eyebrow">${esc(line)}</span><h3>${ibNameHtml(x.name)}</h3>
-        <div class="ib-sheet-facts"><span><small>${tr('Matchs')}</small><b>${st?.apps ?? 0}</b></span><span><small>${tr('Minutes')}</small><b>${st?.minutes ?? 0}</b></span><span><small>${tr('Poste')}</small><b>${esc(ibCode(x))}</b></span></div></div></div>
-    <div class="ib-sheet-body">
-      ${bar(tr('Temps de jeu'), pct(x.share), x.share)}
-      ${bar(tr('Titularisations'), games ? `${x.starts} / ${games}` : String(x.starts), games ? (x.starts / games) * 100 : 0)}
-      ${bar(tr('Note moyenne'), ibNote(st), st?.avgRating ? st.avgRating * 10 : 0)}
-      ${bar(tr('Buts + passes'), String(gp), (gp / most) * 100)}
-      ${odds(tr('Chances de le retenir'), x.keep, '')}
-      ${odds(tr('Chances de le faire partir'), x.sale, noSale)}
-      <div class="ib-sheet-acts"><button type="button" class="btn primary" data-infsheet="keep"${!x.keep || x.keep.blocked ? ' disabled' : ''}>${tr('Retenir ce joueur')}</button><button type="button" class="btn" data-infsheet="sale"${!x.sale || x.sale.blocked || !d.saleTargets.length ? ' disabled' : ''}>${tr('Demander son départ')}</button></div>
-    </div>`;
+  return `<div class="ib-pd">
+    <div class="ib-pd-head"><span class="ib-pd-face">${faceIn(x.name, fbInitials(x.name))}</span><div><h3>${esc(x.name)}</h3><span class="ib-sub">${esc([line, ibCode(x)].filter(Boolean).join(' · '))}</span></div></div>
+    <p class="ib-pd-desc">${esc(games ? tr('Titulaire {n} fois sur les {m} matchs joués par le club. Temps de jeu : {p}.', { n: x.starts, m: games, p: pct(x.share) }) : tr('Temps de jeu : {p}.', { p: pct(x.share) }))}</p>
+    <span class="ib-eyebrow">${tr('Sur le terrain')}</span>
+    <div class="ib-tcards">${stat('clock', tr('Temps de jeu'), pct(x.share), x.share)}${stat('check', tr('Titularisations'), games ? `${x.starts} / ${games}` : String(x.starts), games ? (x.starts / games) * 100 : 0)}${stat('poll', tr('Note moyenne'), ibNote(st), st?.avgRating ? (st.avgRating - 4) * 25 : 0)}</div>
+    <div class="ib-pd-facts"><span>${tr('Matchs')} <b>${st?.apps ?? 0}</b></span><span>${tr('Minutes')} <b>${fmtNum(st?.minutes ?? 0)}</b></span><span>${tr('Buts')} <b>${st?.goals ?? 0}</b></span><span>${tr('Passes D.')} <b>${st?.assists ?? 0}</b></span></div>
+    <span class="ib-eyebrow">${tr('Tes demandes')}</span>
+    <div class="ib-asks">${ask('keep', tr('Le retenir'), x.keep, '', tr('Retenir ce joueur'), false)}${ask('sale', tr('Le faire partir'), x.sale, noSale, tr('Demander son départ'), !d.saleTargets.length)}</div>
+  </div>`;
 }
 // Repeint la liste et la fiche sur place : la page ne bouge pas.
 function ibPaintPlayers(page, d, { list = true } = {}) {
   const box = page.querySelector('#ib-plist'), sheet = page.querySelector('#ib-sheet');
   if (!box || !sheet) return;
   const picked = ibPicked(d);
-  if (list) box.innerHTML = ibCardsHtml(d);
-  else box.querySelectorAll('[data-infplayer]').forEach((b) => b.classList.toggle('on', Number(b.dataset.infplayer) === picked?.id));
+  if (list) box.innerHTML = ibListHtml(d);
+  else box.querySelectorAll('[data-infplayer]').forEach((b) => b.classList.toggle('on', b.dataset.infplayer === String(picked ? picked.id : 'me')));
   sheet.innerHTML = ibSheetHtml(d, picked);
   sheet.querySelectorAll('[data-pct]').forEach((i) => { i.style.width = `${i.dataset.pct}%`; });
   sheet.querySelectorAll('[data-infsheet]').forEach((b) => { b.onclick = () => openInfModal(b.dataset.infsheet, picked.id); });
-  box.querySelectorAll('[data-infplayer]').forEach((b) => { b.onclick = () => { view.infPlayer = Number(b.dataset.infplayer); ibPaintPlayers(page, d, { list: false }); }; });
+  box.querySelectorAll('[data-infplayer]').forEach((b) => { b.onclick = () => { view.infPlayer = b.dataset.infplayer === 'me' ? 'me' : Number(b.dataset.infplayer); ibPaintPlayers(page, d, { list: false }); }; });
 }
-// Choisir un joueur sur le terrain ouvre sa fiche, sous le terrain.
+// Choisir un joueur sur le terrain ou dans le tableau ouvre sa fiche, dans l'onglet Effectif.
 function ibOpenPlayer(page, d, id) {
   view.infPlayer = id;
-  if (!ibLineList(d).some((x) => x.id === id)) {
-    view.infLine = 'all';
-    page.querySelectorAll('[data-infline]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.infline === 'all')));
-  }
   ibPaintPlayers(page, d);
-  page.querySelector('#ib-squad')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  page.querySelector(`[data-infplayer="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+  ibTab(page, 'squad');
+  page.querySelector(`#ib-plist [data-infplayer="${id}"]`)?.scrollIntoView({ block: 'nearest' });
 }
+
+// Sa place dans l'équipe (src/world/positionBattle.js) : son concurrent au poste sur les 10 derniers matchs du club,
+// et pourquoi il joue (ou pas). Tout vient de la sauvegarde, rien de l'IA.
+// Le caractère de son entraîneur (src/world/coachStyle.js).
+const IB_COACH_STYLE = { developer: 'Formateur', demanding: 'Exigeant', tactician: 'Tacticien', protective: 'Protecteur' };
+const IB_COACH_DESC = {
+  developer: 'Il aime lancer les jeunes et prend le temps d’expliquer ses choix.',
+  demanding: 'Il attend beaucoup de ses joueurs et pardonne peu les écarts.',
+  tactician: 'Il pense système et détails, et change rarement son plan sur demande.',
+  protective: 'Il défend ses joueurs en public et règle les problèmes en privé.',
+};
+const IB_COACH_FX = {
+  developer: 'Influence : +3 tant que tu as 21 ans ou moins.',
+  demanding: 'Discipline : il réagit plus vite à tes écarts.',
+  tactician: 'Plan de jeu et consignes : tes demandes passent plus difficilement.',
+  protective: 'Discipline : il laisse passer plus d’écarts avant de réagir.',
+};
+function ibCoach(d) {
+  const k = d.coachStyle;
+  if (!k || !d.coach) return '';
+  return `<section class="ib-panel ib-coach"><h3>${tr('Ton entraîneur')}</h3>
+    <div class="ib-coach-top">${ibFace(d.coach)}<span><b>${esc(d.coach)}</b><em>${esc(tr(IB_COACH_STYLE[k]))}</em></span></div>
+    <p class="ib-sub">${esc(tr(IB_COACH_DESC[k]))}</p>
+    <p class="ib-coach-fx">${esc(tr(IB_COACH_FX[k]))}</p>
+  </section>`;
+}
+const IB_CLUB_STATUS = { core: 'Cadre de l’équipe', pillar: 'Pilier', legend: 'Légende du club' };
+const IB_GROUP = { gk: 'Gardien', cb: 'Défenseur central', fb: 'Latéral', cm: 'Milieu central', wide: 'Ailier', am: 'Milieu offensif', cf: 'Avant-centre' };
+const IB_WHY_STATUS = { starter: 'Titulaire', rotation: 'Dans la rotation', bench: 'Remplaçant', unused: 'Pas utilisé', injured: 'Blessé', left_out: 'Mis à l’écart', new: 'Nouveau au club' };
+const IB_WHY_TITLE = { starter: 'Pourquoi tu joues', rotation: 'Pourquoi tu joues (ou pas)', bench: 'Pourquoi tu joues peu', unused: 'Pourquoi tu ne joues pas', injured: 'Pourquoi tu ne joues pas', left_out: 'Pourquoi tu ne joues pas', new: 'Ton temps de jeu' };
+const IB_DUEL = { ahead: 'Tu es devant', shared: 'Vous vous partagez la place', behind: '{name} est devant', alone: 'Personne ne te dispute ta place' };
+const IB_STRIP = { start: 'Titulaire', sub: 'Entré en jeu', out: 'Absent', elsewhere: 'Titulaire à un autre poste' };
+function whyText(f) {
+  const coach = f.coach || tr('ton entraîneur');
+  switch (f.k) {
+    case 'injury': return trn(f.days, 'Blessé : encore {n} jour d’indisponibilité', 'Blessé : encore {n} jours d’indisponibilité');
+    case 'left_out': return trn(f.matches, 'Mis à l’écart par le club pour {n} match', 'Mis à l’écart par le club pour {n} matchs');
+    case 'back_injury': return trn(f.matches, 'De retour de blessure : {n} match manqué', 'De retour de blessure : {n} matchs manqués');
+    case 'battle_up': return tr('Meilleures notes que {name} ces derniers matchs', { name: f.name });
+    case 'battle_down': return tr('{name} a de meilleures notes que toi ces derniers matchs', { name: f.name });
+    case 'battle_even': return tr('Niveau très proche de celui de {name}', { name: f.name });
+    case 'battle_unknown': return tr('Pas encore assez de matchs pour te comparer à {name}', { name: f.name });
+    case 'battle_alone': return tr('Personne ne te dispute ta place en ce moment');
+    case 'form': return `${tr('Forme')}${colon()} ${lcFirst(tr(f.arrow || 'Normale'))}`;
+    case 'decisive': return tr('{goals} et {assists} sur tes derniers matchs', { goals: trn(f.goals, '{n} but', '{n} buts'), assists: trn(f.assists, '{n} passe décisive', '{n} passes décisives') });
+    case 'coach_good': return tr('Bonne relation avec {coach}', { coach });
+    case 'coach_tense': return tr('Relation tendue avec {coach}', { coach });
+    case 'coach_broken': return tr('Relation rompue avec {coach}', { coach });
+    case 'role': return tr('Rôle : {role}', { role: tr(f.role) });
+    case 'newcomer': return tr('Arrivé il y a peu : ton entraîneur apprend encore à te connaître');
+    case 'young': return tr('À {age} ans, le club te fait progresser pas à pas', { age: f.age });
+    case 'coach_young': return tr('{coach} aime lancer les jeunes', { coach });
+    case 'life_moral': return tr('Moral en berne (LifeStyle)');
+    case 'life_discipline': return tr('Discipline en baisse (LifeStyle)');
+    default: return '';
+  }
+}
+function ibPlace(d) {
+  const w = d.why, b = d.battle, s = state.snapshot;
+  if (!w) return '';
+  const r = b?.rival?.name ? b.rival : null;
+  const tone = (t) => `<span class="ib-why-ico ${t}">${hi(t === 'flat' ? 'minus' : 'arrowUp')}</span>`;
+  const why = `<article class="ib-panel ib-reason"><h3>${esc(tr(IB_WHY_TITLE[w.status] || 'Ton temps de jeu'))}</h3>
+    <span class="ib-why-st st-${w.status}">${esc(tr(IB_WHY_STATUS[w.status] || 'Titulaire'))}</span>
+    ${w.status === 'new' ? `<p class="ib-sub">${tr('Pas encore assez de matchs avec ton club pour le dire (3 au minimum).')}</p>`
+    : `<dl class="ib-why-nums"><div><dt>${tr('Titularisations')}</dt><dd>${w.starts}</dd></div><div><dt>${tr('Entrées en jeu')}</dt><dd>${w.subs}</dd></div><div><dt>${tr('Minutes')}</dt><dd>${fmtNum(w.minutes)}</dd></div></dl>
+    <p class="ib-sub">${esc(tr('Sur tes {n} derniers matchs avec le club', { n: w.matches }))}</p>`}
+    ${w.factors.length ? `<ul class="ib-why-list">${w.factors.map((f) => `<li>${tone(f.tone)}<span>${esc(whyText(f))}</span></li>`).join('')}</ul>` : ''}
+  </article>`;
+  // Son statut au club (src/world/clubStatus.js), à côté du titre.
+  const st = d.score?.parts?.status;
+  const stTag = st?.key ? `<span class="ib-tag prev"><span>${tr('Statut au club')}</span><b>${esc(tr(IB_CLUB_STATUS[st.key]))}</b></span>` : '';
+  const stNext = st?.next ? `<span class="ib-sub ib-place-next">${esc(tr('Prochain statut : {status} dans {n}', { status: tr(IB_CLUB_STATUS[st.next.status]), n: trn(st.next.seasons - st.seasons, '{n} saison', '{n} saisons') }))}</span>` : '';
+  if (!b) return `<section class="ib-place solo"><div class="ib-place-head"><h2>${tr('Ta place dans l’équipe')}</h2>${stTag}${stNext}</div><div class="ib-place-in">${why}</div></section>`;
+  const val = (x, k) => (x?.[k] == null ? '—' : k === 'avg' ? fmtNote(x[k]) : fmtNum(x[k]));
+  const row = ([label, k]) => {
+    const a = b.me[k] ?? 0, z = r?.[k] ?? 0, max = Math.max(a, z) || 1;
+    return `<div class="ib-duel-row"><b class="${r && a > z ? 'best' : ''}">${val(b.me, k)}</b><span class="ib-duel-bar me"><i data-pct="${(a / max) * 100}"></i></span><small>${esc(tr(label))}</small><span class="ib-duel-bar"><i data-pct="${r ? (z / max) * 100 : 0}"></i></span><b class="${r && z > a ? 'best' : ''}">${r ? val(r, k) : '—'}</b></div>`;
+  };
+  const who = (name, label, cls) => `<div class="ib-duel-who ${cls}">${ibFace(name)}<span><b>${esc(name)}</b><small>${esc(label)}</small></span></div>`;
+  const cell = (m, k) => `<i class="ib-cell ${m[k] || 'out'}" title="${esc(`${infDay(m.date)} · ${m.opponent} · ${tr(IB_STRIP[m[k] || 'out'])}`)}"></i>`;
+  const strip = `<div class="ib-strip">
+      <div class="ib-strip-row"><span class="ib-strip-who">${tr('Toi')}</span>${b.strip.map((m) => cell(m, 'me')).join('')}</div>
+      ${r ? `<div class="ib-strip-row"><span class="ib-strip-who">${esc(r.name)}</span>${b.strip.map((m) => cell(m, 'rival')).join('')}</div>` : ''}
+    </div>
+    <p class="ib-strip-key">${['start', 'sub', 'out'].map((k) => `<span><i class="ib-cell ${k}"></i>${esc(tr(IB_STRIP[k]))}</span>`).join('')}</p>`;
+  const depth = (b.depth || []).filter((x) => x.name);
+  const duel = `<article class="ib-panel ib-duel"><div class="ib-duel-head"><h3>${tr('Ton concurrent au poste')}</h3><span class="ib-duel-st ${b.status}">${esc(tr(IB_DUEL[b.status], { name: r?.name || '' }))}</span></div>
+    <div class="ib-duel-top">${who(s.player.name, tr('Toi'), 'me')}${r ? who(r.name, tr('Concurrent'), 'rv') : `<p class="ib-sub ib-duel-none">${tr('Aucun coéquipier n’a été titulaire à ton poste sur ces matchs.')}</p>`}</div>
+    ${r ? `<div class="ib-duel-rows">${[['Titularisations', 'starts'], ['Minutes', 'minutes'], ['Note moyenne', 'avg'], ['Buts', 'goals'], ['Passes D.', 'assists']].map(row).join('')}</div>` : ''}
+    <span class="ib-eyebrow">${esc(tr('Les {n} derniers matchs', { n: b.matches }))}</span>
+    ${strip}
+    ${depth.length > 1 ? `<span class="ib-eyebrow">${tr('Hiérarchie au poste')}</span>
+    <ol class="ib-depth">${depth.map((x, i) => `<li class="${i < b.places ? 'in' : ''}${x.me ? ' me' : ''}"><em>${i + 1}</em><b>${esc(x.me ? tr('Toi') : x.name)}</b><small>${trn(x.starts, '{n} tit.', '{n} tit.')}</small></li>`).join('')}</ol>
+    <p class="fineprint">${esc(trn(b.places, '{n} place de titulaire à ce poste dans ton équipe', '{n} places de titulaire à ce poste dans ton équipe'))}</p>` : ''}
+  </article>`;
+  return `<section class="ib-place"><div class="ib-place-head"><h2>${tr('Ta place dans l’équipe')}</h2><span class="ib-tag"><span>${tr('Poste')}</span><b>${esc(tr(IB_GROUP[b.group] || 'Avant-centre'))}</b></span>${stTag}${stNext}</div>
+    <div class="ib-place-in">${duel}${why}</div></section>`;
+}
+
+// Refonte d'Influence (2026-12-14, d'après ses captures façon « Tactics ») : des onglets, et l'onglet Tactique avec tout
+// le plan de jeu de PES 2021. Les 7 consignes et les 3 curseurs se lisent et s'écrivent (src/save/playStyle.js, curseurs
+// vérifiés en jeu le 2026-12-15). Pas d'instructions avancées : le jeu ne les affiche nulle part (retirées le 2026-12-15).
+const IB_TABS = [['over', 'Aperçu'], ['tactic', 'Tactique'], ['squad', 'Effectif'], ['mercato', 'Mercato'], ['decisions', 'Décisions']];
+// Pour chaque consigne (ordre de IB_STYLE) : son icône et ce que fait chacune de ses deux valeurs.
+const IB_SET = [
+  ['arrowUp', ['Dès la récupération, l’équipe attaque vite vers l’avant.', 'L’équipe garde le ballon et construit patiemment.']],
+  ['arrowsLR', ['L’équipe cherche ses attaquants par de longs ballons.', 'L’équipe remonte le terrain par de petites passes.']],
+  ['arrowsOut', ['Les attaques passent par les côtés.', 'Les attaques passent par l’axe.']],
+  ['users', ['Chacun garde son poste.', 'Les joueurs permutent et quittent leur poste.']],
+  ['shieldCheck', ['L’équipe presse haut, dès la perte du ballon.', 'L’équipe se replie vite derrière le ballon.']],
+  ['arrowsIn', ['L’équipe pousse l’adversaire vers l’axe, là où elle est nombreuse.', 'L’équipe pousse l’adversaire vers les côtés.']],
+  ['bolt', ['Les joueurs vont au duel pour reprendre le ballon.', 'Les joueurs attendent et coupent les passes, sans se jeter.']],
+];
+// Les 3 curseurs de 1 à 10 du jeu, dans l'ordre de la sauvegarde (après les 7 consignes) : nom à l'écran, effet, icône.
+const IB_SLIDERS = [
+  ['Distance de soutien', 'Plus c’est haut, plus les joueurs s’écartent du porteur pour lui offrir des passes.', 'users'],
+  ['Ligne défensive', 'Plus c’est haut, plus la défense joue loin de son but.', 'shieldCheck'],
+  ['Bloc équipe', 'Plus c’est haut, plus l’équipe se resserre quand elle défend.', 'arrowsIn'],
+];
+// Ce que coûte un changement, comme le moteur (src/save/playStyle.js styleCost) : 1 par consigne, 1 à 3 par curseur.
+const ibCost = (v, cur) => v.reduce((n, x, i) => n + (i < IB_STYLE.length ? Number(x !== cur[i]) : Math.ceil(Math.abs(x - cur[i]) / 3)), 0);
+// Styles prêts : ils remplissent les 7 consignes (0 ou 1, dans l'ordre de IB_STYLE), puis les 3 curseurs.
+const IB_PRESETS = [
+  ['Tiki-taka', ['Garder le ballon', 'Presser dès la perte'], [1, 1, 1, 1, 0, 0, 0], [3, 7, 7]],
+  ['Gegenpress', ['Reprendre le ballon tout de suite', 'Attaquer vite après'], [0, 1, 1, 1, 0, 0, 0], [5, 8, 8]],
+  ['Jeu sur les ailes', ['Déborder et centrer', 'Étirer la défense'], [1, 1, 0, 0, 0, 1, 0], [8, 5, 4]],
+  ['Contrôle', ['Dicter le rythme', 'Bloc patient sans le ballon'], [1, 1, 1, 0, 1, 0, 1], [4, 5, 6]],
+  ['Jeu de contre', ['Laisser venir', 'Jaillir dans l’espace'], [0, 0, 0, 1, 1, 0, 1], [6, 3, 7]],
+  ['Jeu direct', ['Longs ballons vers l’avant', 'Pressing haut'], [0, 0, 1, 0, 0, 0, 0], [7, 6, 5]],
+  ['Bloc bas', ['Fermer l’axe', 'Ne rien laisser derrière'], [0, 0, 0, 0, 1, 0, 1], [5, 2, 9]],
+];
+// Un petit terrain en traits (attaque vers le haut) et ses repères à droite : ce que les consignes changent.
+function ibMiniPitch(kind, v, f) {
+  const slots = ibSlots(f), X = (y) => 6 + y * 0.56;
+  const dot = (cx, cy, cls = '') => `<circle class="dot${cls}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="2.4"/>`;
+  const zone = (x, y, w, h) => `<rect class="zone" x="${x}" y="${y}" width="${w}" height="${h}" rx="1"/>`;
+  const arrow = (dd, cls = '') => `<path class="arr${cls}" d="${dd}" marker-end="url(#ib-ar)"/>`;
+  let body = '', labels = [];
+  if (kind === 'def') {
+    // Sans le ballon le bloc se tasse : haut, il presse loin de son but ; bas, il recule. En bas, la largeur du pressing (sa carte la nomme).
+    const high = v[4] === 0, back = v.length > 8 ? 90 - 3 * v[8] : high ? 64 : 84, front = high ? 20 : 50;
+    const Y = (x) => back - ((x - 25) / 65) * (back - front);
+    body += `<path class="eng" d="M1 ${front - 5}H67"/><path class="eng" d="M1 ${back + 5}H67"/>`;
+    body += slots.map((p, i) => (i ? dot(X(p.y), Y(p.x)) : dot(34, 99, ' gk'))).join('');
+    const [w1, w2] = v[5] ? [6, 62] : [21, 47];
+    body += `<path class="wid" d="M${w1} 105H${w2}"/><circle class="hd" cx="${w1}" cy="105" r="1.7"/><circle class="hd" cx="${w2}" cy="105" r="1.7"/>`;
+    labels = [[front - 5, tr('Engagement'), high ? tr('Haut') : tr('Bas')], [back + 5, tr('Ligne défensive'), v.length > 8 ? `${v[8]}/10` : '—']];
+  } else if (kind === 'trans') {
+    // Au milieu, le ballon : récupéré, l'équipe file vers le but ou se fait des passes ; perdu, elle presse ou se replie.
+    body += '<circle class="ball" cx="34" cy="52.5" r="2.2"/>';
+    body += v[0] === 0 ? arrow('M34 48V12') : arrow('M33 48 25 40') + arrow('M25 38 41 32') + arrow('M41 30 31 22');
+    body += v[4] === 0 ? arrow('M20 70 30 57', ' lost') + arrow('M48 70 38 57', ' lost') + arrow('M34 78V60', ' lost') : arrow('M22 60V84', ' lost') + arrow('M46 60V84', ' lost') + arrow('M34 62V90', ' lost');
+    labels = [[28, tr('Ballon récupéré'), tr(IB_STYLE[0][1][v[0]])], [76, tr('Ballon perdu'), tr(IB_STYLE[4][1][v[4]])]];
+  } else {
+    // Avec le ballon : la zone d'attaque, les joueurs libres de bouger, et la façon de remonter le terrain.
+    const Y = (x) => 101 - x;
+    body += v[2] ? zone(19, 6, 30, 34) : zone(2, 6, 15, 34) + zone(51, 6, 15, 34);
+    body += slots.map((p, i) => (i ? dot(X(p.y), Y(p.x)) : dot(34, 99, ' gk'))).join('');
+    if (v[3]) body += slots.slice(1).filter((p) => p.x > 40).map((p) => `<circle class="free" cx="${X(p.y).toFixed(1)}" cy="${Y(p.x).toFixed(1)}" r="4.6"/>`).join('');
+    body += v[1] ? arrow('M34 84 27 71 37 59 30 47') : arrow('M34 84V26');
+  }
+  const svg = `<svg class="ib-mp-svg" viewBox="0 0 68 108" aria-hidden="true"><defs><marker id="ib-ar" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 6 3 0 6Z"/></marker></defs>
+    <g class="ln"><rect x=".5" y=".5" width="67" height="104" rx="1.5"/><path d="M.5 52.5h67"/><circle cx="34" cy="52.5" r="9.15"/><rect x="13.84" y=".5" width="40.32" height="16.5"/><rect x="24.84" y=".5" width="18.32" height="5.5"/><rect x="13.84" y="88" width="40.32" height="16.5"/><rect x="24.84" y="99" width="18.32" height="5.5"/></g>${body}</svg>`;
+  return `<div class="ib-mp">${svg}<div class="ib-mp-labels">${labels.map(([y, a, b]) => `<span data-top="${((y / 108) * 100).toFixed(1)}"><b>${esc(a)}</b><small>${esc(b)}</small></span>`).join('')}</div></div>`;
+}
+// Pour chaque consigne, le niveau de sa jauge (sur 5) selon sa valeur : plus c'est intense, plus c'est rouge.
+const IB_LEVEL = [[4, 2], [4, 2], [4, 2], [2, 4], [4, 1], [2, 4], [5, 2]];
+// L'éditeur de plan de jeu (ses captures « Creating a new tactic » et « Choose your playstyle ») : les styles prêts à gauche,
+// en haut les chiffres et la demande, puis En défense, En transition, En possession.
+function ibTacticHtml(d) {
+  const coach = d.coach || tr('ton entraîneur');
+  if (!d.style) return `<p class="ib-empty">${tr('Synchronise ta sauvegarde : LifeLegend y lira les consignes de ton entraîneur.')}</p>`;
+  const cur = d.style.current, v = view.infStyle?.length === cur.length ? view.infStyle : cur;
+  const n = v.filter((x, i) => x !== cur[i]).length, a = d.style.odds[ibCost(v, cur)];
+  const card = (i, label) => {
+    const [lab, vals] = IB_STYLE[i], changed = v[i] !== cur[i];
+    return `<button type="button" class="ib-tcard${changed ? ' changed' : ''}" data-ibflip="${i}" title="${esc(`${tr(IB_SET[i][1][v[i]])} ${tr('Clique pour passer à « {v} ».', { v: tr(vals[1 - v[i]]) })}`)}"><span class="ib-tcard-ico">${hi(IB_SET[i][0])}</span><b>${esc(label || tr(lab))}</b><span class="ib-tcard-v">${esc(tr(vals[v[i]]))}</span>${ibMeter(IB_LEVEL[i][v[i]])}${changed ? `<em>${esc(tr('avant : {v}', { v: tr(vals[cur[i]]) }))}</em>` : ''}</button>`;
+  };
+  // Un curseur comme la barre du jeu : 10 crans à cliquer, et − / + au clavier. Rien quand la sauvegarde ne le donne pas.
+  const slide = (k) => {
+    const i = IB_STYLE.length + k, x = v[i], was = cur[i], [name, desc, icon] = IB_SLIDERS[k];
+    if (!Number.isInteger(x)) return '';
+    const btn = (dl, ico, label, off) => `<button type="button" data-ibslide="${i}:${dl}" aria-label="${esc(`${label} : ${tr(name)}`)}"${off ? ' disabled' : ''}>${hi(ico)}</button>`;
+    return `<div class="ib-sl${x !== was ? ' changed' : ''}" title="${esc(tr(desc))}"><div class="ib-sl-h">${hi(icon)}<b>${esc(tr(name))}</b><span class="ib-sl-v">${x}<small>/10</small></span></div>
+      <div class="ib-sl-c">${btn(-1, 'minus', tr('Baisser'), x <= 1)}<span class="ib-sl-bar">${Array.from({ length: 10 }, (_, j) => `<button type="button" tabindex="-1" aria-hidden="true" data-ibslide="${i}=${j + 1}"${j < x ? ' class="on"' : ''}></button>`).join('')}</span>${btn(1, 'plus', tr('Monter'), x >= 10)}</div>
+      ${x !== was ? `<em>${esc(tr('avant : {v}', { v: `${was}/10` }))}</em>` : ''}</div>`;
+  };
+  const pair = (i, icon, label) => `<div class="ib-pair"><span class="ib-pair-h">${hi(icon)}${esc(label)}</span><div class="ib-pair-b" role="radiogroup" aria-label="${esc(label)}">${IB_STYLE[i][1].map((x, j) => `<button type="button" role="radio" data-ibset="${i}:${j}" aria-checked="${v[i] === j}"${v[i] === j && v[i] !== cur[i] ? ' class="changed"' : ''} title="${esc(tr(IB_SET[i][1][j]))}">${esc(tr(x))}</button>`).join('')}</div></div>`;
+  const preset = (name, bullets, vals) => {
+    vals = vals.slice(0, cur.length);
+    const on = vals.every((x, i) => x === v[i]), now = vals.every((x, i) => x === cur[i]);
+    return `<button type="button" class="ib-ps${on ? ' on' : ''}" data-ibpreset="${vals.join(',')}" aria-pressed="${on}"><span class="ib-ps-h"><i class="ib-radio"></i><b>${esc(name)}</b>${now ? `<em>${tr('Actuel')}</em>` : ''}</span>${bullets.length ? `<ul>${bullets.map((t) => `<li>${esc(tr(t))}</li>`).join('')}</ul>` : ''}</button>`;
+  };
+  const stat = (big, label, dial) => `<div class="ib-stat"><div><b>${big}</b><span>${esc(label)}</span></div>${dial}</div>`;
+  const odds = !n ? stat('—', tr('de chances'), ibDial(0)) : a?.blocked ? `<div class="ib-stat ib-stat-why">${ibOdds(a)}</div>` : stat(pct(a.chance), tr('de chances'), ibDial(a.chance));
+  return `<div class="ib-tac2">
+    <aside class="ib-tac-side"><div class="ib-side-h"><span class="ib-side-ico">${hi('sparkles')}</span><h3>${tr('Choisis un style')}</h3><p class="ib-sub">${tr(cur.length > IB_STYLE.length ? 'Un point de départ : il remplit les 7 consignes et les 3 curseurs. Tu ajustes ensuite ce que tu veux.' : 'Un point de départ : il remplit les 7 consignes. Tu ajustes ensuite ce que tu veux.')}</p></div>
+      ${preset(tr('Consignes actuelles'), [], cur)}${IB_PRESETS.map(([name, bullets, vals, sl]) => preset(tr(name), bullets, [...vals, ...sl])).join('')}</aside>
+    <div class="ib-tac-main">
+      <div class="ib-tbar"><div class="ib-tbar-id"><h2>${esc(tr('Plan de jeu de {name}', { name: coach }))}</h2><span class="ib-sub">${esc(tr('{formation} · les consignes de l’écran « Tactiques définies » du jeu', { formation: d.formation?.gameName || '—' }))}</span></div>
+        <div class="ib-tbar-stats">${stat(`${n}<small>/${cur.length}</small>`, tr(cur.length > IB_STYLE.length ? 'réglages changés' : 'consignes changées'), ibDial((n / cur.length) * 100))}${odds}${d.coachStyle ? stat(esc(tr(IB_COACH_STYLE[d.coachStyle])), coach, ibFace(coach)) : ''}</div>
+        <div class="ib-tbar-acts"><button type="button" class="btn" data-ibreset${n ? '' : ' disabled'}>${tr('Annuler')}</button><button type="button" class="btn primary" data-ibstylesend${n && !a?.blocked ? '' : ' disabled'}>${esc(tr('Demander à {name}', { name: coach }))}</button></div></div>
+      <div class="ib-targ"><input class="ib-input" data-msg="style" maxlength="300" placeholder="${tr('Ton argument (facultatif)')}" value="${esc(view.ibStyleMsg || '')}">${n ? `<p>${esc(tr('Tu proposes : {list}', { list: styleChanges(v, cur) }))}${infWhy(a) ? ` · ${infWhy(a)}` : ''}</p>` : ''}</div>
+      <div class="ib-cols">
+        <section class="ib-col"><h4 class="ib-col-h">${tr('En défense')}</h4>${ibMiniPitch('def', v, d.formation)}
+          <div class="ib-tcards">${card(5)}${card(6, tr('Pressing'))}</div>${slide(1)}${slide(2)}</section>
+        <section class="ib-col"><h4 class="ib-col-h">${tr('En transition')}</h4>${ibMiniPitch('trans', v, d.formation)}
+          ${pair(4, 'shieldCheck', tr('Ballon perdu'))}${pair(0, 'bolt', tr('Ballon récupéré'))}</section>
+        <section class="ib-col"><h4 class="ib-col-h">${tr('En possession')}</h4>${ibMiniPitch('att', v, d.formation)}
+          ${pair(2, 'arrowsOut', tr('Zone d’attaque'))}
+          <div class="ib-tcards">${card(1)}${card(3)}</div>${slide(0)}</section>
+      </div>
+    </div>
+  </div>`;
+}
+// Repeint l'onglet Tactique sur place : une carte, un bouton, un style prêt, et la demande part de là.
+function ibPaintTactic(page, d) {
+  const box = page.querySelector('#ib-tac');
+  if (!box) return;
+  const cur = d.style?.current;
+  box.innerHTML = ibTacticHtml(d);
+  box.querySelectorAll('[data-top]').forEach((i) => { i.style.top = `${i.dataset.top}%`; });
+  const pick = (vals) => { view.infStyle = vals && cur && vals.some((x, i) => x !== cur[i]) ? vals : null; ibPaintTactic(page, d); };
+  const set = (i, j, focus) => { const v = [...(view.infStyle || cur)]; v[i] = j; pick(v); if (focus) box.querySelector(focus)?.focus(); };
+  box.querySelectorAll('[data-ibset]').forEach((b) => { b.onclick = () => { const [i, j] = b.dataset.ibset.split(':').map(Number); set(i, j, `[data-ibset="${i}:${j}"]`); }; });
+  box.querySelectorAll('[data-ibflip]').forEach((b) => { b.onclick = () => { const i = Number(b.dataset.ibflip); set(i, 1 - (view.infStyle || cur)[i], `[data-ibflip="${i}"]`); }; });
+  box.querySelectorAll('[data-ibpreset]').forEach((b) => { b.onclick = () => pick(b.dataset.ibpreset.split(',').map(Number)); });
+  box.querySelectorAll('[data-ibslide]').forEach((b) => {
+    b.onclick = () => {
+      const k = b.dataset.ibslide, i = parseInt(k, 10), now = (view.infStyle || cur)[i];
+      const x = k.includes('=') ? Number(k.split('=')[1]) : Math.max(1, Math.min(10, now + Number(k.split(':')[1])));
+      set(i, x, k.includes('=') ? null : `[data-ibslide="${k}"]:not(:disabled)`);
+    };
+  });
+  box.querySelector('[data-ibreset]')?.addEventListener('click', () => pick(null));
+  const msg = box.querySelector('[data-msg="style"]');
+  if (msg) msg.oninput = () => { view.ibStyleMsg = msg.value; };
+  const send = box.querySelector('[data-ibstylesend]');
+  if (send) send.onclick = () => sendInfluence('style', { values: view.infStyle }, 'style', send);
+}
+// Change d'onglet sans redessiner la page.
+function ibTab(page, k) {
+  view.ibTab = k;
+  page.querySelectorAll('[data-ibtab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.ibtab === k)));
+  page.querySelectorAll('[data-ibpane]').forEach((p) => { p.hidden = p.dataset.ibpane !== k; });
+  page.querySelector('.sm-content')?.scrollTo(0, 0);
+}
+const ibLn = (r) => (r === 0 ? 'gk' : r >= 1 && r <= 3 ? 'def' : r >= 4 && r <= 8 ? 'mid' : r >= 9 ? 'att' : '');
 
 function influencePage() {
   const d = influenceData;
@@ -5423,7 +6553,7 @@ function influencePage() {
   const lv = (cls, lo, up, label) => `<div class="ib-lv ${cls}${score >= lo && (score < up || up === 100) ? ' on' : ''}"><span class="ib-bar"><i data-pct="${(Math.max(0, Math.min(score, up) - lo) / (up - lo)) * 100}"></i></span><small>${label}</small></div>`;
   const tile = (f) => {
     const now = f.assess.blocked === 'same';
-    return `<button type="button" class="ib-tile${now ? ' now' : ''}" data-inftile="${esc(f.key)}" title="${esc(fmName(f))}"><b>${esc(f.gameName)}</b>${now ? `<span>${tr('Actuel')}</span>` : ''}</button>`;
+    return `<button type="button" class="ib-tile${now ? ' now' : ''}" data-inftile="${esc(f.key)}" title="${esc(fmName(f))}"><i class="ib-radio"></i><b>${esc(f.gameName)}</b>${now ? `<small>${tr('Actuel')}</small>` : f.assess.blocked ? '' : `<small>${pct(f.assess.chance)}</small>`}</button>`;
   };
   const head = (icon, title) => `<span class="ib-card-head"><span class="ib-ico">${hi(icon)}</span><b>${esc(title)}</b></span>`;
   const easiest = (key) => d.squad.filter((x) => x[key] && !x[key].blocked).sort((a, b) => b[key].chance - a[key].chance || b.share - a.share).slice(0, 3);
@@ -5447,57 +6577,56 @@ function influencePage() {
       ${d.requests.map((r) => `<div class="ib-row"><span class="pill">${esc(tr(INF_KIND[r.kind] || r.kind))}</span><div><b>${esc(requestLabel(r))}</b><span>${esc(infDay(r.on))} · ${esc(r.from)}</span></div><div class="ib-row-end"><span class="sm-chip${r.accepted ? ' sm-chip--yes' : ' sm-chip--closed'}">${r.accepted ? tr('Acceptée') : tr('Refusée')}</span>${r.threadId ? `<button class="btn" data-infthread="${esc(r.threadId)}">${tr('Lire')}</button>` : ''}</div></div>`).join('')}</section>`,
   ].filter(Boolean).join('');
   const hello = String(state.profile?.displayName || s.player.name).trim().split(/\s+/)[0];
-  const fac = (icon, label, n, max, note) => `<div class="ib-fac"><span class="ib-fac-ico">${hi(icon)}</span><div><b>${esc(label)}</b><small>${esc(note)}</small></div><span class="ib-ring ib-fac-ring"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5"/><circle class="v" cx="18" cy="18" r="15.5" pathLength="100" stroke-dasharray="${((n || 0) / max) * 100} 100" transform="rotate(-90 18 18)"/></svg><strong>${n ?? '—'}<small>/${max}</small></strong></span></div>`;
+  const tab = IB_TABS.some(([k]) => k === view.ibTab) ? view.ibTab : 'over';
+  const nx = s.next, home = nx && nx.home === s.club.name;
+  const sub = nx ? tr('Prochain match : {team} ({where}) · {comp}', { team: home ? nx.away : nx.home, where: home ? tr('dom.') : tr('ext.'), comp: gzShort(nx.competition) }) : tr('Bon retour, {name}', { name: hello });
+  const ready = effects.filter((e) => e.status === 'ready').length;
+  const pane = (k, html) => `<div class="ib-pane ib-pane-${k}" data-ibpane="${k}"${k === tab ? '' : ' hidden'}>${html}</div>`;
+  // Sous le terrain, ce qui fait ton influence, en anneaux (comme Familiarité / Intensité sur ses captures).
+  const gauge = (label, n, max, note) => `<div class="ib-gauge" title="${esc(note)}"><div><b>${n ?? '—'}<small>/${max}</small></b><span>${esc(label)}</span></div>${ibDial(((n || 0) / max) * 100)}</div>`;
+  const bonus = [p.track ? `${tr('Bilan de tes demandes')}${colon()} ${p.track > 0 ? `+${p.track}` : p.track}` : '', p.fans ? tr('Supporters : {n}', { n: p.fans }) : '', p.life ? `LifeStyle${colon()} ${p.life > 0 ? `+${p.life}` : p.life}` : '', p.status?.bonus ? `${tr(IB_CLUB_STATUS[p.status.key])}${colon()} +${p.status.bonus}` : '', p.coach?.bonus ? `${tr(IB_COACH_STYLE[p.coach.style])}${colon()} +${p.coach.bonus}` : ''].filter(Boolean);
+  const pitch = '<svg class="ib-pitch-lines" viewBox="0 0 68 105" aria-hidden="true"><rect x=".5" y=".5" width="67" height="104" rx="1.5"/><path d="M.5 52.5h67"/><circle cx="34" cy="52.5" r="9.15"/><circle cx="34" cy="52.5" r=".6"/><rect x="13.84" y=".5" width="40.32" height="16.5"/><rect x="24.84" y=".5" width="18.32" height="5.5"/><rect x="13.84" y="88" width="40.32" height="16.5"/><rect x="24.84" y="99" width="18.32" height="5.5"/></svg>';
   return `<div class="ib">
-    <header class="ib-top">
-      <div class="ib-hello"><p>${esc(tr('Bon retour, {name}', { name: hello }))}</p><h1>${tr('Influence')}</h1></div>
+    <header class="ib-head">
+      <div class="ib-head-id">${crest ? `<img src="${esc(crest)}" alt="">` : ''}<div><h1>${tr('Influence')}</h1><p>${esc(sub)}</p></div></div>
       <div class="ib-score">
-        <div class="ib-score-top">${crest ? `<img src="${esc(crest)}" alt="">` : ''}<div><span class="ib-eyebrow">${tr('Ton influence')} · ${esc(s.club.name)}</span><p><b>${score}</b><small>/100</small><em>${level}</em></p></div></div>
+        <div class="ib-score-top"><div><span class="ib-eyebrow">${tr('Ton influence')} · ${esc(s.club.name)}</span><p><b>${score}</b><small>/100</small><em>${level}</em></p></div></div>
         <div class="ib-levels">${lv('a', 0, 45, tr('Limitée'))}${lv('b', 45, 70, tr('En progrès'))}${lv('c', 70, 100, tr('Forte'))}</div>
       </div>
     </header>
-    <div class="ib-main">
-      <section class="ib-board">
-        <div class="ib-board-head"><h2>${tr('Plan de jeu')}</h2><div class="ib-tag"><span></span><b></b></div><a class="ib-all" data-infsquad>${tr('Voir tout l’effectif')}</a></div>
-        <div class="ib-board-in">
-          <div class="ib-turf">
-            <svg class="ib-lines" viewBox="0 0 68 68" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M2 0v66h64V0"/><path d="M2 8h64"/><circle cx="34" cy="8" r="9.15"/><rect x="13.84" y="49.5" width="40.32" height="16.5"/><rect x="24.84" y="60.5" width="18.32" height="5.5"/><path d="M26.7 49.5a9.15 9.15 0 0 1 14.6 0"/></svg>
-            <div class="ib-xi"></div>
-          </div>
-          <div class="ib-ask"><span class="ib-eyebrow">${esc(tr('Demande à {name}', { name: coach }))}</span><h3>${tr('Quel système proposes-tu ?')}</h3>
-            ${d.formations.length ? `<div class="ib-grid">${d.formations.map(tile).join('')}</div>
-            <div id="ib-offer"></div>
-            <input class="ib-input" data-msg="formation" maxlength="300" placeholder="${tr('Ton argument (facultatif)')}">
-            <button class="btn primary" data-infformation disabled>${esc(tr('Demander à {name}', { name: coach }))}</button>`
+    <nav class="ib-tabs" role="tablist">${IB_TABS.map(([k, l]) => `<button type="button" role="tab" data-ibtab="${k}" aria-selected="${k === tab}">${esc(tr(l))}${k === 'decisions' && ready ? `<span class="ib-tab-n">${ready}</span>` : ''}</button>`).join('')}</nav>
+    ${pane('over', `<div class="ib-ov">
+      <section class="ib-ov-l">
+        <div class="ib-ov-bar"><button type="button" class="btn primary" data-ibform aria-pressed="${Boolean(view.ibForm)}">${hi('pencil')}<span>${tr('Proposer un système')}</span></button><span class="ib-tag"><span></span><b></b></span></div>
+        <div class="ib-pitch">${pitch}<div class="ib-xi"></div></div>
+        <p class="ib-xi-note">${tr('Onze probable d’après le temps de jeu')}</p>
+        <div class="ib-gauges">
+          ${gauge(tr('Temps de jeu'), pts.starts, 35, tr('Titulaire : {p} des {n} derniers matchs', { p: pct(p.starts), n: p.matches }))}
+          ${gauge(tr('Forme'), pts.form, 30, `${p.form}/100`)}
+          ${gauge(tr('Rôle d’équipe'), pts.role, 20, p.role ? tr('Rôle : {role}', { role: tr(p.role) }) : tr('Pas encore de rôle d’équipe'))}
+          ${gauge(tr('Ancienneté'), pts.seniority, 15, joined ? tr('au club depuis le {d}', { d: infDay(joined) }) : '')}
+        </div>
+        ${bonus.length ? `<p class="fineprint">${bonus.map(esc).join(' · ')}</p>` : ''}
+        ${ibCoach(d)}
+      </section>
+      <section class="ib-ov-r">
+        <div data-ibov="table"${view.ibForm ? ' hidden' : ''}>
+          <div class="ib-ov-h"><div><h3>${tr('Joueurs')}</h3><span class="ib-sub">${tr('Clique un joueur pour voir sa fiche.')}</span></div></div>
+          ${d.squad.length ? ibTableHtml(d) : `<p class="ib-empty">${tr('Synchronise ta sauvegarde : LifeLegend y lit ton temps de jeu, celui de tes coéquipiers et les formations du jeu.')}</p>`}
+        </div>
+        <div data-ibov="form"${view.ibForm ? '' : ' hidden'}>
+          <div class="ib-ov-h"><div><span class="ib-eyebrow">${esc(tr('Demande à {name}', { name: coach }))}</span><h3>${tr('Quel système proposes-tu ?')}</h3></div><button type="button" class="btn" data-ibformclose>${tr('Fermer')}</button></div>
+          ${d.formations.length ? `<p class="ib-sub">${tr('Choisis un système : le terrain te montre où chacun jouerait.')}</p>
+          <div class="ib-grid">${d.formations.map(tile).join('')}</div>
+          <div id="ib-offer"></div>
+          <div class="ib-form-send"><input class="ib-input" data-msg="formation" maxlength="300" placeholder="${tr('Ton argument (facultatif)')}"><button class="btn primary" data-infformation disabled>${esc(tr('Demander à {name}', { name: coach }))}</button></div>`
     : `<p class="fineprint">${tr('Formations du jeu introuvables : indique le dossier du jeu dans les réglages, puis resynchronise.')}</p>`}
-            <p class="ib-xi-note">${tr('Onze probable d’après le temps de jeu')}</p></div>
         </div>
       </section>
-      <aside class="ib-rail">
-        <section class="ib-panel"><h3>${tr('Ce qui compte')}</h3>
-          ${fac('clock', tr('Temps de jeu'), pts.starts, 35, tr('Titulaire : {p} des {n} derniers matchs', { p: pct(p.starts), n: p.matches }))}
-          ${fac('poll', tr('Forme'), pts.form, 30, `${p.form}/100`)}
-          ${fac('user', tr('Rôle d’équipe'), pts.role, 20, p.role ? tr('Rôle : {role}', { role: tr(p.role) }) : tr('Pas encore de rôle d’équipe'))}
-          ${fac('calendar', tr('Ancienneté'), pts.seniority, 15, joined ? tr('au club depuis le {d}', { d: infDay(joined) }) : '')}
-          ${p.track || p.fans ? `<p class="fineprint">${[p.track ? `${tr('Bilan de tes demandes')}${colon()} ${p.track > 0 ? `+${p.track}` : p.track}` : '', p.fans ? tr('Supporters : {n}', { n: p.fans }) : ''].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
-        </section>
-        <section class="ib-panel ib-style"><h3>${tr('Style de jeu')}</h3>
-          ${d.style ? `<dl class="ib-style-now">${IB_STYLE.map(([label, vals], i) => `<div><dt>${esc(tr(label))}</dt><dd>${esc(tr(vals[d.style.current[i]]))}</dd></div>`).join('')}</dl>
-          <button type="button" class="btn" data-infopen="style"${d.style.odds[1]?.blocked ? ' disabled' : ''}>${tr('Proposer d’autres consignes')}</button>
-          ${d.style.odds[1]?.blocked ? `<p class="fineprint">${reason(d.style.odds[1].blocked)}</p>` : ''}`
-    : `<span class="ib-sub">${tr('Synchronise ta sauvegarde : LifeLegend y lira les consignes de ton entraîneur.')}</span>`}
-        </section>
-        <section class="ib-panel"><h3>${tr('Ton avenir')}</h3>
-          ${s.player.contractUntil ? `<span class="ib-sub">${esc(tr('Contrat jusqu’au {d}', { d: infDay(s.player.contractUntil) }))}</span>` : ''}
-          ${wish('extend', tr('Une prolongation'))}${wish('leave', tr('Ton départ'))}
-        </section>
-      </aside>
-    </div>
-    ${d.squad.length ? `<section class="ib-squad" id="ib-squad">
-      <div class="ib-squad-head"><h2>${tr('Joueurs')}</h2><div class="ib-lines-f" role="group" aria-label="${tr('Poste')}">${IB_LINES.map(([k, l]) => `<button type="button" data-infline="${k}" aria-pressed="${ibLine()[0] === k}">${esc(tr(l))}</button>`).join('')}</div></div>
-      <div class="ib-roster"><div class="ib-plist" id="ib-plist"></div><article class="ib-sheet" id="ib-sheet"></article></div>
-    </section>` : ''}
-    <span class="ib-eyebrow ib-sec"><i class="${d.window ? 'open' : ''}"></i>${esc(tr('Mercato'))} · ${esc(d.window ? tr('Ouvert') : tr('Fermé'))} · ${esc(windowDates(s))} · ${esc(d.director)}</span>
+    </div>`)}
+    ${pane('tactic', '<div id="ib-tac"></div>')}
+    ${pane('squad', d.squad.length || d.why ? '<div class="ib-sq"><aside class="ib-sq-list" id="ib-plist"></aside><section class="ib-sq-main" id="ib-sheet"></section></div>' : `<p class="ib-empty">${tr('Synchronise ta sauvegarde : LifeLegend y lit ton temps de jeu, celui de tes coéquipiers et les formations du jeu.')}</p>`)}
+    ${pane('mercato', `<div class="ib-mk-h"><span class="ib-eyebrow ib-sec"><i class="${d.window ? 'open' : ''}"></i>${esc(tr('Mercato'))} · ${esc(d.window ? tr('Ouvert') : tr('Fermé'))}${windowDates(s) ? ` · ${esc(windowDates(s))}` : ''} · ${esc(d.director)}</span></div>
     <div class="ib-cards">
       <button type="button" class="ib-card" data-infopen="signing">${head('userPlus', tr('Recommander une recrue'))}
         <span class="ib-sub">${thin.length ? tr('Postes les plus légers') : tr('Choisis un poste pour voir des joueurs à ta portée, ou cherche un nom.')}</span>
@@ -5506,7 +6635,9 @@ function influencePage() {
       ${d.squad.length ? `${people('sale', 'exit', tr('Demander un départ'), tr('Les plus faciles à faire partir'))}
       ${people('keep', 'shieldCheck', tr('Retenir un coéquipier'), tr('Les plus faciles à retenir'))}` : ''}
     </div>
-    ${lists ? `<div class="ib-lists">${lists}</div>` : ''}
+    <div class="ib-mk-h"><h3>${tr('Ton avenir')}</h3>${s.player.contractUntil ? `<span class="ib-sub">${esc(tr('Contrat jusqu’au {d}', { d: infDay(s.player.contractUntil) }))}</span>` : ''}</div>
+    <div class="ib-wishes">${wish('extend', tr('Une prolongation'))}${wish('leave', tr('Ton départ'))}</div>`)}
+    ${pane('decisions', lists ? `<div class="ib-lists">${lists}</div>` : `<p class="ib-empty">${tr('Aucune demande pour l’instant. Propose un système, des consignes ou un mouvement au mercato : sa décision apparaîtra ici.')}</p>`)}
     <p class="fineprint ib-note">${tr('Calculée sur ta sauvegarde à chaque synchro. Elle monte quand tu joues, quand tu es en forme, avec l’ancienneté et ton rôle d’équipe dans le jeu, et quand tes demandes portent leurs fruits. Une demande refusée l’use un peu.')}</p>
   </div>`;
 }
@@ -5541,18 +6672,6 @@ function infPanelBody(d, kind) {
   const mercato = `<p class="fineprint">${d.window ? esc(tr('Le mercato est ouvert {dates} : une décision acceptée peut être écrite tout de suite.', { dates })) : esc(tr('Le mercato est fermé ({dates}) : une décision acceptée attendra son ouverture.', { dates }))}</p>`;
   const arg = `<input class="ib-input" data-msg="${kind}" maxlength="300" placeholder="${tr('Ton argument (facultatif)')}">`;
   const go = (on) => `<button class="btn primary" data-infsend${on ? '' : ' disabled'}>${esc(tr('Demander à {name}', { name: infTo(d, kind) }))}</button>`;
-  if (kind === 'style') {
-    // Une consigne par ligne, ses deux valeurs côte à côte ; les chances suivent le nombre de consignes changées.
-    const cur = d.style.current, pick = view.infStyle || cur;
-    const n = pick.filter((v, i) => v !== cur[i]).length, a = d.style.odds[n];
-    const rows = IB_STYLE.map(([label, vals], i) => `<div class="ib-srow${pick[i] !== cur[i] ? ' changed' : ''}"><span class="ib-srow-label">${esc(tr(label))}</span>
-      <div class="ib-seg" role="radiogroup" aria-label="${esc(tr(label))}">${vals.map((v, j) => `<button type="button" class="ib-chip${pick[i] === j ? ' on' : ''}" role="radio" aria-checked="${pick[i] === j}" data-infstyle="${i}:${j}">${esc(tr(v))}${cur[i] === j ? `<small>${tr('actuel')}</small>` : ''}</button>`).join('')}</div></div>`).join('');
-    return `<p class="fineprint">${tr('Les consignes de l’écran « Tactiques définies » du jeu. Change celles que tu veux : plus tu en changes, plus c’est dur à obtenir.')}</p>
-      <div class="ib-srows">${rows}</div>
-      <div class="ib-chance">${!n ? `<span>${tr('Change au moins une consigne.')}</span>` : a.blocked ? ibOdds(a) : `<b>${pct(a.chance)}</b><span>${tr('de chances')}</span>`}</div>
-      ${n && infWhy(a) ? `<p class="fineprint">${infWhy(a)}</p>` : ''}
-      <div class="ib-send">${arg}${go(n > 0 && !a.blocked)}</div>`;
-  }
   if (kind === 'extend' || kind === 'leave') {
     const a = d.future[kind];
     return `<div class="ib-chance">${a.blocked ? ibOdds(a) : `<b>${pct(a.chance)}</b><span>${tr('de chances')}</span>`}</div>
@@ -5654,6 +6773,61 @@ function conductCard(t) {
   return `<div class="sm-msg"><div class="sm-advice sm-conduct">${body}</div></div>`;
 }
 
+// Bonus d'entraînement du staff (src/world/trainingBonus.js) : sous le mail du coach, ce que LifeLegend changera dans
+// l'écran Entraînement du jeu (les points restants, jamais le total), le bouton qui l'écrit, puis où il en est.
+const tbSigned = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+const tbMoves = (moves) => {
+  const label = (f) => (f === 'remaining' ? tr('Points restants') : f === 'skill' ? tr('Geste technique') : f === 'position' ? tr('Nouveau poste') : tr(TRAINING_BARS[f] || f));
+  return (moves || []).map((m) => `${label(m.field)} ${tbSigned(m.n)}`).join(', ');
+};
+function trainingBonusCard(t) {
+  const tb = state.trainingBonus;
+  if (!t.trainingBonus || !tb) return '';
+  const p = tb.pending?.id === t.trainingBonus ? tb.pending : (tb.history || []).find((x) => x.id === t.trainingBonus);
+  if (!p) return '';
+  const body = p.applied
+    ? (p.applied.done ? `<p>${esc(tr('C’est écrit dans ta sauvegarde : {moves}.', { moves: tbMoves(p.applied.moves) }))}</p><p class="sm-conduct-note">${esc(p.applied.done > 0 ? tr('Tes nouveaux points t’attendent dans l’écran Entraînement du jeu : place-les où tu veux.') : tr('Le total de l’écran Entraînement reste celui du jeu : ce sont tes points qui baissent.'))}</p>`
+      : `<p>${esc(tr('Rien n’a changé dans ta sauvegarde : il n’y avait plus de points à retirer.'))}</p>`)
+    : p.status === 'replaced' ? `<p>${esc(tr('Ce bilan n’a pas été écrit dans le jeu : le bilan du mois suivant l’a remplacé.'))}</p>`
+      : p.status === 'cancelled' ? `<p>${esc(tr('Ce bilan n’a pas été écrit dans le jeu, et il n’y a plus rien à écrire : ton bonus est revenu au niveau déjà écrit.'))}</p>`
+        : `<p>${esc(tr('Pour que ça compte dans le jeu, LifeLegend change dans ta sauvegarde : {moves}. Seuls tes points de l’écran Entraînement bougent, jamais leur total.', { moves: tbMoves(p.preview) }))}</p>
+        <p class="sm-conduct-note">${tr('Le jeu doit être fermé : sauvegarde ta partie et quitte le jeu avant de continuer. LifeLegend garde une copie de ta sauvegarde.')}</p>
+        <div class="sm-advice-btns"><button class="sm-btn sm-btn-primary" data-trainingapply>${tr('Appliquer dans le jeu')}</button></div>`;
+  return `<div class="sm-msg"><div class="sm-advice sm-conduct">${body}</div></div>`;
+}
+
+// Repos ou banc décidé par le coach (src/world/bench.js) : sous son mail, ce que LifeLegend écrit dans l'écran « Poste
+// préféré » du jeu (les 13 postes sur « non souhaité »), ses boutons, puis où il en est. Le jeu décide un match à
+// l'avance : le banc tombe au match d'après le prochain.
+function benchCard(t) {
+  const b = state.bench;
+  if (!t.bench || !b) return '';
+  const a = b.active?.id === t.bench ? b.active : (b.history || []).find((x) => x.id === t.bench);
+  if (!a) return '';
+  const gameClosed = `<p class="sm-conduct-note">${tr('Le jeu doit être fermé : sauvegarde ta partie et quitte le jeu avant de continuer. LifeLegend garde une copie de ta sauvegarde.')}</p>`;
+  const when = a.target ? `<p>${esc(tr('Le jeu décide un match à l’avance : tu commences sur le banc pour le match {match}.', { match: cdMatch(a.target) }))}</p>` : '';
+  let body;
+  if (a.status) {
+    body = `<p>${esc(a.status === 'restored' ? tr('Tes postes sont remis comme avant : tu reviens dans le onze au match d’après.')
+      : a.status === 'self' ? tr('Tu as changé tes postes toi-même dans le jeu : LifeLegend n’y touche plus.')
+        : a.status === 'refused' ? tr('Tu as refusé le repos : rien n’a été écrit dans le jeu, et le coach l’a mal pris.')
+          : a.status === 'lifted' ? tr('Le coach t’a redonné ta place avant que le banc soit écrit dans le jeu.')
+            : tr('Ce repos n’a pas été écrit dans le jeu : le moment est passé.'))}</p>`;
+  } else if (a.applied && a.restoreDue) {
+    body = `<p>${esc(tr('Remets tes postes maintenant : LifeLegend remet les réglages que tu avais avant le banc, et tu reviens dans le onze au match d’après.'))}</p>${gameClosed}
+        <div class="sm-advice-btns"><button class="sm-btn sm-btn-primary" data-benchrestore>${tr('Remettre mes postes')}</button></div>`;
+  } else if (a.applied) {
+    body = a.reason === 'rest'
+      ? `<p>${esc(tr('C’est écrit : tes 13 postes sont sur « Poste non souhaité ».'))}</p>${when}<p class="sm-conduct-note">${tr('Après le prochain match, synchronise : ton coach te dira de remettre tes postes, pour un seul match sur le banc.')}</p>`
+      : `<p>${esc(tr('C’est écrit : tu commences les matchs sur le banc tant que ça ne va pas mieux avec ton coach.'))}</p>`;
+  } else {
+    body = `<p>${esc(tr('Pour que ça compte dans le jeu, LifeLegend met tes 13 postes sur « Poste non souhaité » dans l’écran Poste préféré du jeu : le jeu te met alors sur le banc. Il garde tes réglages de côté pour les remettre ensuite.'))}</p>
+        ${a.reason === 'rest' ? when : `<p>${esc(tr('Tant que ça ne va pas mieux avec ton coach, tu commences les matchs sur le banc.'))}</p>`}${gameClosed}
+        <div class="sm-advice-btns"><button class="sm-btn sm-btn-primary" data-benchapply>${tr('Appliquer dans le jeu')}</button>${a.reason === 'rest' ? `<button class="sm-btn sm-btn-ghost" data-benchrefuse>${tr('Je veux jouer')}</button>` : ''}</div>`;
+  }
+  return `<div class="sm-msg"><div class="sm-advice sm-conduct">${body}</div></div>`;
+}
+
 // Le contrat d'équipementier (src/world/sponsors.js) : ses images, lues dans le jeu, et son état.
 const bootFile = (f) => (f && appPaths.careersDir && state ? fileUrl(`${appPaths.careersDir}\\${state.careerId}\\boots\\${f}`) : null);
 const spMoney = (n) => `${Number(n).toLocaleString(locale(), { maximumFractionDigits: 0 })} €`;
@@ -5707,7 +6881,7 @@ async function sendInfluence(kind, params, msgKey, btn) {
     influenceHits = null;
     closeInfModal();
     const t = state.mail.at(-1);
-    Object.assign(view, { smInfluence: false, smDossier: false, thread: t.id, mailFolder: 'all', smReading: true, infFormation: null });
+    Object.assign(view, { smInfluence: false, smDossier: false, thread: t.id, mailFolder: 'all', smReading: true, infFormation: null, infStyle: null, ibStyleMsg: '', ibForm: false });
     render();
     toast(tr('Réponse de {name} dans Mails.', { name: t.from }));
   } catch (err) {
@@ -5719,11 +6893,12 @@ async function sendInfluence(kind, params, msgKey, btn) {
 function bindInfluence(page) {
   const d = influenceData;
   if (!d?.ready) return;
-  // L'accent du club, tiré de son écusson.
-  const shirt = clubColors(state.snapshot.club.name), root = page.querySelector('.ib');
-  if (shirt) root.style.setProperty('--ib-accent', fbAccent(shirt.primary));
+  // L'accent est celui de LifeLegend (son choix du 2026-12-14), posé par le style.
+  const root = page.querySelector('.ib');
   root.querySelectorAll('[data-pct]').forEach((i) => { i.style.width = `${i.dataset.pct}%`; });
   ibShow(page, d);
+  page.querySelectorAll('[data-ibtab], [data-ibgo]').forEach((b) => { b.onclick = () => ibTab(page, b.dataset.ibtab || b.dataset.ibgo); });
+  ibPaintTactic(page, d);
   page.querySelectorAll('[data-inftile]').forEach((t) => {
     t.onclick = () => {
       view.infFormation = view.infFormation === t.dataset.inftile || t.classList.contains('now') ? null : t.dataset.inftile;
@@ -5734,15 +6909,20 @@ function bindInfluence(page) {
   if (ask) ask.onclick = () => sendInfluence('formation', { key: ibChosen(d).key }, 'formation', ask);
   page.querySelectorAll('[data-infopen]').forEach((b) => { b.onclick = () => openInfModal(b.dataset.infopen); });
   ibPaintPlayers(page, d);
-  page.querySelector('[data-infsquad]')?.addEventListener('click', () => page.querySelector('#ib-squad')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  page.querySelectorAll('[data-infline]').forEach((b) => {
-    b.onclick = () => {
-      view.infLine = b.dataset.infline;
-      page.querySelectorAll('[data-infline]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-      if (!ibLineList(d).some((x) => x.id === view.infPlayer)) view.infPlayer = ibLineList(d)[0]?.id ?? null;
-      ibPaintPlayers(page, d);
-    };
+  page.querySelectorAll('[data-infrow]').forEach((r) => {
+    const open = () => ibOpenPlayer(page, d, Number(r.dataset.infrow));
+    r.onclick = open;
+    r.onkeydown = (e) => { if (e.key === 'Enter') open(); };
   });
+  const formPane = (on) => {
+    view.ibForm = on;
+    page.querySelector('[data-ibov="table"]').hidden = on;
+    page.querySelector('[data-ibov="form"]').hidden = !on;
+    page.querySelector('[data-ibform]')?.setAttribute('aria-pressed', String(on));
+    if (!on) { view.infFormation = null; ibShow(page, d); }
+  };
+  page.querySelector('[data-ibform]')?.addEventListener('click', () => formPane(!view.ibForm));
+  page.querySelector('[data-ibformclose]')?.addEventListener('click', () => formPane(false));
   page.querySelectorAll('[data-infthread]').forEach((b) => {
     b.onclick = () => { Object.assign(view, { smInfluence: false, thread: b.dataset.infthread, mailFolder: 'all', smReading: true }); render(); };
   });
@@ -5784,19 +6964,9 @@ function bindInfModal(d, kind) {
       send.disabled = false;
     };
   });
-  box.querySelectorAll('[data-infstyle]').forEach((b) => {
-    b.onclick = () => {
-      const [i, j] = b.dataset.infstyle.split(':').map(Number);
-      view.infStyle = [...(view.infStyle || d.style.current)];
-      view.infStyle[i] = j;
-      paintInfModal();
-      infBox?.querySelector(`[data-infstyle="${i}:${j}"]`)?.focus();
-    };
-  });
   if (send) {
     send.onclick = () => {
-      if (kind === 'style') sendInfluence('style', { values: view.infStyle }, 'style', send);
-      else if (kind === 'sale') sendInfluence('sale', { playerId: view.infPick, toRef: Number(box.querySelector('#inf-sale-to').value) }, 'sale', send);
+      if (kind === 'sale') sendInfluence('sale', { playerId: view.infPick, toRef: Number(box.querySelector('#inf-sale-to').value) }, 'sale', send);
       else if (kind === 'keep') sendInfluence('keep', { playerId: view.infPick }, 'keep', send);
       else sendInfluence('future', { wish: kind }, null, send);
     };
@@ -5861,6 +7031,7 @@ const RI = {
   club: ["M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z"], // user-group
   press: ["M12 7.5h1.5m-1.5 3h1.5m-7.5 3h7.5m-7.5 3h7.5m3-9h3.375c.621 0 1.125.504 1.125 1.125V18a2.25 2.25 0 0 1-2.25 2.25M16.5 7.5V18a2.25 2.25 0 0 0 2.25 2.25M16.5 7.5V4.875c0-.621-.504-1.125-1.125-1.125H4.125C3.504 3.75 3 4.254 3 4.875V18a2.25 2.25 0 0 0 2.25 2.25h13.5M6 7.5h3v3H6v-3Z"], // newspaper
   close: ["M6 18 18 6M6 6l12 12"], // x-mark
+  heart: ["M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z"], // heart (le dossier Proches : il avait la croix)
   sponsor: ["M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 1 1 0-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 0 1-1.44-4.282m3.102.069a18.03 18.03 0 0 1-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 0 1 8.835 2.535M10.34 6.66a23.847 23.847 0 0 0 8.835-2.535m0 0A23.74 23.74 0 0 0 18.795 3m.38 1.125a23.91 23.91 0 0 1 1.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 0 0 1.014-5.395m0-3.46c.495.413.811 1.035.811 1.73 0 .695-.316 1.317-.811 1.73m0-3.46a24.347 24.347 0 0 1 0 3.46"], // megaphone
   dossier: ["M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"], // folder
   search: ["m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"], // magnifying-glass
@@ -5870,6 +7041,7 @@ const RI = {
   send: ["M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"], // paper-airplane
   prev: ["M15.75 19.5 8.25 12l7.5-7.5"], // chevron-left
   next: ["m8.25 4.5 7.5 7.5-7.5 7.5"], // chevron-right
+  compose: ["m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"], // pencil-square
   empty: ["M21.75 9v.906a2.25 2.25 0 0 1-1.183 1.981l-6.478 3.488M2.25 9v.906a2.25 2.25 0 0 0 1.183 1.981l6.478 3.488m8.839 2.51-4.66-2.51m0 0-1.023-.55a2.25 2.25 0 0 0-2.134 0l-1.022.55m0 0-4.661 2.51m16.5 1.615a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V8.844a2.25 2.25 0 0 1 1.183-1.981l7.5-4.039a2.25 2.25 0 0 1 2.134 0l7.5 4.039a2.25 2.25 0 0 1 1.183 1.98V19.5Z"], // envelope-open
 };
 const ri = (k) => `<svg class="ri" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${RI[k].map((d) => `<path stroke-linecap="round" stroke-linejoin="round" d="${d}"/>`).join('')}</svg>`;
@@ -5879,7 +7051,7 @@ const MAIL_FOLDERS = [
   ['agent', 'Agent', (t) => t.role === 'agent', 'agent'],
   ['club', 'Club et staff', (t) => t.role === 'coach' || t.role === 'club', 'club'],
   ['press', 'Presse', (t) => t.role === 'journalist' || t.role === 'newsletter', 'press'],
-  ['close', 'Proches', (t) => t.role === 'family' || t.role === 'friend', 'close'],
+  ['close', 'Proches', (t) => t.role === 'family' || t.role === 'friend', 'heart'],
   ['sponsor', 'Sponsors', (t) => t.role === 'sponsor' || Boolean(t.sponsorOffer), 'sponsor'],
 ];
 const MAIL_AVATAR = { coach: 'club', club: 'club', journalist: 'journalist', agent: 'agent', family: 'fan', friend: 'fan', sponsor: 'betting' };
@@ -5909,7 +7081,7 @@ function mailAddress(name, role, era = threadEra(null)) {
   const national = name === w.national_columnist || (w.national_desk || []).some((x) => x.name === name);
   const org = role === 'agent' ? state.agent?.agency
     : role === 'coach' || role === 'club' ? era.club
-      : role === 'journalist' ? (national ? 'La Transversale' : era.paper || 'presse')
+      : role === 'journalist' ? (national ? paperNow() : era.paper || 'presse')
         : role === 'sponsor' ? spBrandOf(name) || name : 'mails';
   return `${local}@${mailSlug(org) || 'mails'}.foot`;
 }
@@ -5939,7 +7111,7 @@ function mailGameOf(t) {
   return g && sfDays(d, g.date) <= 60 ? g : null;
 }
 // Le score d'un match : en coupe, celui de la sauvegarde peut être faux après une prolongation, on ne l'affiche pas.
-const mailScore = (g) => (!g.played ? (g.hour != null ? hh(g.hour) : 'vs') : g.competition === state.snapshot.league.name ? `${g.score[0]} - ${g.score[1]}` : tr('Fin'));
+const mailScore = (g) => (!g.played ? (g.hour != null ? hh(g.hour) : 'vs') : g.competition === state.snapshot.league.name ? `${g.score[0]} - ${g.score[1]}${scoreNote(g)}` : endNote(g, tr('Fin')));
 const mailMatchTitle = (g) => (g.played && g.competition === state.snapshot.league.name ? `${g.home} ${mailScore(g)} ${g.away}` : `${g.home} – ${g.away}`);
 const mailMatchKey = (g) => esc(`${g.date}|${g.homeRef}|${g.awayRef}`);
 function mailBand(g) {
@@ -5947,6 +7119,7 @@ function mailBand(g) {
     <span class="sm-band-m">${crestHtml(g.home, ' sc-crest s22')}<strong>${esc(mailScore(g))}</strong>${crestHtml(g.away, ' sc-crest s22')}</span></li>`;
 }
 function smPaintColors() {
+  cmPaintColors();
   const root = document.documentElement, c = state?.snapshot && clubColors(state.snapshot.club.name);
   if (!c) return;
   const v = parseInt(c.primary.slice(1), 16), lum = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255;
@@ -5957,8 +7130,75 @@ function smPaintColors() {
   root.style.setProperty('--m-tx-dark', accentOnDark(c.primary));
 }
 
+// Écrire le premier (sa demande du 2026-11-26) : à qui (son club, son agent, son équipementier, la presse, ses
+// proches), l'objet, le message. La personne répond aussitôt dans le nouveau fil (une requête, comme une réponse).
+let mailContactsData = null;
+const MAIL_GROUPS = [['club', 'Ton club'], ['agent', 'Ton agent'], ['sponsor', 'Ton équipementier'], ['press', 'Presse'], ['people', 'Proches']];
+const MAIL_JOBS = { coach: 'Entraîneur', director: 'Directeur sportif' };
+function mailContactLabel(c) {
+  const what = c.group === 'people' ? lsRole({ role: c.relRole, gender: c.gender }) : MAIL_JOBS[c.job] ? tr(MAIL_JOBS[c.job]) : c.org || '';
+  return what ? `${c.name} · ${what}` : c.name;
+}
+function composePage() {
+  const d = (drafts.compose ||= { to: '', subject: '', body: '' });
+  const head = `<div class="sm-subject"><nav class="sm-tools"><a class="sm-tool sm-back" data-smback title="${tr('Retour')}">${ri('back')}</a></nav><h4>${tr('Nouveau message')}</h4></div>`;
+  if (!mailContactsData) return `${head}<p class="fineprint sm-compose-wait">${tr('Chargement…')}</p>`;
+  const list = mailContactsData;
+  if (!list.some((c) => c.key === d.to)) d.to = list[0]?.key || '';
+  const options = MAIL_GROUPS.map(([g, label]) => { const cs = list.filter((c) => c.group === g); return cs.length ? `<optgroup label="${esc(tr(label))}">${cs.map((c) => `<option value="${esc(c.key)}"${c.key === d.to ? ' selected' : ''}>${esc(mailContactLabel(c))}</option>`).join('')}</optgroup>` : ''; }).join('');
+  const who = list.find((c) => c.key === d.to);
+  return `${head}
+    <div class="sm-msg sm-reply sm-compose-form"><div class="sm-msg-body">
+      <label class="sm-field"><span>${tr('À')}</span><select id="mail-to" aria-label="${tr('Destinataire')}">${options}</select></label>
+      <label class="sm-field"><span>${tr('Objet')}</span><input id="mail-subject" maxlength="120" autocomplete="off" value="${esc(d.subject)}"></label>
+      <textarea id="mail-body" maxlength="3000" placeholder="${tr('Ton message')}" aria-label="${tr('Ton message')}">${esc(d.body)}</textarea></div>
+      <div class="sm-footer"><button class="sm-btn sm-btn-primary" id="mail-compose-send">${ri('send')} ${tr('Envoyer')}</button>
+        ${who ? `<span class="sm-compose-note">${esc(tr('{name} te répondra aussitôt.', { name: who.name }))}</span>` : ''}</div></div>`;
+}
+function bindCompose(page) {
+  const to = page.querySelector('#mail-to'), subject = page.querySelector('#mail-subject'), body = page.querySelector('#mail-body'), send = page.querySelector('#mail-compose-send');
+  if (!to || !send) return;
+  const d = drafts.compose;
+  to.onchange = () => { d.to = to.value; render(); };
+  subject.oninput = () => { d.subject = subject.value; };
+  body.oninput = () => { d.body = body.value; };
+  (d.subject ? body : subject).focus();
+  send.onclick = async () => {
+    if (!d.subject.trim() || !d.body.trim()) { toast(tr('Écris un objet et un message.'), true); return; }
+    send.disabled = true; send.lastChild.textContent = ` ${tr('Envoi…')}`;
+    try {
+      const r = await live.sendMail(d.to, d.subject, d.body);
+      state = r.state;
+      drafts.compose = null;
+      Object.assign(view, { smCompose: false, thread: r.threadId, mailFolder: 'all', mailQuery: '', smReading: true, smReveal: true });
+    } catch (err) {
+      state = await live.getState();
+      // Son message est parti même si la réponse n'a pas pu s'écrire : le fil s'ouvre, le brouillon s'efface.
+      const sent = [...state.mail].reverse().find((t) => t.mine && t.subject === d.subject.replace(/\s+/g, ' ').trim() && t.messages.some((m) => m.who === 'me'));
+      if (sent) { drafts.compose = null; Object.assign(view, { smCompose: false, thread: sent.id, mailFolder: 'all', smReading: true }); }
+      toast(err.message, true);
+    }
+    render();
+  };
+}
+function openCompose(key = null) {
+  if (key) { drafts.compose = { ...(drafts.compose || { subject: '', body: '' }), to: key }; }
+  Object.assign(view, { smCompose: true, smDossier: false, smInfluence: false, smReading: true, smSidebar: false });
+  live.mailContacts().then((list) => { mailContactsData = list || []; if (current === 'mail' && view.smCompose) render(); }, (err) => toast(err.message, true));
+  if (current !== 'mail') go('mail'); else render();
+}
+
+// Dossier de carrière et Influence, sites de la barre (2026-12-14) : Mails les dessine seuls. Un lien qui ouvre un
+// message (« Parler à… », un fil d'Influence) éteint leur vue : on passe alors dans Mails.
+function renderCareerSite(page) {
+  const on = current === 'dossier' ? view.smDossier : view.smInfluence;
+  if (state && !on) { current = 'mail'; render(); return; }
+  renderMail(page);
+}
+
 function renderMail(page) {
   if (!state) { page.innerHTML = needSync(); return; }
+  const solo = current === 'dossier' || current === 'influence';
   const all = [...state.mail].reverse();
   const folders = MAIL_FOLDERS.filter(([k, , f]) => k === 'all' || k === 'unread' || all.some(f));
   if (!folders.some(([k]) => k === view.mailFolder)) view.mailFolder = 'all';
@@ -5968,16 +7208,15 @@ function renderMail(page) {
   // « Non lus » garde affiché le message qu'on vient d'ouvrir, sinon il disparaîtrait de la liste.
   const threads = all.filter((t) => (folder[2](t) || (view.mailFolder === 'unread' && t.id === view.thread)) && found(t));
   // Comme une messagerie : le message le plus récent du dossier s'ouvre tout seul (et compte comme lu).
-  if (!view.smDossier && !view.smInfluence && !threads.some((t) => t.id === view.thread) && threads.length) {
+  if (!view.smDossier && !view.smInfluence && !view.smCompose && !threads.some((t) => t.id === view.thread) && threads.length) {
     view.thread = threads[0].id;
     if (threads[0].unread) live.readMail(view.thread).then((s) => { state = s; render(); }).catch(() => {});
   }
-  const open = view.smDossier || view.smInfluence ? null : threads.find((t) => t.id === view.thread) || null;
+  const open = view.smDossier || view.smInfluence || view.smCompose ? null : threads.find((t) => t.id === view.thread) || null;
   const me = state.profile?.displayName || state.snapshot.player.name;
   const myAddress = `${mailSlug(state.profile?.handle || me)}@mails.foot`;
   const hasDossier = Boolean(state.agent?.view);
   const offers = (state.agent?.view?.offers || []).length;
-  const readyEffects = (state.influence?.effects || []).filter((e) => e.status === 'ready').length;
   const label = open ? (ROLE_LABEL[open.role] ? tr(ROLE_LABEL[open.role]) : open.role || '') : '';
   const openEra = open && threadEra(open);
   // Fil avec le staff ou la presse locale d'un club qu'il a quitté (le moteur le dit aussi à l'IA quand il répond).
@@ -6002,15 +7241,16 @@ function renderMail(page) {
   const pos = open ? threads.indexOf(open) : -1;
   const step = (k, icon, label) => { const t = threads[pos + k]; return `<a class="sm-tool${t ? '' : ' off'}"${t ? ` data-smgo="${esc(t.id)}"` : ''} title="${label}" aria-label="${label}">${ri(icon)}</a>`; };
   if (view.smInfluence) influenceFresh();
-  const content = view.smInfluence ? `
+  const content = view.smCompose ? composePage() : view.smInfluence ? `
       <div class="sm-subject"><nav class="sm-tools"><a class="sm-tool sm-back" data-smback title="${tr('Retour')}">${ri('back')}</a></nav><h4>${tr('Influence')}</h4></div>
       ${influencePage()}`
     : view.smDossier && hasDossier ? dossierPage()
+    : solo ? `<div class="sm-placeholder">${ri('empty')}<h5>${tr('Ton dossier de carrière s’ouvre avec ta première synchronisation.')}</h5></div>`
     : open ? `
       <div class="sm-bar"><a class="sm-tool sm-back" data-smback title="${tr('Retour')}">${ri('back')}</a>
         <div class="sm-pager">${step(-1, 'prev', tr('Message précédent'))}<span>${esc(tr('{a} sur {n}', { a: pos + 1, n: threads.length }))}</span>${step(1, 'next', tr('Message suivant'))}</div>
         <div class="sm-chips">${label ? `<span class="sm-chip">${esc(label)}</span>` : ''}${formerClub ? `<span class="sm-chip sm-chip--former">${tr('Ancien club')} · ${esc(formerClub)}</span>` : ''}${open.closed && open.role !== 'newsletter' ? `<span class="sm-chip sm-chip--closed">${tr('Conversation close')}</span>` : ''}</div></div>
-      <div class="sm-thread">${open.request ? requestCard(open.request) : ''}${open.messages.map(msgHtml).join('')}${open.sponsorOffer ? sponsorCard(open) : attach}${adviceCard(open)}${conductCard(open)}
+      <div class="sm-thread">${open.request ? requestCard(open.request) : ''}${open.messages.map(msgHtml).join('')}${open.sponsorOffer ? sponsorCard(open) : attach}${adviceCard(open)}${conductCard(open)}${trainingBonusCard(open)}${benchCard(open)}
         ${open.closed ? `<p class="sm-closed">${open.role === 'newsletter' ? tr('Envoyé automatiquement par La Transversale : on ne peut pas répondre à ce brief. Pour l’arrêter, {link} en bas de la une.', { link: quote(tr('Se désabonner')) }) : esc(tr('{name} ne répond plus à tes messages.', { name: open.from }))}</p>` : `
         <div class="sm-msg sm-reply"><div class="sm-msg-body"><label class="sm-reply-label" for="mail-reply">${ri('reply')} ${esc(tr('Répondre à {name}', { name: open.from }))}</label>
           ${open.interview?.status === 'open' ? `<p class="fineprint sm-interview">${tr('Réponds à ses questions dans un seul message : ta réponse deviendra un long entretien dans La Transversale, tes mots tels quels.')}</p>` : ''}${open.role === 'agent' ? agentQuickReplies() : ''}<textarea id="mail-reply" placeholder="${tr('Écris ta réponse…')}">${esc(drafts.mail[open.id] || '')}</textarea></div>
@@ -6037,19 +7277,17 @@ function renderMail(page) {
     const order = [...groups.entries()].sort(([a], [b]) => (a === 'older' ? 1 : b === 'older' ? -1 : b.localeCompare(a)));
     listHtml = threads.length || groups.size ? order.map(([, { g, list }]) => `${g ? mailBand(g) : `<li class="sm-band older"><span><b>${tr('Plus tôt')}</b></span></li>`}${list.map(rowHtml).join('')}`).join('') : '';
   }
-  page.innerHTML = `<div class="sm sm-light${view.smInfluence || view.smDossier ? ' sm-wide' : ''}${view.smInfluence ? ' sm-inf' : ''}${view.smDossier && hasDossier ? ' sm-dc' : ''}${view.smReading ? ' sm-reading' : ''}${view.smSidebar ? ' sm-sidebar-show' : ''}${view.smSideHidden && !view.smInfluence && !view.smDossier ? ' sm-sidebar-hide' : ''}">
+  page.innerHTML = `<div class="sm sm-light${solo ? ' sm-solo' : ''}${view.smInfluence || view.smDossier ? ' sm-wide' : ''}${view.smInfluence ? ' sm-inf' : ''}${view.smDossier && hasDossier ? ' sm-dc' : ''}${view.smReading ? ' sm-reading' : ''}${view.smSidebar ? ' sm-sidebar-show' : ''}${view.smSideHidden && !view.smInfluence && !view.smDossier ? ' sm-sidebar-hide' : ''}">
     <aside class="sm-sidebar">
       <div class="sm-sidebar-header"><a class="sm-logo ll-wordmark" data-folder="all"><strong>Mails</strong></a></div>
       <div class="sm-account">${smMe()}<span><b>${esc(me)}</b><small>${esc(myAddress)}</small></span></div>
+      <div class="sm-compose-wrap"><button type="button" class="sm-btn sm-btn-primary sm-compose" data-smcompose>${ri('compose')}<span>${tr('Nouveau message')}</span></button></div>
       <div class="sm-sidebar-body">
         <label class="sm-label">${tr('Boîtes')}</label>
         <nav class="sm-nav">${folders.map(([k, name, f, icon]) => {
           const n = all.filter(f).filter((t) => t.unread).length;
           return `<a class="sm-navlink${view.mailFolder === k && !view.smDossier && !view.smInfluence ? ' active' : ''}" data-folder="${k}">${ri(icon)}<span>${tr(name)}</span>${n ? `<small>${n}</small>` : ''}${k !== 'unread' ? `<em>${all.filter(f).length}</em>` : ''}</a>`;
         }).join('')}</nav>
-        ${hasDossier ? `<label class="sm-label">${tr('Carrière')}</label>
-        <nav class="sm-nav"><a class="sm-navlink${view.smDossier ? ' active' : ''}" data-smdossier>${ri('dossier')}<span>${tr('Dossier de carrière')}</span>${offers ? `<small>${offers}</small>` : ''}</a>
-          <a class="sm-navlink${view.smInfluence ? ' active' : ''}" data-sminfluence>${ri('club')}<span>${tr('Influence')}</span>${readyEffects ? `<small>${readyEffects}</small>` : ''}</a></nav>` : ''}
       </div>
     </aside>
     <section class="sm-mailbox">
@@ -6090,11 +7328,9 @@ function renderMail(page) {
       root.classList.toggle('sm-sidebar-hide', Boolean(view.smSideHidden));
     };
   });
-  page.querySelectorAll('[data-smback]').forEach((b) => { b.onclick = () => { view.smReading = false; view.smDossier = false; view.smInfluence = false; render(); }; });
-  const dossierLink = page.querySelector('[data-smdossier]');
-  if (dossierLink) dossierLink.onclick = () => { view.smDossier = true; view.smInfluence = false; view.smReading = true; view.smSidebar = false; view.dsY = 0; view.dcRow = null; render(); };
-  const influenceLink = page.querySelector('[data-sminfluence]');
-  if (influenceLink) influenceLink.onclick = () => { view.smInfluence = true; view.smDossier = false; view.smReading = true; view.smSidebar = false; render(); };
+  page.querySelectorAll('[data-smback]').forEach((b) => { b.onclick = () => { view.smReading = false; view.smDossier = false; view.smInfluence = false; view.smCompose = false; render(); }; });
+  page.querySelectorAll('[data-smcompose]').forEach((b) => { b.onclick = () => openCompose(); });
+  if (view.smCompose) bindCompose(page);
   if (view.smInfluence) bindInfluence(page);
   const search = $('#bm-search');
   const runSearch = (value) => { view.mailQuery = value.trim(); view.thread = null; view.smDossier = false; view.smInfluence = false; render(); };
@@ -6103,13 +7339,14 @@ function renderMail(page) {
   const clear = $('#bm-clear');
   if (clear) clear.onclick = () => runSearch('');
   page.querySelectorAll('[data-folder]').forEach((b) => {
-    b.onclick = () => { view.mailFolder = b.dataset.folder; view.thread = null; view.smListY = 0; view.smDossier = false; view.smInfluence = false; view.smReading = false; view.smSidebar = false; render(); };
+    b.onclick = () => { view.mailFolder = b.dataset.folder; view.thread = null; view.smListY = 0; view.smDossier = false; view.smInfluence = false; view.smCompose = false; view.smReading = false; view.smSidebar = false; render(); };
   });
   page.querySelectorAll('.sm-item').forEach((b) => {
     b.onclick = async () => {
       view.thread = b.dataset.id;
       view.smDossier = false;
       view.smInfluence = false;
+      view.smCompose = false;
       view.smReading = true;
       state = await live.readMail(view.thread);
       render();
@@ -6144,6 +7381,65 @@ function renderMail(page) {
         render();
         toast(tr('C’est écrit : lance le jeu, tu ne seras pas retenu pour ce ou ces matchs.'));
       } catch (err) { b.disabled = false; toast(err.message, true); }
+    };
+  });
+  page.querySelectorAll('[data-trainingapply]').forEach((b) => {
+    b.onclick = async () => {
+      const ok = await kConfirm({
+        title: tr('Écrire ton bonus d’entraînement dans ta sauvegarde ?'),
+        body: tr('Le jeu doit être fermé : sauvegarde ta partie et quitte le jeu avant de continuer. LifeLegend garde une copie de ta sauvegarde.'),
+        ok: tr('Écrire dans ma sauvegarde'),
+      });
+      if (!ok) return;
+      b.disabled = true;
+      try {
+        const r = await live.trainingApply();
+        state = r.state;
+        render();
+        toast(r.result.done > 0 ? tr('C’est écrit : lance le jeu, tes nouveaux points t’attendent dans l’écran Entraînement.') : tr('C’est écrit dans ta sauvegarde.'));
+      } catch (err) { b.disabled = false; toast(err.message, true); }
+    };
+  });
+  page.querySelectorAll('[data-benchapply]').forEach((b) => {
+    b.onclick = async () => {
+      const ok = await kConfirm({
+        title: tr('Écrire le banc dans ta sauvegarde ?'),
+        body: tr('Le jeu doit être fermé : sauvegarde ta partie et quitte le jeu avant de continuer. LifeLegend garde une copie de ta sauvegarde.'),
+        ok: tr('Écrire dans ma sauvegarde'),
+      });
+      if (!ok) return;
+      b.disabled = true;
+      try {
+        const r = await live.benchApply();
+        state = r.state;
+        render();
+        toast(tr('C’est écrit : lance le jeu, tu commenceras sur le banc au match prévu.'));
+      } catch (err) { b.disabled = false; toast(err.message, true); }
+    };
+  });
+  page.querySelectorAll('[data-benchrestore]').forEach((b) => {
+    b.onclick = async () => {
+      const ok = await kConfirm({
+        title: tr('Remettre tes postes dans ta sauvegarde ?'),
+        body: tr('Le jeu doit être fermé : sauvegarde ta partie et quitte le jeu avant de continuer. LifeLegend garde une copie de ta sauvegarde.'),
+        ok: tr('Écrire dans ma sauvegarde'),
+      });
+      if (!ok) return;
+      b.disabled = true;
+      try {
+        const r = await live.benchRestore();
+        state = r.state;
+        render();
+        toast(tr('C’est écrit : tes postes sont remis, tu reviens dans le onze au match d’après.'));
+      } catch (err) { b.disabled = false; toast(err.message, true); }
+    };
+  });
+  page.querySelectorAll('[data-benchrefuse]').forEach((b) => {
+    b.onclick = async () => {
+      const ok = await kConfirm({ title: tr('Refuser le repos ?'), body: tr('Ton coach le prendra mal : votre relation se tendra un peu.'), ok: tr('Je veux jouer') });
+      if (!ok) return;
+      b.disabled = true;
+      try { state = await live.benchRefuse(); render(); } catch (err) { b.disabled = false; toast(err.message, true); }
     };
   });
   page.querySelectorAll('[data-advice]').forEach((b) => {
@@ -6245,11 +7541,17 @@ function trainingCard(s) {
   if (!t) return '';
   const learning = (x, unknown) => (x ? esc(`${x.name ? tr(x.name) : tr(unknown, { n: x.code })} · ${trn(x.points, '{n} point', '{n} points')}`) : esc(tr('aucun')));
   const learned = (state.skillsLearned || []).slice(-6).reverse();
+  // Bonus du staff (src/world/trainingBonus.js) : son niveau du mois, écrit dans le jeu ou à écrire depuis Mails.
+  const tb = state.trainingBonus;
+  const tbWaiting = Boolean(tb?.pending && !tb.pending.applied);
+  const bonusLine = tb?.lastReview && (tb.level || tb.applied || tbWaiting)
+    ? `<div><span class="handle">${tr('Bonus du staff')}</span><b>${esc(`${tbSigned(tb.level)} · ${tbWaiting ? tr('à écrire dans le jeu (Mails)') : tr('écrit dans le jeu')}`)}</b></div>` : '';
   return `<section class="card"><h3>${tr('Entraînement')}</h3>
     <div class="profile-grid">
       <div><span class="handle">${tr('Geste technique')}</span><b>${learning(t.skill, 'Geste inconnu (code {n})')}</b></div>
       <div><span class="handle">${tr('Nouveau poste')}</span><b>${learning(t.position, 'Poste inconnu (code {n})')}</b></div>
       <div><span class="handle">${tr('Points restants')}</span><b>${esc(tr('{n} sur {total}', { n: t.remaining, total: t.total }))}</b></div>
+      ${bonusLine}
     </div>
     <div class="abilities">${Object.entries(TRAINING_BARS).map(([k, label]) => {
       const v = t.focus[k] ?? 0;
@@ -6351,7 +7653,7 @@ const SF_ICON = {
 const sfi = (k) => `<svg class="sfa-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${SF_ICON[k].map((d) => `<path stroke-linecap="round" stroke-linejoin="round" d="${d}"/>`).join('')}</svg>`;
 const sfDays = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 864e5);
 const sfRating = (r) => (Number.isFinite(r) ? fmtNote(r) : '—');
-const sfMatchLabel = (f) => `${f.home} ${f.played && f.score ? `${f.score[0]}-${f.score[1]}` : '–'} ${f.away}`;
+const sfMatchLabel = (f) => `${f.home} ${f.played && f.score ? `${f.score[0]}-${f.score[1]}${scoreNote(f)}` : '–'} ${f.away}`;
 
 // Repère du transfert sur les graphiques de la saison : trait pointillé avant le premier match au nouveau club.
 const sfSplit = (xs, T, B, H, label) => `<line class="sfa-split" x1="${xs.toFixed(1)}" x2="${xs.toFixed(1)}" y1="${T}" y2="${H - B}"/><text class="sfa-split-label" x="${(xs + 6).toFixed(1)}" y="${T + 10}">${esc(label)}</text>`;
@@ -6631,7 +7933,7 @@ function scMatchCard(d, i) {
   const goals = played ? scGoals(d, i) : [];
   const duels = played ? scPlayedDuels(scSideStats(d, i)) : scPreviewDuels(d, i);
   return `<section class="sc-card sc-pick">
-    <div class="sc-pick-top"><span>${scCrest(names[0], 32)}<b>${esc(names[0])}</b></span><div><strong>${played ? `${m[6]} – ${m[7]}` : m[1] != null ? hh(m[1]) : '–'}</strong><small>${played ? tr('Terminé') : tr('À venir')}</small></div><span class="away"><b>${esc(names[1])}</b>${scCrest(names[1], 32)}</span></div>
+    <div class="sc-pick-top"><span>${scCrest(names[0], 32)}<b>${esc(names[0])}</b></span><div><strong>${played ? `${m[6]} – ${m[7]}` : m[1] != null ? hh(m[1]) : '–'}</strong><small>${played ? esc(endNote(skExtra(m), tr('Terminé'))) : tr('À venir')}</small></div><span class="away"><b>${esc(names[1])}</b>${scCrest(names[1], 32)}</span></div>
     <div class="sc-pick-meta"><ul><li>${sfi('matches')}${esc(fmtDate(m[0], { day: 'numeric', month: 'long', year: 'numeric' }))}</li>${stadium ? `<li>${sfi('pin')}${esc(stadium)}</li>` : ''}</ul><div class="sc-pick-goals">${goals.slice(0, 5).map(scGoalChip).join('') || (played ? `<small>${tr('Aucun but')}</small>` : '')}</div></div>
     ${duels ? `<div class="sc-duels"><div class="sc-duels-h">${scCrest(names[0], 18)}<small>${played ? tr('Statistiques du match') : tr('Avant le match')}</small>${scCrest(names[1], 18)}</div>${duels}</div>` : `<p class="sc-fine">${tr('Composition non conservée : Scoreline garde celles des 45 derniers jours et de tous les matchs de ton club.')}</p>`}
     ${scMore(tr('Voir le match'), 'open', i)}
@@ -6713,7 +8015,7 @@ function scSide(d, sec, ci) {
     lands.set(c.country, x);
   }
   const countries = [...lands.values()].sort((a, b) => Number(b.mine) - Number(a.mine) || b.n - a.n);
-  const landRow = (x) => `<button class="sc-nav" data-sk="comp" data-v="${x.first}">${scCrest(x.name, 18)}<span>${esc(x.name)}</span><small>${x.n}</small></button>`;
+  const landRow = (x) => `<button class="sc-nav" data-sk="comp" data-v="${x.first}">${scCrest(x.name, 18)}<span>${esc(tr(x.name))}</span><small>${x.n}</small></button>`;
   const me = state.profile?.displayName || s.player.name;
   return `<div class="sc-brand"><button class="sc-burger" data-sk="menu" aria-label="${tr('Menu')}">${sfi('bars')}</button><b class="ll-wordmark">Scoreline</b></div>
     <div class="sc-side-scroll">
@@ -6750,11 +8052,11 @@ function scHome(d) {
   return { html: `<header class="sc-head"><div><h1>${tr('Scores')}</h1><p>${esc(fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p></div></header>
     <div class="sc-dates"><button data-sk="day" data-v="${skAdd(day, -7)}" aria-label="${tr('Semaine précédente')}">${sfi('prev')}</button>${days.map((x) => `<button class="${x === day ? 'on' : ''}" data-sk="day" data-v="${x}">${x === today ? tr('Aujourd’hui') : esc(fmtDate(x, { weekday: 'short', day: 'numeric', month: 'short' }))}</button>`).join('')}<button data-sk="day" data-v="${skAdd(day, 7)}" aria-label="${tr('Semaine suivante')}">${sfi('next')}</button></div>
     <div class="sc-cols"><div class="sc-col">
-      ${scCard(tr('Matchs'), `${shown.map(([ci, is], k) => { const c = d.comps[ci], f = fold[c.key] ?? (anyMine ? !c.mine : k > 0); return `<div class="sc-gh"><span class="sc-link" role="link" tabindex="0" data-sk="comp" data-v="${ci}">${skLogo(c.name, 20)}${esc(c.name)}${c.country ? ` <small>${esc(c.country)}</small>` : ''}</span><small>${trn(is.length, '{n} match', '{n} matchs')}</small><button class="sc-fold" data-sk="fold" data-v="${esc(c.key)}" data-f="${f ? 1 : 0}" aria-label="${f ? tr('Déplier {name}', { name: esc(c.name) }) : tr('Replier {name}', { name: esc(c.name) })}">${sfi(f ? 'next' : 'down')}</button></div>${f ? '' : is.map((i) => scRow(d, i, c.kind === 'league' ? `<small>${tr('J{n}', { n: d.matches[i][3] })}</small>` : '')).join('')}`; }).join('') || scEmpty(tr('Aucun match ce jour-là'), tr('Choisis un autre jour dans la frise.'))}
+      ${scCard(tr('Matchs'), `${shown.map(([ci, is], k) => { const c = d.comps[ci], f = fold[c.key] ?? (anyMine ? !c.mine : k > 0); return `<div class="sc-gh"><span class="sc-link" role="link" tabindex="0" data-sk="comp" data-v="${ci}">${skLogo(c.name, 20)}${esc(c.name)}${c.country ? ` <small>${esc(tr(c.country))}</small>` : ''}</span><small>${trn(is.length, '{n} match', '{n} matchs')}</small><button class="sc-fold" data-sk="fold" data-v="${esc(c.key)}" data-f="${f ? 1 : 0}" aria-label="${f ? tr('Déplier {name}', { name: esc(c.name) }) : tr('Replier {name}', { name: esc(c.name) })}">${sfi(f ? 'next' : 'down')}</button></div>${f ? '' : is.map((i) => scRow(d, i, c.kind === 'league' ? `<small>${tr('J{n}', { n: d.matches[i][3] })}</small>` : '')).join('')}`; }).join('') || scEmpty(tr('Aucun match ce jour-là'), tr('Choisis un autre jour dans la frise.'))}
         ${sorted.length > shown.length ? `<button class="sc-more" data-sk="more"><span>${trn(sorted.length - shown.length, 'Afficher l’autre compétition', 'Afficher les {n} autres compétitions')}</span>${sfi('down')}</button>` : ''}`, { end: scPills(filters.map(([k, lab, f]) => [k, `${lab} ${ids.filter(f).length}`]), fl[0], 'filter') })}
     </div><div class="sc-col sc-col-side">
       ${mine(n, `${tr('Prochain match')} <span class="sc-tag">${nextIn <= 0 ? tr('Aujourd’hui') : nextIn === 1 ? tr('Demain') : tr('Dans {n} jours', { n: nextIn })}</span>`, n?.hour != null ? hh(n.hour) : 'vs')}
-      ${mine(l, tr('Dernier match'), l ? `${l.score[0]} – ${l.score[1]}` : '')}
+      ${mine(l, tr('Dernier match'), l ? `${l.score[0]} – ${l.score[1]}${scoreNote(l)}` : '')}
       ${ti >= 0 ? scTable(d, ti, { limit: 7, foot: d.leagues.length > 1 ? `<div class="sc-arrows"><button data-sk="table" data-v="-1" aria-label="${tr('Championnat précédent')}">${sfi('prev')}</button><button data-sk="comp" data-v="${ti}">${tr('Tout le classement')}</button><button data-sk="table" data-v="1" aria-label="${tr('Championnat suivant')}">${sfi('next')}</button></div>` : scMore(tr('Tout le classement'), 'comp', ti) }) : ''}
       ${scPotm(d)}
     </div></div>` };
@@ -6772,7 +8074,7 @@ function scComp(d) {
   const lastRound = played.length ? Math.max(...played.map((i) => d.matches[i][3])) : rounds[0];
   const round = rounds.includes(view.skRound) ? view.skRound : lastRound;
   const k = rounds.indexOf(round);
-  const head = `<header class="sc-head sc-head-comp">${skLogo(c.name, 56)}<div><h1>${esc(c.name)}</h1><p>${esc([c.country, state.snapshot.season, c.kind === 'league' ? trn(teams.length, '{n} équipe', '{n} équipes') : trn(played.length, '{n} match joué sur {total}', '{n} matchs joués sur {total}', { total: ms.length })].filter(Boolean).join(' · '))}</p></div>${c.mine ? `<span class="sc-tag">${tr('Ta compétition')}</span>` : ''}${scTabs(tabs, tab, 'ctab')}</header>`;
+  const head = `<header class="sc-head sc-head-comp">${skLogo(c.name, 56)}<div><h1>${esc(c.name)}</h1><p>${esc([c.country && tr(c.country), state.snapshot.season, c.kind === 'league' ? trn(teams.length, '{n} équipe', '{n} équipes') : trn(played.length, '{n} match joué sur {total}', '{n} matchs joués sur {total}', { total: ms.length })].filter(Boolean).join(' · '))}</p></div>${c.mine ? `<span class="sc-tag">${tr('Ta compétition')}</span>` : ''}${scTabs(tabs, tab, 'ctab')}</header>`;
   const roundNav = `<div class="sc-roundnav"><button data-sk="round" data-v="${rounds[Math.max(0, k - 1)]}"${k <= 0 ? ' disabled' : ''} aria-label="${tr('Journée précédente')}">${sfi('prev')}</button><b>${c.kind === 'league' ? roundLabel(round) : tr('Tour {n}', { n: round })}</b><button data-sk="round" data-v="${rounds[Math.min(rounds.length - 1, k + 1)]}"${k >= rounds.length - 1 ? ' disabled' : ''} aria-label="${tr('Journée suivante')}">${sfi('next')}</button></div>`;
   let body;
   if (tab === 'over') {
@@ -6846,7 +8148,7 @@ function scEvents(d, i) {
     ? goals.map((g) => line(g.side, g.name, `<b>${esc(g.name || tr('Joueur inconnu'))}</b>`, g.assist ? esc(tr('Passe D. : {name}', { name: g.assist })) : '', `${g.minute}′`))
     : (det?.ev || []).map((e) => line(e[0], e[1], `<b>${esc(e[1] || tr('Joueur inconnu'))}</b>`, [e[2] ? `${tr('But')}${e[2] > 1 ? ` ×${e[2]}` : ''}` : '', e[3] ? `${tr('Passe D.')}${e[3] > 1 ? ` ×${e[3]}` : ''}` : ''].filter(Boolean).join(' · '), e[2] ? '⚽' : '🅰️'));
   const subs = det?.lu ? det.lu.flatMap((lu, s) => lu.filter((p) => !p[1]).map((p) => line(s, p[0], esc(p[0] || tr('Inconnu')), esc(tr('Entré en jeu · {n} min', { n: p[2] })), sfi('swap')))) : [];
-  return scCard(tr('Événements'), `${list.join('') || `<p class="sc-fine">${tr('Aucun but ni passe décisive.')}</p>`}${subs.join('')}<div class="sc-ev-end"><span>${tr('Fin')} · ${m[6]}-${m[7]}</span></div>${(det?.ev || []).reduce((n, e) => n + (e[2] || 0), 0) !== m[6] + m[7] ? `<p class="sc-fine">${tr('Les buts notés ne collent pas au score enregistré : pour une coupe, le jeu ne garde pas toujours la prolongation.')}</p>` : ''}${timed ? '' : `<p class="sc-fine">${tr('La sauvegarde ne garde pas la minute des buts (seulement pour le dernier match de ton club).')}</p>`}`);
+  return scCard(tr('Événements'), `${list.join('') || `<p class="sc-fine">${tr('Aucun but ni passe décisive.')}</p>`}${subs.join('')}<div class="sc-ev-end"><span>${tr('Fin')} · ${m[6]}-${m[7]}${esc(scoreNote(skExtra(m)))}</span></div>${(det?.ev || []).reduce((n, e) => n + (e[2] || 0), 0) !== m[6] + m[7] ? `<p class="sc-fine">${tr('Les buts notés ne collent pas au score enregistré : pour une coupe, le jeu ne garde pas toujours la prolongation.')}</p>` : ''}${timed ? '' : `<p class="sc-fine">${tr('La sauvegarde ne garde pas la minute des buts (seulement pour le dernier match de ton club).')}</p>`}`);
 }
 function scMatch(d, i) {
   const m = d.matches[i], comp = d.comps[m[2]], played = skPlayed(d, i), det = d.details?.[i];
@@ -6858,7 +8160,7 @@ function scMatch(d, i) {
   const league = comp.table ? m[2] : d.leagues.find((k) => d.comps[k].table.some((r) => r[0] === h));
   const head = `<header class="sc-mhead">
     <div class="sc-mhead-top"><button class="sc-back" data-sk="back" aria-label="${tr('Retour')}">${sfi('prev')}</button><div><p class="sc-link" role="link" tabindex="0" data-sk="comp" data-v="${m[2]}">${skLogo(comp.name, 20)}<b>${esc(comp.name)}</b>${comp.kind === 'league' ? ` · ${esc(roundLabel(m[3]))}` : ''}</p><ul><li>${sfi('matches')}${esc(fmtDate(m[0], { day: 'numeric', month: 'long', year: 'numeric' }))}${m[1] != null ? ` · ${hh(m[1])}` : ''}</li>${stadium ? `<li>${sfi('pin')}${esc(stadium)}</li>` : ''}</ul></div></div>
-    <div class="sc-mscore"><span class="sc-team" role="link" tabindex="0" data-sk="team" data-v="${h}"><b>${esc(names[0])}</b>${scCrest(names[0], 44)}</span><div><strong>${played ? `${m[6]} – ${m[7]}` : m[1] != null ? hh(m[1]) : '–'}</strong><small>${played ? tr('Terminé') : tr('À venir')}</small></div><span class="sc-team" role="link" tabindex="0" data-sk="team" data-v="${a}">${scCrest(names[1], 44)}<b>${esc(names[1])}</b></span></div>
+    <div class="sc-mscore"><span class="sc-team" role="link" tabindex="0" data-sk="team" data-v="${h}"><b>${esc(names[0])}</b>${scCrest(names[0], 44)}</span><div><strong>${played ? `${m[6]} – ${m[7]}` : m[1] != null ? hh(m[1]) : '–'}</strong><small>${played ? esc(endNote(skExtra(m), tr('Terminé'))) : tr('À venir')}</small></div><span class="sc-team" role="link" tabindex="0" data-sk="team" data-v="${a}">${scCrest(names[1], 44)}<b>${esc(names[1])}</b></span></div>
     ${goals.length ? `<div class="sc-mgoals"><div>${goals.filter((g) => g.side === 0).map(scGoalChip).join('')}</div><span></span><div>${goals.filter((g) => g.side === 1).map(scGoalChip).join('')}</div></div>` : ''}
     ${det?.motm ? `<p class="sc-motm">${scFace(det.motm[0], null, 24)}${tr('Homme du match')}${colon()} <b>${esc(det.motm[0])}</b> ${ratingChip(det.motm[2])}</p>` : ''}
     ${scTabs(tabs, tab, 'mtab')}</header>`;
@@ -7005,7 +8307,7 @@ function scMatchStrip(fixtures, k) {
   return `<div class="sc-strip">${fixtures.map((f, i) => {
     const opp = f.venue === 'domicile' ? f.away : f.home;
     const g = f.me.goals || 0;
-    const title = `${opp} · ${fmtDate(f.date, { day: 'numeric', month: 'short' })} · ${f.score[0]}-${f.score[1]}${f.me.starter ? '' : ` · ${tr('Entré')}`}${g ? ` · ${trn(g, '{n} but', '{n} buts')}` : ''}`;
+    const title = `${opp} · ${fmtDate(f.date, { day: 'numeric', month: 'short' })} · ${f.score[0]}-${f.score[1]}${scoreNote(f)}${f.me.starter ? '' : ` · ${tr('Entré')}`}${g ? ` · ${trn(g, '{n} but', '{n} buts')}` : ''}`;
     return `<button type="button" class="sc-strip-m${i === k ? ' on' : ''}${f.me.starter ? '' : ' sub'}" data-sk="log" data-v="${i}" title="${esc(title)}" aria-label="${esc(title)}">${scCrest(opp, 22)}${g ? `<em class="sc-strip-goal">${g > 1 ? g : ''}</em>` : ''}${ratingChip(f.me.rating)}</button>`;
   }).join('')}</div>
   <div class="sc-legend"><span><i class="sc-lg-st"></i>${tr('Titulaire')}</span><span><i class="sc-lg-sub"></i>${tr('Entré')}</span><span><i class="sc-lg-goal"></i>${tr('But')}</span></div>`;
@@ -7129,9 +8431,20 @@ const scShotBtn = () => `<button class="sc-shot" data-scshot title="${tr('Partag
 // Son rival de la saison (src/world/rival.js) : les deux joueurs, la saison côte à côte, leurs confrontations et le
 // dernier match du rival. Rien avant quelques matchs.
 const RIVAL_LINE = { att: 'Attaquant', mid: 'Milieu', def: 'Défenseur', gk: 'Gardien' };
-function scRivalTab() {
+// Le choix du rival : les joueurs des autres clubs de son championnat ; « La presse choisit » d'après ses chiffres.
+function scRivalPick(d) {
+  const lg = (d?.comps || []).find((c) => c.main && c.kind === 'league');
+  const picked = state.rivalPick?.name || '';
+  const groups = (lg?.table || []).filter((row) => row[0] !== d.clubRef).map((row) => d.teams[row[0]]).filter((t) => t?.[4]?.length)
+    .map((t) => `<optgroup label="${esc(t[0])}">${[...t[4]].sort((a, b) => a.localeCompare(b, locale())).map((n) => `<option value="${esc(n)}"${n === picked ? ' selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`).join('');
+  if (!groups) return '';
+  return scCard(tr('Choisir ton rival'), `<div class="sc-rv-pick"><select id="sc-rival-pick" aria-label="${tr('Choisir ton rival')}"><option value="">${tr('La presse choisit')}</option>${groups}</select></div>
+    <p class="sc-fine">${tr('Un joueur d’un autre club de ton championnat. Le monde vous comparera toute la saison, et en parlera dès ta prochaine synchro.')}</p>`, { cls: 'c12' });
+}
+
+function scRivalTab(d) {
   const r = state.rival, s = state.snapshot, p = s.player;
-  if (!r) return scCard(tr('Rival'), scEmpty(tr('Pas encore de rival'), tr('Il arrive après quelques matchs : un joueur d’un autre club de ton championnat, à ta ligne, avec des chiffres proches des tiens.')));
+  if (!r) return `<div class="sc-grid-player">${scCard(tr('Rival'), scEmpty(tr('Pas encore de rival'), tr('Il arrive après quelques matchs : un joueur d’un autre club de ton championnat, à ta ligne, avec des chiffres proches des tiens.')), { cls: 'c12' })}${scRivalPick(d)}</div>`;
   const ini = (n) => esc(String(n).split(/\s+/).map((w) => w[0]).slice(0, 2).join(''));
   const who = (name, team, mine) => `<div class="sc-rv-who${mine ? ' me' : ''}" data-scclub="${esc(team)}"><span class="sc-rv-face">${mine ? myFaceIn(ini(name)) : faceIn(name, ini(name))}</span><b>${esc(name)}</b><span class="sc-team">${scCrest(team, 18)}<span>${esc(team)}</span></span></div>`;
   const head = scCard(tr('Ton rival'), `${scShotBtn()}<div class="sc-rv-head">${who(p.name, s.club.name, true)}<span class="sc-rv-vs">vs</span>${who(r.name, r.team, false)}</div>
@@ -7142,9 +8455,9 @@ function scRivalTab() {
   ].map(([l, a, b, f]) => scDuel(l, a, b, f)).join('')}<p class="sc-fine">${tr('Championnat seulement. Note moyenne des matchs d’au moins 45 minutes, d’après les notes du jeu.')}</p>`, { cls: 'c6' });
   const line = (x) => (x ? [x.goals ? trn(x.goals, '{n} but', '{n} buts') : null, x.assists ? trn(x.assists, '{n} passe D.', '{n} passes D.') : null, x.rating ? `${tr('note')} ${sfRating(x.rating)}` : null].filter(Boolean).join(' · ') || tr('{n} min', { n: x.minutes }) : tr('pas joué'));
   const h2h = scCard(tr('Face à face'), r.h2h?.length ? `<ul class="sc-rv-h2h">${r.h2h.map((m) => `<li><small>${esc(fmtDate(m.date, { day: 'numeric', month: 'short' }))}</small><span>${scCrest(m.home, 18)}<b>${m.score[0]} - ${m.score[1]}</b>${scCrest(m.away, 18)}</span><p><b>${esc(tr('Toi'))}</b> ${esc(line(m.him))}</p><p><b>${esc(r.name)}</b> ${esc(line(m.rival))}</p></li>`).join('')}</ul>` : scEmpty(tr('Pas encore de face à face'), tr('Vos clubs ne se sont pas encore rencontrés en championnat cette saison.')), { cls: 'c6' });
-  const last = r.last ? scCard(tr('Son dernier match'), `<div class="sc-pick-top"><span>${scCrest(r.last.home, 32)}<b>${esc(r.last.home)}</b></span><div><strong>${r.last.score[0]} - ${r.last.score[1]}</strong></div><span class="away"><b>${esc(r.last.away)}</b>${scCrest(r.last.away, 32)}</span></div>
+  const last = r.last ? scCard(tr('Son dernier match'), `<div class="sc-pick-top"><span>${scCrest(r.last.home, 32)}<b>${esc(r.last.home)}</b></span><div><strong>${r.last.score[0]} - ${r.last.score[1]}</strong>${scoreNote(r.last) ? `<small>${esc(scoreNote(r.last).trim())}</small>` : ''}</div><span class="away"><b>${esc(r.last.away)}</b>${scCrest(r.last.away, 32)}</span></div>
     <p class="sc-fine sc-center">${esc(fmtDate(r.last.date, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(line(r.last))}</p>`, { cls: 'c12' }) : '';
-  return `<div class="sc-grid-player">${head}${season}${h2h}${last}</div>`;
+  return `<div class="sc-grid-player">${head}${season}${h2h}${last}${scRivalPick(d)}</div>`;
 }
 
 // ----- Rubrique Joueur : l'aperçu, ses matchs, ses capacités, sa carrière, sa notoriété -----
@@ -7232,7 +8545,7 @@ function scPlayer(d) {
     const pastLogged = past.filter((c) => c.matches.length);
     const chips = [['all', `${tr('Tous les matchs')} ${s.fixtures.length + pastLogged.reduce((n, c) => n + c.matches.length, 0)}`], ...comps.map((c) => [`c:${c}`, `${gzShort(c)} ${s.fixtures.filter((f) => f.competition === c).length}`]), ...pastLogged.map((c) => [`club:${c.club}`, `${tr('Avec {club}', { club: c.club })} ${c.matches.length}`])];
     const myExtra = (f) => `<small>${esc(shortDate(f.date))}</small>${f.me ? `<span class="sc-me-line">${f.me.minutes}′ ${ratingChip(f.me.rating)}</span>` : f.played ? `<small>${tr('non utilisé')}</small>` : ''}`;
-    const simple = (f) => `<div class="sc-m"><span class="sc-st${f.played ? '' : ' up'}">${f.played ? tr('Fin') : f.hour != null ? hh(f.hour) : '—'}</span><span class="sc-m-h"><span>${esc(f.home)}</span>${scCrest(f.home, 18)}</span><b class="sc-sc">${f.played ? `${f.score[0]} - ${f.score[1]}` : '-'}</b><span class="sc-m-a">${scCrest(f.away, 18)}<span>${esc(f.away)}</span></span><span class="sc-m-x">${myExtra(f)}</span></div>`;
+    const simple = (f) => `<div class="sc-m"><span class="sc-st${f.played ? '' : ' up'}">${f.played ? esc(endNote(f, tr('Fin'))) : f.hour != null ? hh(f.hour) : '—'}</span><span class="sc-m-h"><span>${esc(f.home)}</span>${scCrest(f.home, 18)}</span><b class="sc-sc">${f.played ? `${f.score[0]} - ${f.score[1]}` : '-'}</b><span class="sc-m-a">${scCrest(f.away, 18)}<span>${esc(f.away)}</span></span><span class="sc-m-x">${myExtra(f)}</span></div>`;
     const byComp = comps.map((c) => [c, shown.filter((f) => f.competition === c)]).filter(([, fs]) => fs.length);
     const pastGroups = past.filter((c) => fl === 'all' || fl === `club:${c.club}`).map((c) => `<div class="sc-gh"><span>${scCrest(c.club, 20)}${esc(tr('Avec {club}', { club: c.club }))}</span><small>${trn(c.stats.apps, '{n} match joué', '{n} matchs joués')}</small></div>${c.matches.length ? c.matches.map(simple).join('') : `<p class="sc-fine">${esc(tr('Détail des matchs non conservé : seuls les totaux de la saison avec {club} sont connus.', { club: c.club }))}</p>`}`).join('');
     const mine = `${byComp.map(([c, fs]) => `<div class="sc-gh"><span>${skLogo(c, 20)}${esc(c)}</span><small>${trn(fs.filter((f) => f.played).length, '{n} joué sur {total}', '{n} joués sur {total}', { total: fs.length })}</small></div>${fs.map((f) => { const i = d?.byKey?.get(`${f.date}|${f.homeRef}|${f.awayRef}`); return i !== undefined ? scRow(d, i, myExtra(f)) : simple(f); }).join('')}`).join('')}${pastGroups}`;
@@ -7253,7 +8566,7 @@ function scPlayer(d) {
     body = `${reviewCard()}${scCard(tr('Par compétition'), `<div class="sc-pad"><table class="data"><thead><tr><th></th>${['MJ', 'Tit.', 'Min', 'B', 'PD', 'Note'].map((x) => `<th class="num">${tr(x)}</th>`).join('')}</tr></thead><tbody>${compRows}</tbody></table>
       <p class="sc-fine">${tr('Course au titre de meilleur buteur')}${colon()} ${race.myRank ? trn(race.myGoals, '{rank} avec {n} but', '{rank} avec {n} buts', { rank: ordinal(race.myRank) }) : tr('pas encore classé')} · ${tr('leader')}${colon()} ${trn(race.leaderGoals, '{n} but', '{n} buts')}${race.leaderTeam ? ` (${esc(race.leaderTeam)})` : ''}.</p></div>`)}${nationalCard(s)}${careerCard(s)}`;
   } else if (tab === 'rival') {
-    body = scRivalTab();
+    body = scRivalTab(d);
   } else if (tab === 'compare') {
     body = scCompareTab(d);
   } else {
@@ -7330,6 +8643,13 @@ function renderStats(page) {
   page.querySelectorAll('[data-scclub]').forEach((el) => { const c = clubColors(el.dataset.scclub); if (c) { el.style.setProperty('--sc-club', c.primary); } });
   if (out.series) bindSfCharts(page, out.series);
   page.querySelectorAll('[data-scshot]').forEach((b) => { b.onclick = () => shareShot(b.closest('.sc-card')); });
+  const rivalSel = page.querySelector('#sc-rival-pick');
+  if (rivalSel) rivalSel.onchange = async () => {
+    rivalSel.disabled = true;
+    try { state = await live.chooseRival(rivalSel.value || null); toast(rivalSel.value ? tr('{name} est ton rival.', { name: rivalSel.value }) : tr('La presse choisira ton rival.')); }
+    catch (err) { toast(err.message, true); }
+    render();
+  };
   const main = page.querySelector('#sc-main');
   main.scrollTop = view[yKey] || 0;
   main.onscroll = () => { view[yKey] = main.scrollTop; };
@@ -7412,6 +8732,48 @@ function renderStats(page) {
 // par compétition ; les records et le palmarès. Tout reste sur une page : les onglets font défiler jusqu'à la
 // section. La biographie vient des chapitres que l'édition écrit quand sa carrière a un événement. Sans photo, l'écusson
 // du club tient la place du visuel ; la sauvegarde ne garde ni cartons ni numéro de maillot.
+// Les succès de carrière (src/world/achievements.js) : même ordre et mêmes paliers que le moteur.
+const ACH_LIST = [['first_goal', 'bronze'], ['brace', 'bronze'], ['hat_trick', 'silver'], ['poker', 'gold'], ['goals_50', 'silver'], ['goals_100', 'gold'], ['season_20', 'gold'],
+  ['first_assist', 'bronze'], ['assists_3', 'silver'], ['assists_50', 'gold'], ['apps_50', 'bronze'], ['apps_100', 'silver'], ['apps_300', 'gold'],
+  ['rating_8', 'bronze'], ['rating_9', 'gold'], ['motm', 'bronze'], ['motm_10', 'silver'], ['team_of_round', 'bronze'], ['fans_player', 'silver'], ['season_award', 'gold'],
+  ['first_trophy', 'silver'], ['league_title', 'gold'], ['promotion', 'silver'], ['first_cap', 'silver'], ['nt_goal', 'gold'], ['club_legend', 'gold']];
+const ACH_LABEL = {
+  first_goal: 'Premier but', brace: 'Doublé', hat_trick: 'Triplé', poker: 'Quadruplé', goals_50: '50 buts', goals_100: '100 buts', season_20: '20 buts en une saison',
+  first_assist: 'Première passe décisive', assists_3: 'Trois passes décisives', assists_50: '50 passes décisives', apps_50: '50 matchs', apps_100: '100 matchs', apps_300: '300 matchs',
+  rating_8: 'Grand match', rating_9: 'Match parfait', motm: 'Homme du match', motm_10: '10 fois homme du match', team_of_round: 'Équipe type de la journée',
+  fans_player: 'Chouchou des supporters', season_award: 'Distinction de la saison', first_trophy: 'Premier trophée', league_title: 'Champion', promotion: 'Montée',
+  first_cap: 'Première sélection', nt_goal: 'But en sélection', club_legend: 'Légende du club',
+};
+const ACH_DESC = {
+  first_goal: 'Marquer ton premier but officiel.', brace: 'Marquer deux buts dans un même match.', hat_trick: 'Marquer trois buts dans un même match.',
+  poker: 'Marquer quatre buts ou plus dans un même match.', goals_50: 'Atteindre 50 buts en carrière.', goals_100: 'Atteindre 100 buts en carrière.',
+  season_20: 'Marquer 20 buts ou plus dans une saison.', first_assist: 'Donner ta première passe décisive officielle.', assists_3: 'Donner trois passes décisives dans un même match.',
+  assists_50: 'Atteindre 50 passes décisives en carrière.', apps_50: 'Jouer 50 matchs officiels.', apps_100: 'Jouer 100 matchs officiels.', apps_300: 'Jouer 300 matchs officiels.',
+  rating_8: 'Obtenir une note de 8 ou plus.', rating_9: 'Obtenir une note de 9 ou plus.', motm: 'Être élu homme du match.', motm_10: 'Être élu homme du match 10 fois.',
+  team_of_round: 'Entrer dans l’équipe type d’une journée de championnat.', fans_player: 'Être élu joueur du mois par les supporters.', season_award: 'Recevoir une distinction de fin de saison.',
+  first_trophy: 'Gagner ton premier championnat ou ta première coupe.', league_title: 'Gagner un championnat.', promotion: 'Assurer la montée de ton club.',
+  first_cap: 'Jouer ton premier match avec ta sélection.', nt_goal: 'Marquer avec ta sélection.', club_legend: 'Devenir une légende de ton club (7 saisons).',
+};
+const ACH_TIER = { bronze: 'Bronze', silver: 'Argent', gold: 'Or' };
+
+// Le score de carrière (src/world/careerScore.js) : mêmes paliers que le moteur.
+const CAREER_TIERS = [[0, 'prospect'], [100, 'pro'], [250, 'established'], [400, 'star'], [600, 'superstar'], [800, 'legend']];
+const CAREER_TIER = { prospect: 'Espoir', pro: 'Professionnel', established: 'Confirmé', star: 'Star', superstar: 'Superstar', legend: 'Légende' };
+const PT_SCORE_PART = { matches: 'Matchs', goals: 'Buts et passes décisives', rating: 'Notes', trophies: 'Trophées', honours: 'Distinctions', national: 'Sélection', achievements: 'Succès' };
+function csDetail(p) {
+  const d = p.detail || {};
+  switch (p.k) {
+    case 'matches': return trn(d.apps || 0, '{n} match', '{n} matchs');
+    case 'goals': return `${trn(d.goals || 0, '{n} but', '{n} buts')} · ${trn(d.assists || 0, '{n} passe décisive', '{n} passes décisives')}`;
+    case 'rating': return d.avg != null && d.apps >= 10 ? tr('Note moyenne : {r}', { r: fmtNote(d.avg) }) : tr('Pas encore assez de matchs notés');
+    case 'trophies': return d.leagues || d.cups ? `${trn(d.leagues, '{n} championnat', '{n} championnats')} · ${trn(d.cups, '{n} coupe', '{n} coupes')}` : tr('Aucun trophée pour l’instant');
+    case 'honours': return [d.motm ? `${tr('Homme du match')} × ${d.motm}` : '', d.rounds ? `${tr('Équipe type de la journée')} × ${d.rounds}` : '', d.fans ? `${tr('Chouchou des supporters')} × ${d.fans}` : '', d.seasonAwards ? `${tr('Distinction de la saison')} × ${d.seasonAwards}` : ''].filter(Boolean).join(' · ') || tr('Aucune distinction pour l’instant');
+    case 'national': return d.capped ? trn(d.caps, '{n} sélection cette saison', '{n} sélections cette saison') : tr('Pas encore sélectionné');
+    case 'achievements': return tr('{n} succès sur {total}', { n: d.total || 0, total: ACH_LIST.length });
+    default: return '';
+  }
+}
+
 function renderPantheon(page) {
   const s = state?.snapshot;
   if (!s) { page.innerHTML = empty(tr('Pas encore de page'), tr('Synchronise ta sauvegarde : Panthéon ouvrira sa page.')); return; }
@@ -7432,7 +8794,7 @@ function renderPantheon(page) {
   const links = [nextChapters.length ? `<a data-ptgo="pt-bio">${tr('Lire la suite')}</a>` : '', state.playerKind !== 'real' ? `<a data-ptbio>${state.bio?.text ? tr('modifier') : tr('écrire son histoire')}</a>` : ''].filter(Boolean).join('');
   const hero = `<header class="pt-hero" id="pt-top"><div class="pt-brand"><b class="ll-wordmark">Panthéon</b><span>${tr('L’encyclopédie du football')}</span></div>
     <div class="pt-hero-in">
-      <div class="pt-id"><p class="pt-crumb">${esc(tr('Footballeur'))}${s.season ? ` · ${esc(s.season)}` : ''}</p><h1>${nameHtml}</h1>${position ? `<p class="pt-pos">${esc(position)}</p>` : ''}<p class="pt-club">${crestHtml(club, ' sc-crest s22')}<span>${esc(club)}</span></p></div>
+      <div class="pt-id"><p class="pt-crumb">${esc(tr(state.retirement?.status === 'done' ? 'Ancien footballeur' : 'Footballeur'))}${s.season ? ` · ${esc(s.season)}` : ''}</p><h1>${nameHtml}</h1>${position ? `<p class="pt-pos">${esc(position)}</p>` : ''}<p class="pt-club">${crestHtml(club, ' sc-crest s22')}<span>${esc(club)}</span></p></div>
       <div class="pt-visual">${photo ? `<img class="pt-photo" src="${esc(photo)}" alt="">` : `<span class="pt-face">${faceIn(p.name, crestHtml(club, ' pt-crest'))}</span>`}</div>
       <div class="pt-about"><h2>${tr('Profil du joueur')}</h2>${profile}${links ? `<p class="pt-links">${links}</p>` : ''}</div>
     </div></header>`;
@@ -7441,7 +8803,7 @@ function renderPantheon(page) {
   const clubsPlayed = [...new Set([...seasons.map((x) => x.club), club])];
   const facts = [[tr('Nom complet'), p.name], [tr('Âge'), prof.age ? trn(prof.age, '{n} an', '{n} ans') : null], [tr('Taille'), prof.height ? `${prof.height} cm` : null], [tr('Poids'), prof.weight ? `${prof.weight} kg` : null],
     [tr('Nationalité'), p.nationality], [tr('Pied fort'), prof.strongFoot && tr(prof.strongFoot)], [tr('Poste'), position], [tr('Style de jeu'), prof.playingStyle && tr(prof.playingStyle)],
-    [tr('Arrivée au club'), p.history?.joinedClub && date(p.history.joinedClub)], [tr('Contrat'), p.contractUntil && date(p.contractUntil)], [tr('Équipementier'), state.sponsor?.deal?.brand], [tr('Valeur'), prof.marketValue ? millions(prof.marketValue) : null], [tr('Sélection'), s.nationalTeam?.name]].filter(([, v]) => v);
+    [tr('Héritage'), state.heir?.name ? `${tr(state.heir.relation === 'son' ? 'Fils de {name}' : 'Protégé de {name}', { name: state.heir.name })}${state.heir.heartClub ? ` · ${tr('club de cœur : {club}', { club: state.heir.heartClub })}` : ''}` : null], [tr('Arrivée au club'), p.history?.joinedClub && date(p.history.joinedClub)], [tr('Contrat'), p.contractUntil && date(p.contractUntil)], [tr('Équipementier'), state.sponsor?.deal?.brand], [tr('Valeur'), prof.marketValue ? millions(prof.marketValue) : null], [tr('Sélection'), s.nationalTeam?.name]].filter(([, v]) => v);
   const factsCard = `<section class="pt-card"><div class="pt-facts">${facts.map(([k, v]) => `<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}<div><small>${tr('Clubs')}</small><span class="pt-clubs">${clubsPlayed.map((c) => `<span title="${esc(c)}">${crestHtml(c, ' sc-crest s22')}</span>`).join('')}</span></div></div></section>`;
 
   // ----- La biographie : les chapitres suivants (le premier est en haut) -----
@@ -7487,7 +8849,7 @@ function renderPantheon(page) {
   // ----- Les records, à partir des matchs archivés saison par saison -----
   const games = seasons.flatMap((x) => (x.log || []).map((m) => ({ ...m, club: x.club }))).sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const opponent = (m) => (m.home === m.club ? m.away : m.home);
-  const gameLine = (m) => `${m.home} ${m.score ? `${m.score[0]}-${m.score[1]}` : '–'} ${m.away} · ${fmtDate(m.date, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  const gameLine = (m) => `${m.home} ${m.score ? `${m.score[0]}-${m.score[1]}${scoreNote(m)}` : '–'} ${m.away} · ${fmtDate(m.date, { day: 'numeric', month: 'short', year: 'numeric' })}`;
   const top = (val) => games.reduce((a, m) => (Number.isFinite(val(m)) && val(m) > (a ? val(a) : -Infinity) ? m : a), null);
   const firstGoal = games.find((m) => m.goals > 0), bestRated = top((m) => m.rating), mostGoals = top((m) => m.goals);
   const manOfMatch = s.fixtures.filter((f) => f.played && f.motm?.name === p.name).length;
@@ -7495,6 +8857,24 @@ function renderPantheon(page) {
     bestRated && [opponent(bestRated), `${tr('Meilleure note')} · ${sfRating(bestRated.rating)}`, gameLine(bestRated)], mostGoals?.goals > 1 && [opponent(mostGoals), `${tr('Plus de buts en un match')} · ${mostGoals.goals}`, gameLine(mostGoals)],
     manOfMatch && [club, `${tr('Homme du match')} × ${manOfMatch}`, esc(tr('saison {season}', { season: s.season || '' }))]].filter(Boolean);
   const recordsCard = records.length ? `<section class="pt-card" id="pt-records"><h2>${tr('Records')}</h2><ul class="pt-pairs">${records.map(([team, t, line]) => `<li>${crestHtml(team, ' sc-crest s32')}<span><b>${esc(t)}</b><small>${esc(line)}</small></span></li>`).join('')}</ul></section>` : '';
+
+  // ----- Le score de carrière : la note sur 1000, le palier, le détail -----
+  const cs = state.careerScore;
+  const csPart = (x) => `<li><span><b>${esc(tr(PT_SCORE_PART[x.k]))}</b><small>${esc(csDetail(x))}</small></span><span class="pt-cs-bar"><i data-w="${(x.points / x.max) * 100}"></i></span><em>${x.points}<small>/${x.max}</small></em></li>`;
+  const scoreCard = cs ? `<section class="pt-card" id="pt-score"><h2>${tr('Score de carrière')}</h2>
+    <div class="pt-cs-top"><p class="pt-cs-n"><b>${cs.score}</b><small>/${cs.max}</small></p><span class="pt-cs-tier">${esc(tr(CAREER_TIER[cs.tier]))}</span></div>
+    <ol class="pt-cs-steps">${CAREER_TIERS.map(([at, k], i) => `<li class="${i <= cs.tierIndex ? 'on' : ''}${i === cs.tierIndex ? ' now' : ''}"><b>${esc(tr(CAREER_TIER[k]))}</b><small>${at}</small></li>`).join('')}</ol>
+    <p class="pt-cs-next">${esc(cs.next ? tr('Encore {n} points pour le palier {tier}', { n: cs.next.at - cs.score, tier: tr(CAREER_TIER[cs.next.tier]) }) : tr('Palier le plus haut atteint'))}</p>
+    <ul class="pt-cs-parts">${cs.parts.map(csPart).join('')}</ul>
+    <p class="pt-none pt-center">${tr('Calculé à chaque synchro sur les saisons suivies par LifeLegend.')}</p></section>` : '';
+
+  // ----- Les succès de carrière : une grille, les acquis en couleur -----
+  const ach = state.achievements?.unlocked || {};
+  const gotAch = ACH_LIST.filter(([id]) => ach[id]).length;
+  const achLine = (u) => (u.undated ? tr('Déjà acquis') : [date(u.on), u.detail?.opponent ? tr('contre {team}', { team: u.detail.opponent }) : ''].filter(Boolean).join(' · '));
+  const achTile = ([id, tier]) => { const u = ach[id]; return `<li class="pt-ach-t ${tier}${u ? ' on' : ''}"><i>${u ? sfi('career') : hi('lock')}</i><span><b>${esc(tr(ACH_LABEL[id]))}</b><small>${esc(u ? achLine(u) : tr(ACH_DESC[id]))}</small></span><em>${esc(tr(ACH_TIER[tier]))}</em></li>`; };
+  const achCard = `<section class="pt-card" id="pt-ach"><h2>${tr('Succès de carrière')}</h2><p class="pt-ach-n">${esc(tr('{n} succès sur {total}', { n: gotAch, total: ACH_LIST.length }))}</p><span class="pt-ach-bar"><i data-w="${(gotAch / ACH_LIST.length) * 100}"></i></span>
+    <ul class="pt-ach">${[...ACH_LIST.filter(([id]) => ach[id]), ...ACH_LIST.filter(([id]) => !ach[id])].map(achTile).join('')}</ul></section>`;
 
   // ----- Le palmarès : chaque titre avec ses saisons, puis les distinctions individuelles -----
   const titles = {};
@@ -7511,24 +8891,87 @@ function renderPantheon(page) {
   const honoursCard = `<section class="pt-card" id="pt-honours"><h2>${tr('Palmarès')}</h2>${Object.keys(titles).length ? `<ul class="pt-pairs">${Object.entries(titles).map(([c, ss]) => pair(c, ss.join(', '))).join('')}</ul>` : `<p class="pt-none pt-center">${tr('Aucun titre pour l’instant.')}</p>`}
     ${distinctions.length ? `<h3 class="pt-center">${tr('Distinctions individuelles')}</h3><ul class="pt-pairs">${distinctions.map(([t, line]) => pair(t, line)).join('')}</ul>` : ''}</section>`;
 
+  const endCard = ptEndCard(state.retirement && state.retirement.status !== 'back' ? state.retirement : null, seasons, date);
+
   // ----- Les onglets et le pied de page -----
-  const sections = [['pt-top', 'Profil'], ...(nextChapters.length ? [['pt-bio', 'Biographie']] : []), ['pt-stats', 'Statistiques'], ...(records.length ? [['pt-records', 'Records']] : []), ['pt-honours', 'Palmarès']];
+  const sections = [['pt-top', 'Profil'], ...(nextChapters.length ? [['pt-bio', 'Biographie']] : []), ['pt-stats', 'Statistiques'], ...(records.length ? [['pt-records', 'Records']] : []), ...(cs ? [['pt-score', 'Score']] : []), ['pt-ach', 'Succès'], ['pt-honours', 'Palmarès'], ['pt-end', 'Fin de carrière']];
   const tabs = `<nav class="pt-tabs" aria-label="${tr('Sommaire')}">${sections.map(([id, t], k) => `<button class="${k ? '' : 'on'}" data-ptgo="${id}">${esc(tr(t))}</button>`).join('')}</nav>`;
   const foot = `<footer class="pt-foot"><div class="pt-foot-in"><div class="pt-foot-about"><b>Panthéon</b>${chapters.length ? `<p>${tr('Dernière modification de cette page : {date}.', { date: esc(date(chapters.at(-1).gameDate)) })}</p>` : ''}<p>${tr('Panthéon est l’encyclopédie fictive de LifeLegend : la biographie est écrite par l’IA à partir de ta sauvegarde et de l’histoire que tu lui donnes.')}</p></div>
     <nav><h4>${tr('Sur cette page')}</h4>${sections.map(([id, t]) => `<a data-ptgo="${id}">${esc(tr(t))}</a>`).join('')}</nav>
     <nav><h4>${tr('Sur LifeLegend')}</h4><a data-ptsite="national">La Transversale</a><a data-ptsite="tribune">Kop</a><a data-ptsite="mail">Mails</a><a data-ptsite="stats">Scoreline</a></nav></div></footer>`;
-  page.innerHTML = `<div class="pt">${hero}${tabs}<div class="pt-body">${factsCard}${bioCard}${statsCard}${recordsCard}${honoursCard}</div>${foot}<button class="pt-up" id="pt-up" aria-label="${tr('Retour en haut')}" title="${tr('Retour en haut')}">${sfi('up')}</button></div>`;
+  page.innerHTML = `<div class="pt">${hero}${tabs}<div class="pt-body">${factsCard}${bioCard}${statsCard}${recordsCard}${scoreCard}${achCard}${honoursCard}${endCard}</div>${foot}<button class="pt-up" id="pt-up" aria-label="${tr('Retour en haut')}" title="${tr('Retour en haut')}">${sfi('up')}</button></div>`;
 
   ptPaintColors();
+  page.querySelectorAll('.pt-ach-bar [data-w], .pt-cs-bar [data-w]').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
   const toTop = () => viewScrollTo(0, true);
   page.querySelector('#pt-up').onclick = toTop;
   page.querySelectorAll('[data-ptgo]').forEach((a) => { a.onclick = () => { ptPinned = a.dataset.ptgo; if (ptPinned === 'pt-top') toTop(); else document.getElementById(ptPinned)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); ptArrived = false; ptScrollSpy(); }; });
   page.querySelectorAll('[data-ptbio]').forEach((a) => { a.onclick = () => openSettings('rg-mebio'); });
+  bindPtEnd(page);
   page.querySelectorAll('[data-ptsite]').forEach((a) => { a.onclick = () => go(a.dataset.ptsite); });
   page.querySelectorAll('[data-ptcomp]').forEach((b) => { b.onclick = () => { view.ptComp = b.dataset.ptcomp; renderPantheon(page); }; });
   const pick = page.querySelector('#pt-season');
   if (pick) pick.onchange = () => { view.ptSeason = pick.value; renderPantheon(page); };
   ptScrollSpy();
+}
+// La fin de carrière (src/world/retirement.js), en bas de Panthéon : l'annoncer avec son communiqué (pré-rempli,
+// modifiable), revenir dessus avant l'édition d'adieu, puis l'adieu publié (l'hommage, son communiqué, l'épilogue
+// « Cinq ans plus tard ») et « Reprendre ma carrière ».
+const PT_HONOUR = { statue: 'Une statue devant le stade', plaque: 'Son nom sur une plaque dans le couloir du stade' };
+function ptStatementDraft(seasons) {
+  const apps = seasons.reduce((n, x) => n + (x.stats?.apps || 0), 0), goals = seasons.reduce((n, x) => n + (x.stats?.goals || 0), 0);
+  const n = new Set(seasons.map((x) => x.season)).size;
+  const clubs = [...new Set(seasons.map((x) => x.club))];
+  const list = clubs.length > 1 ? tr('{a} et {b}', { a: clubs.slice(0, -1).join(', '), b: clubs.at(-1) }) : clubs[0] || '';
+  return [
+    apps ? tr('Après {seasons}, {apps} et {goals}, le moment est venu pour moi de mettre fin à ma carrière de joueur.', { seasons: trn(n, '{n} saison', '{n} saisons'), apps: trn(apps, '{n} match', '{n} matchs'), goals: trn(goals, '{n} but', '{n} buts') })
+      : tr('Le moment est venu pour moi de mettre fin à ma carrière de joueur.'),
+    list ? tr('Merci à {clubs}, à mes coéquipiers, à mes entraîneurs et à tous les supporters.', { clubs: list }) : tr('Merci à mes coéquipiers, à mes entraîneurs et à tous les supporters.'),
+    tr('Le football m’a tout donné. À bientôt au stade.'),
+  ].join('\n\n');
+}
+function ptEndCard(r, seasons, date) {
+  const head = `<section class="pt-card pt-end" id="pt-end"><h2>${tr('Fin de carrière')}</h2>`;
+  const act = (...b) => `<p class="pt-end-act">${b.join('')}</p>`;
+  if (!r && !view.ptRetire) {
+    return `${head}<p class="pt-end-lead">${tr('Quand tu voudras raccrocher, annonce ta retraite ici. À ta prochaine synchro, LifeLegend publiera ton édition d’adieu : ton communiqué sur Kop, l’hommage de ton club, la presse, les réactions et un épilogue « Cinq ans plus tard ». Ensuite, cette carrière sera close.')}</p>
+      ${act(`<button type="button" class="btn" data-ptretire>${tr('Annoncer ma retraite')}</button>`)}</section>`;
+  }
+  if (!r) {
+    return `${head}<label class="pt-end-label" for="pt-statement">${tr('Ton communiqué')}</label><textarea id="pt-statement" maxlength="1000" rows="7">${esc(view.ptDraft ?? ptStatementDraft(seasons))}</textarea>
+      <p class="pt-end-note">${tr('C’est toi qui parles : ce texte sera publié tel quel sur Kop, sous ton nom, et la presse ne citera que lui. Modifie-le comme tu veux.')}</p>
+      ${act(`<button type="button" class="btn primary" data-ptretireok>${tr('Confirmer ma retraite')}</button>`, `<button type="button" class="btn" data-ptretireno>${tr('Annuler')}</button>`)}</section>`;
+  }
+  const said = `<blockquote class="pt-end-quote">${esc(r.statement || '')}</blockquote>`;
+  if (r.status === 'announced') {
+    return `${head}<p class="pt-end-when">${esc(tr('Retraite annoncée le {date}', { date: date(r.announcedOn) }))}</p>${said}
+      <p class="pt-end-lead">${r.posted ? tr('Ton communiqué est déjà publié : l’édition d’adieu sortira à ta prochaine synchro.') : tr('Ton édition d’adieu sortira à ta prochaine synchro. D’ici là, tu peux encore revenir sur ta décision.')}</p>
+      ${r.posted ? '' : act(`<button type="button" class="btn" data-ptretirecancel>${tr('Revenir sur ma décision')}</button>`)}</section>`;
+  }
+  if (r.status === 'comeback') return `${head}<p class="pt-end-lead">${tr('Tu reprends ta carrière : ton retour sera raconté à ta prochaine synchro.')}</p></section>`;
+  const h = r.honour;
+  const honour = h ? `<ul class="pt-pairs pt-end-honour"><li><i>${sfi('career')}</i><span><b>${esc(tr('Hommage de {club}', { club: h.club }))}</b><small>${esc(h.kind === 'shirt' ? (h.shirt ? tr('Son numéro {n} retiré', { n: h.shirt }) : tr('Son maillot retiré')) : tr(PT_HONOUR[h.kind]))}</small></span></li></ul>` : '';
+  const epi = r.epilogue ? `<article class="pt-end-epi"><small>${tr('Épilogue · Cinq ans plus tard')}</small><h3>${esc(r.epilogue.headline)}</h3>${String(r.epilogue.body).split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('')}</article>` : '';
+  const back = view.ptComeback
+    ? act(`<button type="button" class="btn primary" data-ptcomebackok>${tr('Confirmer mon retour')}</button>`, `<button type="button" class="btn" data-ptcomebackno>${tr('Annuler')}</button>`)
+    : act(`<button type="button" class="btn" data-ptcomeback>${tr('Reprendre ma carrière')}</button>`);
+  return `${head}<p class="pt-end-when">${esc(tr('Retraité depuis le {date}', { date: date(r.farewellOn) }))}</p>${honour}${said}${epi}
+    <p class="pt-end-note">${tr('Cette carrière est close : une synchro n’écrit plus rien pour elle. Si tu la reprends, la synchro suivante racontera ton retour.')}</p>${back}</section>`;
+}
+function bindPtEnd(page) {
+  const run = async (b, call, done) => {
+    b.disabled = true;
+    try { state = await call(); done?.(); render(); } catch (err) { b.disabled = false; toast(err.message, true); }
+  };
+  const box = page.querySelector('#pt-statement');
+  if (box) { box.oninput = () => { view.ptDraft = box.value; }; if (view.ptRetireFocus) { box.focus(); view.ptRetireFocus = false; } }
+  page.querySelectorAll('[data-ptretire]').forEach((b) => { b.onclick = () => { view.ptRetire = true; view.ptRetireFocus = true; render(); }; });
+  page.querySelectorAll('[data-ptretireno]').forEach((b) => { b.onclick = () => { view.ptRetire = false; view.ptDraft = null; render(); }; });
+  page.querySelectorAll('[data-ptretireok]').forEach((b) => { b.onclick = () => run(b, () => live.announceRetirement(box?.value || ''), () => { view.ptRetire = false; view.ptDraft = null; toast(tr('Retraite annoncée : ton édition d’adieu sortira à ta prochaine synchro.')); }); });
+  page.querySelectorAll('[data-ptretirecancel]').forEach((b) => { b.onclick = () => run(b, () => live.cancelRetirement(), () => toast(tr('Tu continues ta carrière.'))); });
+  page.querySelectorAll('[data-ptcomeback]').forEach((b) => { b.onclick = () => { view.ptComeback = true; render(); }; });
+  page.querySelectorAll('[data-ptcomebackno]').forEach((b) => { b.onclick = () => { view.ptComeback = false; render(); }; });
+  page.querySelectorAll('[data-ptcomebackok]').forEach((b) => { b.onclick = () => run(b, () => live.comeBack(), () => { view.ptComeback = false; toast(tr('Ton retour sera raconté à ta prochaine synchro.')); }); });
 }
 function ptPaintColors() {
   const box = document.querySelector('.pt'), c = state?.snapshot && clubColors(state.snapshot.club.name);
@@ -7561,18 +9004,689 @@ addEventListener('scroll', ptScrollSpy, { passive: true, capture: true });
 // onglets restent dans la page (cachés) : Enregistrer prend aussi ce qui a changé dans un autre onglet.
 const LANGS = [['fr', 'Français'], ['en', 'English'], ['es', 'Español'], ['it', 'Italiano'], ['pt', 'Português'], ['de', 'Deutsch'], ['ru', 'Русский'], ['vi', 'Tiếng Việt']];
 const LANG_FLAGS = { fr: '🇫🇷', en: '🇬🇧', es: '🇪🇸', it: '🇮🇹', pt: '🇧🇷', de: '🇩🇪', ru: '🇷🇺', vi: '🇻🇳' };
+// ---------- LifeStyle ----------
+// Sa vie hors du terrain (src/world/lifestyle.js) : Ma vie, Décisions, Fortune, Proches. Le moteur calcule tout
+// (live.lifestyle) ; la page montre et envoie ses gestes. Maquette A « Banque privée » choisie le 2026-11-25, habillée
+// d'après sa référence (tableau de bord sombre : cartes anthracite imbriquées, accent violet, pastilles jaune-vert).
+let lifeData = null, lifeStamp = '', lifeLoading = false;
+const LS_TABS = [['home', 'Ma vie'], ['decisions', 'Décisions'], ['fortune', 'Fortune'], ['people', 'Proches'], ['seasons', 'Saisons']];
+const LS_GAUGE = { moral: 'Moral', discipline: 'Discipline', vestiaire: 'Vestiaire' };
+const LS_PART = { youth: 'Ton adolescence', form: 'Ta forme', time: 'Ton temps de jeu', results: 'Les résultats du club', injury: 'Ta blessure', home: 'Ton logement', charity: 'Ta fondation', family: 'Tes proches', money: 'Ton argent', seniority: 'Ton ancienneté au club', conduct: 'Les sanctions du club' };
+const LS_CAT = { home: 'Logement', car: 'Voiture', watch: 'Montre', trip: 'Vacances', gift: 'Cadeau', charity: 'Don' };
+const LS_FILTERS = [['all', 'Tout'], ['home', 'Logements'], ['car', 'Voitures'], ['watch', 'Montres'], ['trip', 'Vacances'], ['gift', 'Cadeaux'], ['charity', 'Dons']];
+const LS_ROLE = { mother: 'Ta mère', father: 'Ton père', grandmother: 'Ta grand-mère', grandfather: 'Ton grand-père', brother: 'Ton frère', sister: 'Ta sœur', brother_o: 'Ton grand frère', brother_y: 'Ton petit frère', sister_o: 'Ta grande sœur', sister_y: 'Ta petite sœur', friend_m: 'Ton ami d’enfance', friend_f: 'Ton amie d’enfance', partner_f: 'Ta compagne', partner_m: 'Ton compagnon' };
+const LS_LEDGER = { start: 'Ce que tu avais de côté', salary: 'Salaire', sponsor: 'Contrat {brand}', bonus: 'Primes {brand}', upkeep: 'Train de vie', buy: 'Achat', sell: 'Revente', close: 'Fermeture', event: 'Décision', rent_in: 'Loyers perçus', inherit: 'Part de la fortune familiale', placement: 'Argent placé', placement_out: 'Retrait d’un placement', placement_in: 'Loyers de ton appartement', placement_back: 'Fin d’une affaire', placement_gain: 'Gains des placements' };
+const LS_TIER = { starter: 'Débutant', rising: 'Confirmé', star: 'Star' };
+const LS_BLOCKED = { owned: 'Déjà à toi', window: 'Pendant la trêve ou l’intersaison' };
+const LS_CAT_ICON = { home: 'home', car: 'car', watch: 'watch', trip: 'plane', gift: 'gift', charity: 'heart' };
+const lsRole = (r) => tr(LS_ROLE[r.role === 'friend' || r.role === 'partner' ? `${r.role}_${r.gender === 'f' ? 'f' : 'm'}` : (r.role === 'brother' || r.role === 'sister') && typeof r.older === 'boolean' ? `${r.role}_${r.older ? 'o' : 'y'}` : r.role] || r.role);
+const lsSigned = (n) => (n > 0 ? `+${fmtNum(n)}` : n < 0 ? `−${fmtNum(-n)}` : '0');
+const lsMoney = (n, sign = false) => (sign && n > 0 ? `+${euros(n)}` : sign && n < 0 ? `−${euros(-n)}` : euros(n));
+const lsTone = (n) => (n < 40 ? 'low' : n < 60 ? 'mid' : 'high');
+const lsRelWord = (n) => (n >= 80 ? tr('Très proches') : n >= 60 ? tr('Bonne relation') : n >= 40 ? tr('Ça se tend') : tr('En froid'));
+const LS_PACE = { rare: 'Rare', normal: 'Normal', intense: 'Intense' };
+const lsItemName = (x) => (x.brand ? x.name : tr(x.label || x.name));
+
+// La vue se recalcule quand sa vie a bougé (synchro, achat, réglages).
+function lifeFresh() {
+  const ls = state.lifestyle;
+  const stamp = `${state.snapshot?.gameDate}|${ls?.ledger?.length}|${ls?.cash}|${ls?.last?.on}|${ls?.events?.length}|${lsOpenCount()}|${settings?.lifestyle}|${settings?.lifestylePace}`;
+  if (lifeData && stamp === lifeStamp) return true;
+  if (lifeLoading) return false;
+  lifeLoading = true;
+  live.lifestyle().then((d) => { lifeData = d || { ready: false }; lifeStamp = stamp; }, (err) => { lifeData = { ready: false }; toast(err.message, true); })
+    .finally(() => { lifeLoading = false; if (current === 'lifestyle') render(); });
+  return false;
+}
+
+// LifeStyle, dessin « tableau de bord » (ses références du 2026-12-01 : un tableau de bord d'équipe sombre, une boutique en
+// ligne) : fond noir, cartes aux coins larges, accent bleu, points de couleur. Ma vie en tableau de bord (trois cartes, les
+// jauges en barres, ce qui compte en rappels), Décisions en colonnes façon Kanban, Fortune en boutique, Proches en liste
+// façon messagerie.
+const lsDot = (tone) => `<i class="ls-dot ${tone}"></i>`;
+const lsRelTone = (n) => (n >= 60 ? 'good' : n >= 40 ? 'warn' : 'bad');
+const lsCardHead = (title, { count = null, link = null, tab = null, extra = '' } = {}) => `<div class="ls-card-head"><h3>${esc(title)}${count !== null ? `<em class="ls-count">${count}</em>` : ''}</h3>${extra}${link ? `<button type="button" class="ls-link" data-lstab="${tab}">${esc(link)} ›</button>` : ''}</div>`;
+function lsBalance(d, { link = true } = {}) {
+  const deal = d.income.sponsor;
+  const monthIn = (d.salary + (deal?.fee || 0)) / 12, monthOut = d.upkeep.total / 12;
+  const moved = d.last && d.last.cash && d.last.cash[1] !== d.last.cash[0] ? d.last.cash[1] - d.last.cash[0] : 0;
+  const crest = teamEmblem(state.snapshot.club.name);
+  return `<section class="ls-card ls-bal">${lsCardHead(tr('De côté'), { extra: moved ? `<span class="ls-tag ${moved > 0 ? 'good' : 'bad'}" title="${esc(tr('{n} depuis la dernière synchro', { n: lsMoney(moved, true) }))}">${esc(lsMoney(moved, true))}</span>` : '' })}
+    <p class="ls-sub">${esc(tr('Gamme : {tier}', { tier: tr(LS_TIER[d.tier]) }))}</p>
+    <div class="ls-bal-mid">${crest ? `<span class="ls-orb"><img src="${esc(crest)}" alt=""></span>` : ''}<b class="ls-big">${euros(d.cash)}</b></div>
+    <div class="ls-tiles"><div><small>${tr('Revenus par mois')}</small><b class="up">${lsMoney(monthIn, true)}</b></div><div><small>${tr('Train de vie par mois')}</small><b class="dn">${lsMoney(-monthOut, true)}</b></div></div>
+    ${link ? `<button type="button" class="ls-btn wide" data-lstab="fortune">${tr('Ouvrir Fortune')}</button>` : ''}</section>`;
+}
+function lsDecCard(d) {
+  const open = d.events?.open || [];
+  return `<section class="ls-card ls-tasks">${lsCardHead(tr('Décisions'), { count: open.length, link: tr('Tout voir'), tab: 'decisions' })}
+    ${open.length ? `<div class="ls-task-list">${open.slice(0, 3).map((e, i) => `<button type="button" class="ls-task${i === 0 ? ' hot' : ''}" data-lstab="decisions"><span class="ls-task-ic">${hi(e.kind === 'turning' ? 'flag' : 'sparkles')}</span><span class="ls-task-tx"><b>${esc(e.title)}</b><small>${esc(tr(lsKindOf(e)))}</small></span></button>`).join('')}</div>
+      ${open.length > 3 ? `<p class="ls-fine">${esc(trn(open.length - 3, '+{n} autre décision', '+{n} autres décisions'))}</p>` : ''}` : lsDecisionsEmpty(d)}</section>`;
+}
+function lsMeetCard(d) {
+  const list = d.relatives.filter((r) => Number.isFinite(r.relation)).sort((a, b) => a.relation - b.relation).slice(0, 3);
+  const partner = d.relatives.some((r) => r.role === 'partner');
+  return `<section class="ls-card ls-meet">${lsCardHead(tr('Tes proches'), { count: d.relatives.length, link: tr('Tout voir'), tab: 'people' })}
+    <div class="ls-meet-grid">${list.map((r) => { const n = Math.round(r.relation); return `<button type="button" class="ls-meet-tile ${lsRelTone(n)}" data-lstab="people"><span class="ls-meet-top"><small>${esc(lsRole(r))}</small>${lsDot(lsRelTone(n))}</span><b>${n}</b><small>${esc(r.name)}</small></button>`; }).join('')}
+      <button type="button" class="ls-meet-tile add" data-lstab="people"><span class="ls-plus">${hi('plus')}</span><small>${esc(partner ? tr('Voir tes proches') : tr('Ajouter ton ou ta partenaire'))}</small></button></div></section>`;
+}
+function lsGaugeCard(d) {
+  const coach = state.snapshot.club.coach || tr('ton entraîneur');
+  return `<section class="ls-card ls-act">${lsCardHead(tr('Tes jauges'))}
+    <p class="ls-act-big"><b class="${d.influence > 0 ? 'up' : d.influence < 0 ? 'dn' : ''}">${esc(trn(d.influence, '{n} point', '{n} points', { n: lsSigned(d.influence) }))}</b><span class="ls-tag blue">${tr('Influence')}</span></p>
+    <p class="ls-sub">${esc(tr('Effet sur ton Influence auprès de {coach}', { coach }))}</p>
+    <div class="ls-cols">${['moral', 'discipline', 'vestiaire'].map((g) => {
+    const n = Math.round(d.gauges[g]), last = d.last?.from?.[g], diff = Number.isFinite(last) ? Math.round(d.gauges[g] - last) : 0, target = d.targets[g].value;
+    return `<div class="ls-col tone-${lsTone(n)}" title="${esc(tr('cible {n}', { n: target }))}"><span class="ls-col-bar"><i data-h="${n}"></i><em data-b="${target}"></em></span><small>${esc(tr(LS_GAUGE[g]))}</small><b>${n}${diff ? `<em class="${diff > 0 ? 'up' : 'dn'}">${lsSigned(diff)}</em>` : ''}</b></div>`;
+  }).join('')}</div>
+    <p class="ls-fine">${tr('Le trait : la cible de chaque jauge.')}</p></section>`;
+}
+function lsWhy(d) {
+  const rows = ['moral', 'vestiaire', 'discipline'].flatMap((g) => Object.entries(d.targets[g].parts).filter(([, n]) => n).map(([k, n]) => ({ g, k, n })));
+  rows.sort((a, b) => Math.abs(b.n) - Math.abs(a.n));
+  return `<section class="ls-card ls-why">${lsCardHead(tr('Ce qui compte'))}
+    ${rows.length ? `<div class="ls-rems">${rows.slice(0, 6).map((r) => `<div class="ls-rem"><div class="ls-rem-top"><b class="${r.n > 0 ? 'up' : 'dn'}">${esc(lsSigned(r.n))}</b><span class="ls-rem-tag">${esc(tr(LS_GAUGE[r.g]))}${lsDot(r.n > 0 ? 'good' : 'bad')}</span></div><small>${esc(tr(LS_PART[r.k]))}</small></div>`).join('')}</div>` : `<p class="ls-fine">${tr('Rien de particulier')}</p>`}
+    <p class="ls-fine">${tr('Chaque jauge tend vers sa cible au fil des jours de jeu. Tes achats et tes écarts la font bouger tout de suite.')}</p></section>`;
+}
+// Un proche, façon messagerie : l'avatar et sa pastille (la relation), le nom, la jauge, les actions.
+function lsPerson(r) {
+  const editing = view.lsEdit === r.id;
+  const rel = Number.isFinite(r.relation) ? Math.round(r.relation) : null;
+  const actions = editing ? '' : r.role === 'agent' ? `<button type="button" class="ls-btn ghost" data-lsmail>${tr('Ouvrir Mails')}</button>`
+    : `<button type="button" class="ls-btn ghost" data-lsedit="${esc(r.id)}">${tr('Renommer')}</button><button type="button" class="ls-btn" data-lsgift="${esc(r.id)}">${hi('gift')}${tr('Offrir un cadeau')}</button>${r.role === 'partner' ? `<button type="button" class="ls-btn ghost" data-lspartnerout>${tr('Retirer')}</button>` : ''}`;
+  return `<div class="ls-chat-row"><span class="ls-av ls-av-${esc(r.role)}">${fbInitials(r.name)}${rel !== null ? `<i class="ls-status ${lsRelTone(rel)}"></i>` : ''}</span>
+    <div class="ls-chat-id">${editing ? `<form class="ls-rename" data-lsrename="${esc(r.id)}"><input name="n" maxlength="40" value="${esc(r.name)}" aria-label="${tr('Nom')}"><button class="ls-btn" type="submit">${tr('Enregistrer')}</button><button class="ls-btn ghost" type="button" data-lsedit="">${tr('Annuler')}</button></form>`
+    : `<b>${esc(r.name)}</b>`}<small>${esc(r.role === 'agent' ? tr('Ton agent') : lsRole(r))}${r.job && lsJob(r) ? ` · ${esc(lsJob(r))}` : ''}${rel !== null ? ` · ${esc(lsRelWord(rel))}` : ''}</small></div>
+    ${rel !== null ? `<div class="ls-chat-rel"><span class="ls-bar"><i data-w="${rel}"></i></span><strong>${rel}</strong></div>` : '<div class="ls-chat-rel"></div>'}
+    <div class="ls-chat-act">${actions}</div></div>`;
+}
+// La photo d'un article (media/shop, préparée par tools/make-shop-images.js), ou l'icône de sa catégorie s'il n'en a pas.
+const lsPic = (id, cat, img) => (img ? `<img src="media/shop/${esc(id)}.webp" alt="" decoding="async" draggable="false">` : hi(LS_CAT_ICON[cat] || 'home'));
+// Un article, façon boutique en ligne (sa référence « Joice ») : la pastille (à ta portée, à toi), le nom, une ligne
+// d'effets, la photo en grand, le prix et « Acheter ». Tous les effets sont dans l'infobulle et s'affichent à la confirmation.
+function lsItem(d, x) {
+  const name = lsItemName(x);
+  const fx = [x.boost && `${tr('Moral')} +${x.boost}`, x.comfort && tr('Moral +{n} tant que tu l’as', { n: x.comfort }), x.rel && tr('Relation +{n}', { n: x.rel }), x.relFamily && tr('Famille +{n}', { n: x.relFamily }),
+    (x.image || x.imageKeep) && tr('Image +{n}', { n: x.image || x.imageKeep }), x.upkeep && tr('{n} par an', { n: euros(x.upkeep) }), x.resale && tr('Revente {p}', { p: pct(Math.round(x.resale * 100)) })].filter(Boolean);
+  const confirm = view.lsConfirm === x.id && !x.blocked;
+  const people = (lifeData?.relatives || []).filter((r) => Number.isFinite(r.relation));
+  const why = x.blocked === 'tier' ? esc(tr('Dès {n} de salaire par an', { n: euros(x.minSalary) })) : x.blocked === 'cash' ? esc(tr('Il te manque {n}', { n: euros(x.price - d.cash) })) : x.blocked && x.blocked !== 'owned' ? esc(tr(LS_BLOCKED[x.blocked])) : '';
+  const badge = x.blocked === 'owned' ? `<span class="ls-badge own">${tr(LS_BLOCKED.owned)}</span>` : !x.blocked ? `<span class="ls-badge">${tr('À ta portée')}</span>` : '';
+  return `<article class="ls-prod${x.blocked ? ' off' : ''}${confirm ? ' on' : ''}" title="${esc(fx.join(' · '))}">
+    <div class="ls-prod-main"><div class="ls-prod-tx">${badge}<b>${esc(name)}</b><small>${esc(fx.slice(0, 2).join(' · ') || tr(LS_CAT[x.cat]))}</small></div><span class="ls-prod-pic${x.img ? '' : ' ic'}">${lsPic(x.id, x.cat, x.img)}</span></div>
+    ${confirm ? `${fx.length > 2 ? `<p class="ls-fx">${fx.map((f) => `<i>${esc(f)}</i>`).join('')}</p>` : ''}${x.forRelative ? `<select class="ls-select" data-lsto aria-label="${tr('Pour qui ?')}">${people.map((r) => `<option value="${esc(r.id)}"${r.id === view.lsGiftTo ? ' selected' : ''}>${esc(r.name)} · ${esc(lsRole(r))}</option>`).join('')}</select>` : ''}
+      <div class="ls-item-act"><button type="button" class="ls-btn" data-lsbuy="${esc(x.id)}">${esc(tr('Confirmer · {n}', { n: euros(x.price) }))}</button><button type="button" class="ls-btn ghost" data-lsask="">${tr('Annuler')}</button></div>`
+    : `<div class="ls-prod-foot"><span class="ls-price">${euros(x.price)}</span>${x.blocked ? (x.blocked === 'owned' ? '' : `<span class="ls-lock">${hi('lock')}</span>`) : `<button type="button" class="ls-buy" data-lsask="${esc(x.id)}">${hi(x.forRelative ? 'gift' : 'plus')}${x.forRelative ? tr('Offrir') : tr('Acheter')}</button>`}</div>${why ? `<p class="ls-why-off">${why}</p>` : ''}`}
+  </article>`;
+}
+function lsHome(d) {
+  const reach = d.catalog.filter((x) => !x.blocked && x.cat !== 'gift').sort((a, b) => b.price - a.price).slice(0, 4);
+  const next = d.catalog.filter((x) => x.blocked === 'tier').sort((a, b) => a.minSalary - b.minSalary || a.price - b.price)[0];
+  return `<div class="ls-dash"><div class="ls-dash-main"><div class="ls-row3">${lsBalance(d)}${lsDecCard(d)}${lsMeetCard(d)}</div>
+      <section class="ls-board"><div class="ls-board-head"><h2>${tr('À ta portée')}</h2><button type="button" class="ls-chip-btn" data-lstab="fortune">${tr('Voir la boutique')}</button></div>
+        <div class="ls-store slim"><div class="ls-items">${[...reach, ...(next ? [next] : [])].map((x) => lsItem(d, x)).join('')}</div></div></section></div>
+    <aside class="ls-rail">${lsGaugeCard(d)}${lsWhy(d)}</aside></div>`;
+}
+// Les décisions (étape 2, src/world/lifestyleEvents.js) : chaque réponse avec ses indices sans chiffres ; après son
+// choix, les chiffres. Sans réponse avant la synchro suivante, la réponse passive s'applique (son choix 5a).
+const LS_KIND = { daily: 'Vie quotidienne', turning: 'Tournant', outcome: 'Suite', follow: 'Suite', moment: 'Carrière', love: 'Amour' };
+const LS_HINT = { breakup: 'Met fin à votre couple', discipline_bad: 'Risqué pour ta discipline', risky: 'Peut avoir des suites', cost: 'Coûteux', money: 'Rapporte de l’argent', people_bad: 'Froisse tes proches', people_good: 'Bon pour tes proches', locker_bad: 'Mal vu au vestiaire', locker_good: 'Bon pour le vestiaire', image_bad: 'Mauvais pour ton image', image_good: 'Bon pour ton image', moral_bad: 'Dur pour ton moral', moral_good: 'Bon pour ton moral', discipline_good: 'Bon pour ta discipline', home_sell: 'Tu vends ton logement', home_let: 'Te rapporte un loyer', home_family: 'Ta famille y habite', love_start: 'Une histoire peut commencer', love_step: 'Votre histoire avance', nothing: 'Sans conséquence' };
+const lsHintTone = (h) => (/_bad$|^cost$|^breakup$|^risky$/.test(h) ? 'bad' : h === 'nothing' || h.startsWith('home_') ? '' : 'good');
+const lsKindOf = (e) => (e.love && e.kind !== 'outcome' ? LS_KIND.love : e.from ? LS_KIND.follow : e.moment ? LS_KIND.moment : LS_KIND[e.kind] || LS_KIND.daily);
+const lsKindTone = (e) => (e.kind === 'turning' ? 'hot' : e.from || e.kind === 'outcome' ? 'good' : 'blue');
+const lsOpenCount = () => (state?.lifestyle?.events || []).filter((e) => e.status === 'open').length;
+function lsEffectChips(a = {}) {
+  const chips = [];
+  if (a.cash) chips.push([lsMoney(a.cash, true), a.cash > 0 ? 'good' : 'bad']);
+  for (const g of ['moral', 'discipline', 'vestiaire']) if (a[g]) chips.push([`${tr(LS_GAUGE[g])} ${lsSigned(Math.round(a[g]))}`, a[g] > 0 ? 'good' : 'bad']);
+  for (const r of a.rel || []) chips.push([`${r.name} ${lsSigned(Math.round(r.delta))}`, r.delta > 0 ? 'good' : 'bad']);
+  if (a.image) chips.push([`${tr('Image')} ${lsSigned(a.image)}`, a.image > 0 ? 'good' : 'bad']);
+  if (a.partnerLeft) chips.push([tr('Séparation'), 'bad']);
+  if (a.home) {
+    const name = lsItemName(lifeData?.catalog?.find((x) => x.id === a.home.item) || { name: a.home.item });
+    if (a.home.action === 'sell') chips.push([tr('Vendu : {name}', { name }), ''], [lsMoney(a.home.amount, true), 'good']);
+    else if (a.home.action === 'let') chips.push([tr('En location : {name}', { name }), 'good']);
+    else if (a.home.action === 'family') chips.push([tr('Ta famille y habite : {name}', { name }), 'good']);
+  }
+  return chips.length ? `<p class="ls-fx">${chips.map(([t, tone]) => `<i class="${tone}">${esc(t)}</i>`).join('')}</p>` : `<p class="ls-fx"><i>${tr('Sans conséquence')}</i></p>`;
+}
+function lsEventCard(e) {
+  const passive = e.choices.find((ch) => ch.passive);
+  const label = (ch) => ch.label || tr('Compris');
+  return `<article class="ls-kcard ls-event">
+    <header><span class="ls-tag ${lsKindTone(e)}">${esc(tr(lsKindOf(e)))}</span><small>${esc(shortDate(e.on))}</small></header>
+    <h4>${esc(e.title)}</h4>
+    ${e.from ? `<p class="ls-from">${esc(tr('Suite de « {title} » : tu avais choisi « {choice} ».', { title: e.from.title, choice: e.from.choice }))}</p>` : ''}
+    <p class="ls-event-text">${esc(e.text)}</p>
+    <div class="ls-choices">${e.choices.map((ch) => `<button type="button" class="ls-choice" data-lsanswer="${esc(e.id)}" data-lschoice="${esc(ch.id)}"><b>${esc(label(ch))}</b>${ch.hints.length ? `<span>${ch.hints.map((h) => `<i class="${lsHintTone(h)}">${esc(tr(LS_HINT[h] || h))}</i>`).join('')}</span>` : ''}</button>`).join('')}</div>
+    ${e.kind !== 'outcome' && passive ? `<p class="ls-fine">${esc(tr('Sans réponse avant ta prochaine synchro : « {choice} ».', { choice: label(passive) }))}</p>` : ''}
+  </article>`;
+}
+function lsHistoryCard(h) {
+  return `<article class="ls-kcard${h.id === view.lsJust ? ' on' : ''}"><header><span class="ls-tag ${lsKindTone(h)}">${esc(tr(lsKindOf(h)))}</span><small>${esc(shortDate(h.decidedOn || h.on))}</small></header>
+    <h4>${esc(h.title || '')}</h4><small class="ls-k-choice">${h.auto ? esc(tr('Sans réponse : « {choice} »', { choice: h.choice || tr('Compris') })) : esc(tr('Ton choix : « {choice} »', { choice: h.choice || tr('Compris') }))}</small>
+    ${h.incident || h.pub ? `<p class="ls-k-flags">${h.incident ? `<em class="ls-flag bad">${tr('Le club réagit')}</em>` : `<em class="ls-flag">${tr('Ça s’est su')}</em>`}</p>` : ''}${lsEffectChips(h.applied)}</article>`;
+}
+function lsUpcomingCard(u) {
+  return `<article class="ls-kcard soft"><header><span class="ls-tag good">${tr('Suite')}</span><small>${esc(tr('vers le {d}', { d: shortDate(u.due) }))}</small></header>
+    <h4>${esc(u.from)}</h4><small class="ls-k-choice">${esc(tr('Ton choix : « {choice} »', { choice: u.choice || tr('Compris') }))}</small>
+    <p class="ls-fine">${tr('Des nouvelles arriveront avec une prochaine édition.')}</p></article>`;
+}
+function lsDecisionsEmpty(d, { pace = true } = {}) {
+  const p = LS_PACE[d.pace] || LS_PACE.normal;
+  return `<div class="ls-empty"><span class="ls-empty-ic">${hi('flag')}</span><b>${tr('Pas encore de décision')}</b>
+    <p>${tr('Ta vie hors du terrain va te demander des choix : une soirée la veille d’un match, un proche qui a besoin d’aide, une offre inattendue… Ils arriveront avec les éditions.')}</p>
+    ${pace ? `<p class="ls-empty-pace"><span class="ls-tag blue">${esc(tr('Rythme : {pace}', { pace: tr(p) }))}</span><button type="button" class="ls-link" data-lspace>${tr('Changer le rythme')}</button></p>` : ''}</div>`;
+}
+function lsDecisions(d) {
+  const open = d.events?.open || [], hist = d.events?.history || [], up = d.events?.upcoming || [];
+  const col = (title, n, body, cls = '') => `<section class="ls-kcol ${cls}"><header class="ls-kcol-head"><span>${esc(title)}</span><em class="ls-count">${n}</em></header><div class="ls-kcol-body">${body}</div></section>`;
+  return `<div class="ls-toolbar"><span class="ls-tag blue">${esc(tr('Rythme : {pace}', { pace: tr(LS_PACE[d.pace] || LS_PACE.normal) }))}</span><button type="button" class="ls-chip-btn" data-lspace>${tr('Changer le rythme')}</button></div>
+    <div class="ls-kanban">${col(tr('À décider'), open.length, open.length ? open.map(lsEventCard).join('') : `<div class="ls-kcard soft">${lsDecisionsEmpty(d, { pace: false })}</div>`, 'wide')}
+      ${col(tr('À suivre'), up.length, up.length ? up.map(lsUpcomingCard).join('') : `<p class="ls-fine ls-kempty">${tr('Aucune suite en attente.')}</p>`)}
+      ${col(tr('Décidées'), hist.length, hist.length ? hist.map(lsHistoryCard).join('') : `<p class="ls-fine ls-kempty">${tr('Rien de décidé pour l’instant.')}</p>`)}</div>`;
+}
+// Une décision qui arrive : une fenêtre au-dessus de tout, comme la conférence de presse (sa demande du 2026-12-12).
+// Elle s'ouvre une fois par décision, sur n'importe quelle page ; « Plus tard » la laisse dans LifeStyle › Décisions.
+let lsPopBox = null, lsPopBusy = false;
+const lsPopSeen = new Set();
+const lsPopFresh = (open) => open.find((x) => !lsPopSeen.has(x.id));
+function closeLsPop() {
+  if (!lsPopBox) return;
+  lsPopBox.remove();
+  lsPopBox = null;
+  if (!pressBox && !infBox) ['#page', '.ll-rail', '.ll-top'].forEach((q) => { const el = document.querySelector(q); if (el) el.inert = false; });
+}
+function autoLsPop() {
+  if (lsPopBox || lsPopBusy || pressBox || infBox || !state?.snapshot || setupActive() || current === 'settings') return;
+  if (!(state.lifestyle?.events || []).some((e) => e.status === 'open' && !lsPopSeen.has(e.id))) return;
+  lsPopBusy = true;
+  live.lifestyle().then((d) => { if (d?.events) lifeData = d; }, () => {}).finally(() => {
+    lsPopBusy = false;
+    const e = lsPopFresh(lifeData?.events?.open || []);
+    if (e && !lsPopBox && !pressBox && !infBox) openLsPop(e.id);
+  });
+}
+function openLsPop(id) {
+  lsPopSeen.add(id);
+  view.lsPopId = id;
+  lsPopBox = document.createElement('div');
+  lsPopBox.className = 'site-lifestyle ib-modal-back ll-open';
+  setTimeout(() => lsPopBox?.classList.remove('ll-open'), 400);
+  document.body.appendChild(lsPopBox);
+  ['#page', '.ll-rail', '.ll-top'].forEach((q) => { const el = document.querySelector(q); if (el) el.inert = true; });
+  paintLsPop();
+}
+function paintLsPop() {
+  if (!lsPopBox) return;
+  const open = lifeData?.events?.open || [];
+  const e = open.find((x) => x.id === view.lsPopId);
+  if (!e) { closeLsPop(); return; }
+  lsPopBox.innerHTML = `<div class="ib-modal ls-pop" role="dialog" aria-modal="true" aria-label="${esc(e.title)}" tabindex="-1">
+    <button class="ib-modal-x" data-lspop-close aria-label="${tr('Plus tard')}" title="${tr('Plus tard')}">${hi('xmark')}</button>
+    <span class="ls-pop-label">${esc(tr('Une décision t’attend'))}${open.length > 1 ? ` · ${esc(tr('{n} en attente', { n: open.length }))}` : ''}</span>
+    ${lsEventCard(e)}
+    <div class="ls-pop-foot"><button type="button" class="ls-chip-btn" data-lspop-close>${tr('Plus tard')}</button><button type="button" class="ls-link" data-lspop-all>${tr('Voir toutes tes décisions')}</button></div>
+  </div>`;
+  const root = lsPopBox.firstElementChild;
+  root.focus();
+  root.querySelectorAll('[data-lspop-close]').forEach((b) => { b.onclick = closeLsPop; });
+  root.querySelector('[data-lspop-all]').onclick = () => { closeLsPop(); view.lsTab = 'decisions'; go('lifestyle'); };
+  root.querySelectorAll('[data-lsanswer]').forEach((b) => {
+    b.onclick = () => {
+      root.querySelectorAll('[data-lsanswer]').forEach((x) => { x.disabled = true; });
+      live.lifestyleAnswer(e.id, b.dataset.lschoice).then((v) => {
+        lifeData = v;
+        const se = (state.lifestyle?.events || []).find((x) => x.id === e.id);
+        if (se) se.status = 'done';
+        view.lsJust = e.id;
+        toast(tr('Décision prise.'));
+        const next = lsPopFresh(v?.events?.open || []);
+        if (next) { lsPopSeen.add(next.id); view.lsPopId = next.id; paintLsPop(); } else closeLsPop();
+        render();
+      }, (err) => { toast(err.message, true); root.querySelectorAll('[data-lsanswer]').forEach((x) => { x.disabled = false; }); });
+    };
+  });
+}
+
+// Un logement qu'il n'habite plus (un déménagement) : loué, ou prêté à sa famille.
+const lsHomeState = (o) => (o.let || o.lent ? `<span class="ls-home-state"><em>${esc(o.let ? tr('En location · {n} par an', { n: lsMoney(o.letIncome, true) }) : tr('Ta famille y habite'))}</em><button type="button" class="ls-link" data-lshome="${esc(o.id)}">${tr('Y habiter de nouveau')}</button></span>` : '');
+function lsFortune(d) {
+  const reachN = d.catalog.filter((x) => !x.blocked).length;
+  // Les bandeaux montrent un article : le plus beau à sa portée, un de la gamme suivante, la plage.
+  const best = d.catalog.filter((x) => !x.blocked && x.img && x.cat !== 'gift').sort((a, b) => b.price - a.price)[0];
+  const promoPic = (id, icon) => (d.catalog.find((x) => x.id === id)?.img ? `<img class="ls-promo-img" src="media/shop/${esc(id)}.webp" alt="" decoding="async" draggable="false">` : `<span class="ls-promo-ic">${hi(icon)}</span>`);
+  // Ouverte sur « À ta portée » quand il y a de quoi acheter : la boutique ne commence pas par des cadenas.
+  const filter = view.lsFilter || 'all', sort = view.lsSort || 'desc', avail = view.lsAvail || (reachN ? 'reach' : 'all'), tierF = view.lsTierF || 'all';
+  const items = d.catalog.filter((x) => (filter === 'all' || x.cat === filter) && (avail === 'all' || (avail === 'reach' ? !x.blocked : Boolean(x.blocked))) && (tierF === 'all' || x.tier === tierF))
+    .sort((a, b) => (sort === 'asc' ? a.price - b.price : b.price - a.price));
+  const check = (on, attr, val, label) => `<button type="button" class="ls-check${on ? ' on' : ''}" data-${attr}="${val}"><span class="ls-box">${on ? hi('check') : ''}</span>${esc(label)}</button>`;
+  const deal = d.income.sponsor;
+  const inLines = [[tr('Salaire'), d.salary], ...(deal ? [[tr('Contrat {brand}', { brand: deal.brand }), deal.fee]] : []), ...(d.income.rentals ? [[tr('Loyers perçus'), d.income.rentals]] : [])];
+  const outLines = d.upkeep.lines.map((l) => [l.item === 'rent' ? tr('Loyer de ton appartement') : lsItemName(d.catalog.find((x) => x.id === l.item) || { name: l.item }), l.amount]);
+  const totalIn = inLines.reduce((n, [, v]) => n + v, 0), totalOut = outLines.reduce((n, [, v]) => n + v, 0);
+  const max = Math.max(totalIn, totalOut, 1);
+  const tiers = [['starter', 0], ['rising', 600000], ['star', 2500000]];
+  const nextTier = tiers.find(([, n]) => n > d.salary);
+  const line = ([k, v], cls) => `<li><span>${esc(k)}</span><b class="${cls}">${lsMoney(cls === 'dn' ? -v : v, true)}</b></li>`;
+  const ledgerLabel = (e, paid = 0) => {
+    const item = e.item && d.catalog.find((x) => x.id === e.item);
+    const who = e.to && d.relatives.find((r) => r.id === e.to);
+    const base = tr(LS_LEDGER[e.kind] || e.kind, { brand: e.brand || '' });
+    const detail = e.kind === 'event' || e.kind === 'inherit' ? e.note || '' : item ? lsItemName(item) + (who ? ` · ${tr('pour {name}', { name: who.name })}` : '') : e.days && e.days !== paid ? trn(e.days, '{n} jour de jeu', '{n} jours de jeu') : e.count ? trn(e.count, '{n} but ou passe décisive', '{n} buts ou passes décisives') : '';
+    return [base, detail];
+  };
+  return `<div class="ls-row3">${lsBalance(d, { link: false })}
+    <section class="ls-card ls-year">${lsCardHead(tr('Sur une année'))}
+      <div class="ls-split"><span class="ls-bar up"><i data-w="${Math.round((totalIn / max) * 100)}"></i></span><span class="ls-bar dn"><i data-w="${Math.round((totalOut / max) * 100)}"></i></span></div>
+      <h4>${tr('Revenus')}</h4><ul class="ls-lines">${inLines.map((l) => line(l, 'up')).join('')}</ul>${deal ? `<p class="ls-fine">${esc(tr('Plus {n} par but ou passe décisive.', { n: euros(deal.bonus) }))}</p>` : ''}
+      <h4>${tr('Dépenses')}</h4><ul class="ls-lines">${outLines.map((l) => line(l, 'dn')).join('')}</ul></section>
+    <section class="ls-card ls-tier">${lsCardHead(tr('Ta gamme'))}<b class="ls-tier-name">${tr(LS_TIER[d.tier])}</b>
+      ${nextTier ? `<span class="ls-bar"><i data-w="${Math.min(100, Math.round((d.salary / nextTier[1]) * 100))}"></i></span><p>${esc(tr('{tier} dès {n} de salaire par an. Le tien : {s}.', { tier: tr(LS_TIER[nextTier[0]]), n: euros(nextTier[1]), s: euros(d.salary) }))}</p>`
+    : `<p>${tr('Toute la boutique t’est ouverte.')}</p>`}
+      <p class="ls-fine">${tr('Ton salaire ouvre les gammes : un nouveau contrat dans le jeu peut t’en ouvrir une autre.')}</p></section></div>
+    ${lsWorth(d)}${lsInvest(d)}
+    <section class="ls-shop"><div class="ls-shop-head"><h2>${tr('Boutique')}</h2></div>
+      <div class="ls-shop-wrap"><aside class="ls-filters">
+        <h4>${tr('Prix')}</h4>${[['desc', 'Du plus cher'], ['asc', 'Du moins cher']].map(([k, l]) => check(k === sort, 'lssort', k, tr(l))).join('')}
+        <h4>${tr('Gamme')}</h4>${[['all', 'Toutes'], ...Object.entries(LS_TIER)].map(([k, l]) => check(k === tierF, 'lstierf', k, tr(l))).join('')}
+        <button type="button" class="ls-btn ghost" data-lsreset>${tr('Réinitialiser')}</button></aside>
+      <div class="ls-store"><div class="ls-chips" role="tablist">${LS_FILTERS.map(([k, l]) => `<button type="button" class="${k === filter ? 'on' : ''}" data-lsfilter="${k}">${tr(l)}</button>`).join('')}</div>
+        <div class="ls-promos">
+          <button type="button" class="ls-promo p1" data-lsavail="reach"><span class="ls-promo-tx"><small>${tr('Avec ce que tu as de côté')}</small><b>${esc(trn(reachN, '{n} article', '{n} articles'))}</b><em>${tr('à ta portée')}</em></span>${promoPic(best?.id, 'car')}</button>
+          <button type="button" class="ls-promo p2" data-lsavail="locked"><span class="ls-promo-tx"><small>${esc(tr('Gamme : {tier}', { tier: tr(LS_TIER[d.tier]) }))}</small><b>${esc(tr(LS_TIER[nextTier ? nextTier[0] : d.tier]))}</b><em>${esc(nextTier ? tr('dès {n} de salaire par an', { n: euros(nextTier[1]) }) : tr('Toute la boutique t’est ouverte.'))}</em></span>${promoPic(nextTier?.[0] === 'rising' ? 'c-911' : 'c-urus', 'watch')}</button>
+          <button type="button" class="ls-promo p3" data-lsfilter="trip"><span class="ls-promo-tx"><small>${tr('Vacances')}</small><b>${esc(d.tripOpen ? tr('Pars maintenant') : tr('Pas tout de suite'))}</b><em>${esc(d.tripOpen ? tr('Aucun match avant 10 jours : c’est le moment.') : d.nextMatchIn === 0 ? tr('Tu joues aujourd’hui : les vacances attendent une pause d’au moins 10 jours.') : d.nextMatchIn === null ? '' : trn(d.nextMatchIn, 'Prochain match dans {n} jour : les vacances attendent une pause d’au moins 10 jours.', 'Prochain match dans {n} jours : les vacances attendent une pause d’au moins 10 jours.'))}</em></span>${promoPic('t-ibiza', 'plane')}</button></div>
+        <div class="ls-store-tabs" role="tablist">${[['all', 'Tous les articles'], ['reach', 'À ta portée'], ['locked', 'Hors de portée']].map(([k, l]) => `<button type="button" class="${k === avail ? 'on' : ''}" data-lsavail="${k}">${tr(l)}${k === 'reach' ? `<em>${reachN}</em>` : ''}</button>`).join('')}</div>
+        <div class="ls-items">${items.length ? items.map((x) => lsItem(d, x)).join('') : `<p class="ls-store-empty">${tr('Aucun article avec ces filtres.')}</p>`}</div></div></div></section>
+    <div class="ls-row2"><div class="ls-stack"><section class="ls-card ls-owned">${lsCardHead(tr('Ce que tu possèdes'), { count: d.owned.length })}
+      ${d.owned.length ? `<ul class="ls-list">${d.owned.map((o) => `<li><span class="ls-own-pic">${lsPic(o.item, o.cat, o.img)}</span><div><b>${esc(lsItemName(d.catalog.find((x) => x.id === o.item) || { name: o.name }))}</b><small>${esc(tr('depuis le {d}', { d: shortDate(o.on) }))}${o.upkeep ? ` · ${esc(tr('{n} par an', { n: euros(o.upkeep) }))}` : ''}</small>${lsHomeState(o)}</div>
+        ${view.lsSell === o.id ? `<button type="button" class="ls-btn" data-lssell="${esc(o.id)}">${esc(o.resaleValue ? tr('Revendre · {n}', { n: euros(o.resaleValue) }) : tr('Fermer'))}</button><button type="button" class="ls-btn ghost" data-lssellask="">${tr('Annuler')}</button>`
+    : `<button type="button" class="ls-btn ghost" data-lssellask="${esc(o.id)}">${o.resaleValue ? tr('Revendre') : tr('Fermer')}</button>`}</li>`).join('')}</ul>`
+    : `<p class="ls-fine">${esc(tr('Rien pour l’instant : tu loues un appartement ({n} par an).', { n: euros(d.rent) }))}</p>`}</section>
+      ${lsSummary(d, line)}</div>
+    ${lsLedger(d, ledgerLabel)}</div>`;
+}
+// Le bilan, sous ce qu'il possède : ce qui est vraiment entré et sorti, poste par poste (« Sur une année » est une
+// projection). Les achats, reventes et décisions sont additionnés.
+const LS_SUM = { buy: 'Achats', sell: 'Reventes', event: 'Décisions' };
+function lsSummary(d, line) {
+  const tot = d.totals || { since: null, lines: [] };
+  const label = (l) => tr(LS_SUM[l.kind] || LS_LEDGER[l.kind] || l.kind, { brand: l.brand || '' });
+  const ins = tot.lines.filter((l) => l.amount > 0).sort((a, b) => b.amount - a.amount);
+  const outs = tot.lines.filter((l) => l.amount < 0).sort((a, b) => a.amount - b.amount);
+  const gain = ins.reduce((n, l) => n + l.amount, 0), spend = -outs.reduce((n, l) => n + l.amount, 0), max = Math.max(gain, spend, 1), net = gain - spend;
+  const since = tot.since ? `<small class="ls-head-note">${esc(tr('depuis le {d}', { d: shortDate(tot.since) }))}</small>` : '';
+  return `<section class="ls-card ls-sum">${lsCardHead(tr('Bilan'), { extra: since })}
+    ${tot.lines.length ? `<div class="ls-split"><span class="ls-bar up"><i data-w="${Math.round((gain / max) * 100)}"></i></span><span class="ls-bar dn"><i data-w="${Math.round((spend / max) * 100)}"></i></span></div>
+      ${ins.length ? `<h4>${tr('Revenus')}</h4><ul class="ls-lines">${ins.map((l) => line([label(l), l.amount], 'up')).join('')}</ul>` : ''}
+      ${outs.length ? `<h4>${tr('Dépenses')}</h4><ul class="ls-lines">${outs.map((l) => line([label(l), -l.amount], 'dn')).join('')}</ul>` : ''}
+      <p class="ls-sum-net"><span>${tr('Au total')}</span><b class="${net > 0 ? 'up' : net < 0 ? 'dn' : ''}">${esc(lsMoney(net, true))}</b></p>`
+    : `<p class="ls-fine">${tr('Pas encore de mouvement.')}</p>`}</section>`;
+}
+// Les mouvements, jour par jour : une synchro donne le salaire et le train de vie du même jour, avec le nombre de
+// jours de jeu payés une seule fois en tête du jour et le total du jour. Des jours entiers jusqu'à 7 lignes environ
+// (la hauteur de la colonne de gauche), puis « Afficher plus » en ajoute 10.
+const LS_LEDGER_ROWS = 7;
+function lsLedger(d, ledgerLabel) {
+  const days = [];
+  for (const e of d.ledger) { const g = days[days.length - 1]; if (g && g.on === e.on) g.rows.push(e); else days.push({ on: e.on, rows: [e] }); }
+  // La vue n'a que les 40 dernières lignes : le plus vieux jour peut être coupé, il n'est pas montré.
+  if (d.ledger.length >= 40 && days.length > 1) days.shift();
+  days.reverse();
+  const rows = view.lsLedgerN || LS_LEDGER_ROWS;
+  let n = 0;
+  for (let seen = 0; n < days.length && seen < rows; n++) seen += days[n].rows.length;
+  const day = (g) => {
+    const paid = Math.max(0, ...g.rows.filter((e) => e.kind === 'salary' || e.kind === 'upkeep').map((e) => e.days || 0));
+    const net = g.rows.reduce((s, e) => s + e.amount, 0);
+    return `<div class="ls-day"><header><span>${esc(shortDate(g.on))}${paid ? ` · ${esc(trn(paid, '{n} jour de jeu', '{n} jours de jeu'))}` : ''}</span>${g.rows.length > 1 ? `<b class="${net > 0 ? 'up' : net < 0 ? 'dn' : ''}">${esc(lsMoney(net, true))}</b>` : ''}</header>
+      <ul>${g.rows.map((e) => { const [a, b] = ledgerLabel(e, paid); return `<li><span><b>${esc(a)}</b>${b ? `<small>${esc(b)}</small>` : ''}</span><span class="ls-tag ${e.amount > 0 ? 'good' : e.amount < 0 ? 'bad' : ''}">${esc(lsMoney(e.amount, true))}</span></li>`; }).join('')}</ul></div>`;
+  };
+  const more = days.length > n ? `<button type="button" class="ls-chip-btn" data-lsledger="${rows + 10}">${tr('Afficher plus')}</button>`
+    : rows > LS_LEDGER_ROWS ? `<button type="button" class="ls-chip-btn" data-lsledger="${LS_LEDGER_ROWS}">${tr('Afficher moins')}</button>` : '';
+  return `<section class="ls-card ls-ledger">${lsCardHead(tr('Mouvements'))}
+    ${days.length ? `<div class="ls-days">${days.slice(0, n).map(day).join('')}</div>${more ? `<p class="ls-more">${more}</p>` : ''}` : `<p class="ls-fine">${tr('Pas encore de mouvement.')}</p>`}</section>`;
+}
+// Fortune › patrimoine et placements (ses choix du 2026-12-15) : la courbe de tout ce qu'il a, puis les quatre placements,
+// chacun dans sa carte avec ce qu'il y a mis et ses gestes. Uniquement l'argent LifeStyle, jamais celui du jeu.
+const LS_INV = {
+  savings: { name: 'Livret d’épargne', icon: 'euro', risk: 'Sans risque', tone: 'good', text: '2 % par an, sans risque. Tu récupères ton argent quand tu veux.' },
+  property: { name: 'Immobilier locatif', icon: 'home', risk: 'Risque faible', tone: 'blue', text: 'Un appartement que tu loues : un loyer chaque mois (4 % de sa valeur par an), et sa valeur bouge un peu. 6 % de frais à la revente.' },
+  fund: { name: 'Fonds en bourse', icon: 'bars', risk: 'Risque moyen', tone: 'warn', text: 'Il suit les marchés : 6 % par an en moyenne, mais certaines années il baisse fort. Tu récupères ton argent quand tu veux.' },
+  business: { name: 'Affaire d’un proche', icon: 'briefcase', risk: 'Risqué', tone: 'bad', text: 'Tu aides ton ami, ton frère ou ta sœur à lancer son affaire. Au bout de 6 à 14 mois, ta mise peut doubler… ou être perdue.' },
+};
+const LS_PROJECT = { restaurant: 'Un restaurant', clothing: 'Une marque de vêtements', barber: 'Un salon de coiffure', padel: 'Un club de padel', cafe: 'Un café', foodtruck: 'Un food truck' };
+const LS_RESULT = { double: ['Mise doublée', 'good'], good: ['Belle réussite', 'good'], even: ['Mise remboursée', ''], lost: ['Mise perdue', 'bad'], early: ['Quittée avant la fin', 'bad'], withdrawn: ['Récupéré', ''] };
+const lsProject = (p) => `${p.relative?.name || tr('Un proche')} · ${tr(LS_PROJECT[p.project] || 'Une petite affaire')}`;
+// La courbe : une date réelle par point (les synchros ne sont pas régulières), des bornes arrondies.
+const lsDay = (iso) => Date.parse(`${iso}T12:00:00Z`);
+function lsWorthScale(pts) {
+  const W = 1000, H = 200, t0 = lsDay(pts[0].on), span = Math.max(1, lsDay(pts.at(-1).on) - t0);
+  const vals = pts.map((p) => p.total);
+  let lo = Math.min(...vals), top = Math.max(...vals);
+  const step = 10 ** Math.floor(Math.log10(Math.max(1000, top - lo))) / 2;
+  lo = Math.max(0, Math.floor((lo - (top - lo) * 0.1) / step) * step);
+  top = Math.ceil((top + (top - lo) * 0.1 + 1) / step) * step;
+  return { W, H, lo, top, x: (p) => ((lsDay(p.on) - t0) / span) * W, y: (v) => H - ((v - lo) / (top - lo)) * H };
+}
+function lsWorthChart(pts) {
+  if (pts.length < 2) return `<div class="ls-chart-empty">${hi('bars')}<span>${tr('La courbe se dessine au fil de tes synchros.')}</span></div>`;
+  const s = lsWorthScale(pts), first = pts[0], last = pts.at(-1);
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${s.x(p).toFixed(1)} ${s.y(p.total).toFixed(1)}`).join(' ');
+  const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="0" x2="${s.W}" y1="${s.H * f}" y2="${s.H * f}" vector-effect="non-scaling-stroke"></line>`).join('');
+  const label = tr('Ton patrimoine : {a} le {d1}, {b} le {d2}.', { a: euros(first.total), d1: shortDate(first.on), b: euros(last.total), d2: shortDate(last.on) });
+  return `<div class="ls-chart" data-lschart>
+    <svg viewBox="0 0 ${s.W} ${s.H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}"><defs><linearGradient id="ls-worth-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="ls-fill-a"></stop><stop offset="1" class="ls-fill-b"></stop></linearGradient></defs>
+      <g class="ls-chart-grid">${grid}</g><path class="ls-chart-area" d="${path} L${s.W} ${s.H} L0 ${s.H} Z"></path><path class="ls-chart-line" d="${path}" vector-effect="non-scaling-stroke"></path></svg>
+    <span class="ls-chart-y top">${euros(s.top)}</span><span class="ls-chart-y bottom">${euros(s.lo)}</span>
+    <i class="ls-chart-guide hidden"></i><i class="ls-chart-dot hidden"></i><div class="ls-chart-tip hidden"></div></div>
+    <div class="ls-chart-x"><span>${esc(shortDate(first.on))}</span><span>${esc(shortDate(last.on))}</span></div>`;
+}
+function lsWorth(d) {
+  const pts = d.invest?.worth || [];
+  const now = pts.at(-1) || { cash: d.cash, placed: 0, assets: 0, total: d.cash };
+  const diff = pts.length > 1 ? Math.round(now.total - pts[0].total) : 0;
+  return `<section class="ls-card ls-worth">${lsCardHead(tr('Ton patrimoine'), { extra: diff ? `<span class="ls-tag ${diff > 0 ? 'good' : 'bad'}">${esc(tr('{n} depuis le {d}', { n: lsMoney(diff, true), d: shortDate(pts[0].on) }))}</span>` : '' })}
+    <div class="ls-worth-top"><b class="ls-big">${euros(now.total)}</b><div class="ls-tiles three">${[['De côté', now.cash], ['Argent placé', now.placed], ['Tes biens', now.assets]].map(([l, v]) => `<div><small>${tr(l)}</small><b>${euros(v)}</b></div>`).join('')}</div></div>
+    ${lsWorthChart(pts)}
+    <p class="ls-fine">${tr('Tout ce que tu as : ton argent de côté, tes placements, et ce que tu possèdes au prix de revente.')}</p></section>`;
+}
+// Un placement en cours : ce qu'il vaut, ce qu'il a gagné, et son geste (récupérer, revendre, quitter l'affaire) avec
+// sa confirmation sur place.
+function lsHold(p, i) {
+  const out = view.lsOut === p.id, who = p.relative?.name || tr('Un proche');
+  const [title, sub] = p.kind === 'property' ? [tr('Appartement {n}', { n: i + 1 }), tr('Loyer : {n} par an', { n: euros(p.rentYear) })]
+    : p.kind === 'business' ? [who, `${tr(LS_PROJECT[p.project] || 'Une petite affaire')} · ${tr('Résultat vers le {d}', { d: shortDate(p.due) })}`]
+    : [tr(p.kind === 'savings' ? 'Sur ton livret' : 'Dans ton fonds'), tr('Tu y as mis {n}', { n: euros(p.principal) })];
+  const gain = Math.round(p.gain);
+  let confirm = '';
+  if (out && (p.kind === 'savings' || p.kind === 'fund')) {
+    confirm = `<form class="ls-inv-form" data-lsoutform="${esc(p.id)}"><label class="ls-field"><span>${tr('Combien ?')}</span><input type="number" name="a" min="100" step="100" max="${Math.floor(p.value)}" value="${Math.floor(p.value)}" required></label>
+      <div class="ls-item-act"><button type="submit" class="ls-btn">${tr('Récupérer')}</button><button type="button" class="ls-btn ghost" data-lsout="">${tr('Annuler')}</button></div></form>`;
+  } else if (out) {
+    const back = p.kind === 'property' ? p.saleValue : p.earlyValue;
+    confirm = `<div class="ls-inv-form"><p class="ls-fine">${esc(p.kind === 'property' ? tr('Tu le revends {n}, après 6 % de frais.', { n: euros(back) }) : tr('Avant la fin, tu ne récupères que {n} (60 % de ta mise), et {name} le prendra mal.', { n: euros(back), name: who }))}</p>
+      <div class="ls-item-act"><button type="button" class="ls-btn" data-lsoutgo="${esc(p.id)}">${esc(tr('Confirmer · {n}', { n: euros(back) }))}</button><button type="button" class="ls-btn ghost" data-lsout="">${tr('Annuler')}</button></div></div>`;
+  }
+  const btn = { savings: 'Récupérer', fund: 'Récupérer', property: 'Revendre', business: 'Quitter l’affaire' }[p.kind];
+  return `<div class="ls-hold${out ? ' on' : ''}"><div class="ls-hold-row"><div class="ls-hold-tx"><b>${esc(title)}</b><small>${esc(sub)}</small></div>
+    <div class="ls-hold-val"><b>${euros(p.value)}</b>${gain ? `<small class="${gain > 0 ? 'up' : 'dn'}">${esc(lsMoney(gain, true))}</small>` : ''}</div>
+    </div>${out ? confirm : `<div class="ls-hold-act"><button type="button" class="ls-btn ghost" data-lsout="${esc(p.id)}">${tr(btn)}</button></div>`}</div>`;
+}
+function lsInvCard(d, k, list) {
+  const m = LS_INV[k.id], inv = d.invest, open = view.lsInvest === k.id && !k.blocked;
+  const free = inv.partners.filter((r) => !r.busy);
+  const why = k.blocked === 'cash' ? tr('Dès {n} de côté', { n: euros(k.min) })
+    : k.blocked === 'nobody' ? (inv.partners.length ? tr('Tes proches ont déjà chacun une affaire avec toi.') : tr('Il te faut un ami, un frère ou une sœur parmi tes proches.')) : '';
+  const start = Math.min(Math.floor(d.cash / 100) * 100, Math.max(k.min, Math.round((d.cash * 0.1) / 100) * 100));
+  const form = `<form class="ls-inv-form" data-lsinvform="${k.id}">
+      ${k.id === 'business' ? `<label class="ls-field"><span>${tr('Avec qui ?')}</span><select class="ls-select" name="r">${free.map((r) => `<option value="${esc(r.id)}">${esc(r.name)} · ${esc(lsRole(r))}</option>`).join('')}</select></label>` : ''}
+      <label class="ls-field"><span>${tr('Combien ?')}</span><input type="number" name="a" min="${k.min}" max="${Math.floor(d.cash)}" step="100" value="${start}" required></label>
+      <p class="ls-fine">${esc(tr('De côté : {n}', { n: euros(d.cash) }))}</p>
+      <div class="ls-item-act"><button type="submit" class="ls-btn">${tr('Placer')}</button><button type="button" class="ls-btn ghost" data-lsinv="">${tr('Annuler')}</button></div></form>`;
+  const foot = k.blocked ? `<p class="ls-why-off">${hi('lock')}${esc(why)}</p>`
+    : `<small>${esc(tr('Dès {n}', { n: euros(k.min) }))}</small><button type="button" class="ls-btn" data-lsinv="${k.id}">${hi('plus')}${tr(list.length && (k.id === 'savings' || k.id === 'fund') ? 'Ajouter' : 'Placer')}</button>`;
+  return `<article class="ls-inv${open ? ' on' : ''}">
+    <header class="ls-inv-head"><span class="ls-inv-ic">${hi(m.icon)}</span><b>${tr(m.name)}</b><span class="ls-tag ${m.tone}">${tr(m.risk)}</span></header>
+    <p class="ls-inv-text">${tr(m.text)}</p>
+    ${list.length ? `<div class="ls-holds">${list.map(lsHold).join('')}</div>` : ''}
+    ${open ? form : `<div class="ls-inv-foot">${foot}</div>`}</article>`;
+}
+function lsInvest(d) {
+  const inv = d.invest;
+  if (!inv) return '';
+  const closed = inv.closed || [];
+  const res = (p) => (p.kind === 'property' && p.result === 'withdrawn' ? ['Revendu', ''] : LS_RESULT[p.result] || LS_RESULT.withdrawn);
+  const row = (p) => {
+    const [l, t] = res(p), g = Math.round(p.gain);
+    return `<li><span class="ls-two"><b>${esc(p.kind === 'business' ? lsProject(p) : tr(LS_INV[p.kind].name))}</b><small>${esc(tr('du {a} au {b}', { a: shortDate(p.on), b: shortDate(p.closed) }))}</small></span>
+      <span><span class="ls-tag ${t}">${esc(tr(l))}</span><b class="${g > 0 ? 'up' : g < 0 ? 'dn' : ''}">${esc(lsMoney(g, true))}</b></span></li>`;
+  };
+  return `<section class="ls-invest"><div class="ls-shop-head"><h2>${tr('Placements')}</h2><small class="ls-head-note">${tr('Avec ton argent de côté LifeStyle : l’argent du jeu ne bouge pas.')}</small></div>
+    <div class="ls-inv-grid">${inv.kinds.map((k) => lsInvCard(d, k, inv.placements.filter((p) => p.kind === k.id))).join('')}</div>
+    ${closed.length ? `<section class="ls-card ls-closed">${lsCardHead(tr('Placements terminés'), { count: closed.length })}<ul class="ls-lines">${closed.map(row).join('')}</ul></section>` : ''}</section>`;
+}
+
+// L'onglet Saisons (son choix du 2026-12-15) : la saison en cours en quelques chiffres, puis une carte par saison finie
+// (src/world/lifestyleSeasons.js) : son argent, ses jauges, ses proches, ses moments forts.
+const LS_G3 = ['moral', 'discipline', 'vestiaire'];
+const LS_STAGE = { met: 'Rencontre', dating: 'Premier rendez-vous', couple: 'En couple', living: 'Vous vivez ensemble', engaged: 'Fiançailles', married: 'Mariage' };
+const lsLoveLine = (h) => (h.stage === 'single' ? (h.breakup ? tr('Rupture avec {name}', { name: h.name || '' }) : tr('Fin de votre histoire')) : `${tr(LS_STAGE[h.stage] || h.stage)}${h.name ? ` · ${h.name}` : ''}`);
+const lsDm = (n) => (Math.round(n) ? `<em class="${n > 0 ? 'up' : 'dn'}">${esc(lsMoney(Math.round(n), true))}</em>` : '');
+const lsDp = (n) => (Math.round(n) ? `<em class="${n > 0 ? 'up' : 'dn'}">${esc(lsSigned(Math.round(n)))}</em>` : '');
+const lsStat = (label, value, cls = '', extra = '') => `<div class="ls-stat"><small>${esc(label)}</small><b class="${cls}">${esc(String(value))}</b>${extra}</div>`;
+function lsSpark(track, g) {
+  if (!track || track.length < 2) return '<span class="ls-spark"></span>';
+  const pts = track.map((p, i) => `${((i / (track.length - 1)) * 100).toFixed(1)},${(30 - (p[g] / 100) * 30).toFixed(1)}`).join(' ');
+  return `<svg class="ls-spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" vector-effect="non-scaling-stroke"></polyline></svg>`;
+}
+function lsSeasonNow(c) {
+  return `<section class="ls-card ls-season-now">${lsCardHead(tr('Saison en cours'), { extra: c.label ? `<span class="ls-tag blue">${esc(tr('Saison {season}', { season: c.label }))}</span>` : '' })}
+    <div class="ls-stats">${lsStat(tr('Revenus'), lsMoney(c.money.income, true), 'up')}${lsStat(tr('Dépenses'), lsMoney(-c.money.spent, true), 'dn')}${lsStat(tr('Ton patrimoine'), euros(c.worth.to), '', lsDm(c.worth.to - c.worth.from))}
+      ${LS_G3.map((g) => lsStat(tr(LS_GAUGE[g]), Math.round(c.gauges.to[g]), '', lsDp(c.gauges.to[g] - c.gauges.from[g]))).join('')}</div>
+    <p class="ls-fine">${esc(tr('Depuis le {d} : ton bilan complet arrivera à la fin de la saison.', { d: shortDate(c.from) }))}</p></section>`;
+}
+function lsSeasonCard(d, x) {
+  const sum = (l) => l.reduce((n, e) => n + e.amount, 0);
+  const label = (l) => tr(LS_SUM[l.kind] || LS_LEDGER[l.kind] || l.kind, { brand: l.brand || '' });
+  const rels = x.relations.filter((r) => r.left || Number.isFinite(r.to));
+  // Une étape d'amour décidée est déjà dans les décisions (avec son choix) : la ligne d'amour du même jour n'est pas répétée.
+  const isLove = (e) => /^love_|^partner_move_in$/.test(e.type || '');
+  const loveDays = new Set(x.decisions.notable.filter(isLove).map((e) => e.on));
+  const moments = [
+    ...(x.love || []).filter((h) => !loveDays.has(h.on)).map((h) => ({ on: h.on, icon: 'heart', title: lsLoveLine(h) })),
+    ...x.decisions.notable.map((e) => ({ on: e.on, icon: isLove(e) ? 'heart' : 'flag', title: e.title, sub: e.choice ? tr(e.auto ? 'Sans réponse : « {choice} »' : 'Ton choix : « {choice} »', { choice: e.choice }) : '' })),
+  ].sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+  const bought = [...x.bought].sort((a, b) => b.price - a.price).slice(0, 3);
+  const money = [...x.money.income, ...x.money.spent];
+  return `<article class="ls-card ls-season">
+    <header class="ls-season-head"><div><span class="ls-tag blue">${esc(x.label ? tr('Saison {season}', { season: x.label }) : tr('Ta saison'))}</span><h2>${esc(x.clubs.join(' → '))}</h2><p>${esc(tr('du {a} au {b}', { a: shortDate(x.from), b: shortDate(x.to) }))}</p></div>
+      <div class="ls-season-net"><small>${tr('Au total')}</small><b class="${x.money.net > 0 ? 'up' : x.money.net < 0 ? 'dn' : ''}">${esc(lsMoney(x.money.net, true))}</b></div></header>
+    <div class="ls-stats">${lsStat(tr('Revenus'), lsMoney(sum(x.money.income), true), 'up')}${lsStat(tr('Dépenses'), lsMoney(sum(x.money.spent), true), 'dn')}${lsStat(tr('Ton patrimoine'), euros(x.worth.to), '', lsDm(x.worth.to - x.worth.from))}
+      ${lsStat(tr('Décisions'), x.decisions.total, '', `<em>${esc(tr('dont {n} par toi', { n: x.decisions.answered }))}</em>`)}</div>
+    <div class="ls-season-grid">
+      <section><h4>${tr('Tes jauges')}</h4>${LS_G3.map((g) => `<div class="ls-sg"><span class="ls-two"><b>${esc(tr(LS_GAUGE[g]))}</b><small>${esc(tr('de {a} à {b} · au plus bas {n}', { a: Math.round(x.gauges.from[g]), b: Math.round(x.gauges.to[g]), n: Math.round(x.gauges.low[g]) }))}</small></span>${lsSpark(x.gauges.track, g)}<strong>${Math.round(x.gauges.to[g])}${lsDp(x.gauges.to[g] - x.gauges.from[g])}</strong></div>`).join('')}</section>
+      <section><h4>${tr('Tes proches')}</h4>${rels.length ? `<ul class="ls-lines">${rels.map((r) => `<li><span class="ls-two"><b>${esc(r.name)}</b><small>${esc(lsRole(r))}</small></span>${r.left ? `<span class="ls-tag bad">${tr('Séparation')}</span>` : `<b>${Math.round(r.to)}${Number.isFinite(r.from) ? lsDp(r.to - r.from) : ''}</b>`}</li>`).join('')}</ul>` : `<p class="ls-fine">${tr('Rien de particulier')}</p>`}</section>
+      <section><h4>${tr('Moments forts')}</h4>${moments.length ? `<ul class="ls-moments">${moments.map((m) => `<li><span class="ls-mo-ic">${hi(m.icon)}</span><span class="ls-two"><b>${esc(m.title)}</b>${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</span><small class="ls-mo-d">${esc(shortDate(m.on))}</small></li>`).join('')}</ul>` : `<p class="ls-fine">${tr('Pas de grande décision cette saison.')}</p>`}
+        ${bought.length ? `<h4>${tr('Tes achats')}</h4><ul class="ls-lines">${bought.map((b) => `<li><span>${esc(lsItemName(d.catalog.find((c) => c.id === b.item) || { name: b.item }))}</span><b>${euros(b.price)}</b></li>`).join('')}</ul>` : ''}</section>
+      <section><h4>${tr('Ton argent')}</h4>${money.length ? `<ul class="ls-lines">${money.map((l) => `<li><span>${esc(label(l))}</span><b class="${l.amount > 0 ? 'up' : 'dn'}">${esc(lsMoney(l.amount, true))}</b></li>`).join('')}</ul>` : `<p class="ls-fine">${tr('Pas encore de mouvement.')}</p>`}</section>
+    </div></article>`;
+}
+function lsSeasons(d) {
+  const s = d.seasons || { list: [], current: null };
+  return `<div class="ls-seasons">${s.current ? lsSeasonNow(s.current) : ''}
+    ${s.list.length ? s.list.map((x) => lsSeasonCard(d, x)).join('') : `<section class="ls-card ls-intro"><div class="ls-empty"><span class="ls-empty-ic">${hi('trophy')}</span><b>${tr('Pas encore de bilan')}</b><p>${tr('À la fin de chaque saison, LifeStyle fait ton bilan hors du terrain : ton argent, tes jauges, tes proches et tes grandes décisions.')}</p></div></section>`}</div>`;
+}
+
+// Sa vie amoureuse, dans Proches (son choix du 2026-12-15) : la personne, les étapes franchies avec leur date, et ce que
+// le monde en sait. Les étapes arrivent par les Décisions (src/world/lifestyleLove.js).
+const LS_LOVE_STEPS = ['met', 'dating', 'couple', 'living', 'engaged', 'married'];
+const LS_JOB = { physio: ['Kinésithérapeute', 'Kinésithérapeute'], architect: ['Architecte', 'Architecte'], teacher: ['Professeure des écoles', 'Professeur des écoles'], designer: ['Graphiste', 'Graphiste'], nurse: ['Infirmière', 'Infirmier'], lawyer: ['Avocate', 'Avocat'], chef: ['Cheffe cuisinière', 'Chef cuisinier'], photographer: ['Photographe', 'Photographe'], student: ['Étudiante en médecine', 'Étudiant en médecine'], musician: ['Musicienne', 'Musicien'], engineer: ['Ingénieure', 'Ingénieur'], vet: ['Vétérinaire', 'Vétérinaire'] };
+const lsJob = (r) => (r?.job && LS_JOB[r.job] ? tr(LS_JOB[r.job][r.gender === 'm' ? 1 : 0]) : '');
+function lsLove(d) {
+  const lv = d.love, p = d.relatives.find((r) => r.role === 'partner');
+  const stage = lv?.stage && lv.stage !== 'single' ? lv.stage : p ? 'couple' : 'single';
+  const hist = lv?.history || [];
+  if (stage === 'single') {
+    const last = hist.find((h) => h.stage === 'single' && h.name);
+    return `<section class="ls-card ls-love">${lsCardHead(tr('Ta vie amoureuse'), { extra: `<span class="ls-tag">${tr('Célibataire')}</span>` })}
+      <p class="ls-fine ls-add-note">${tr('Une rencontre peut arriver avec une prochaine édition : dans Décisions, tu choisiras de faire connaissance ou de laisser passer.')}</p>
+      ${last ? `<p class="ls-fine">${esc(tr('Ta dernière histoire : {name}, jusqu’au {d}', { name: last.name, d: shortDate(last.on) }))}</p>` : ''}</section>`;
+  }
+  // Les dates de l'histoire en cours : celles d'après la dernière séparation (l'historique va du plus récent au plus ancien).
+  const cut = hist.findIndex((h) => h.stage === 'single');
+  const when = Object.fromEntries((cut < 0 ? hist : hist.slice(0, cut)).map((h) => [h.stage, h.on]).reverse());
+  const at = LS_LOVE_STEPS.indexOf(stage), rel = p && Number.isFinite(p.relation) ? Math.round(p.relation) : null;
+  return `<section class="ls-card ls-love">${lsCardHead(tr('Ta vie amoureuse'), { extra: `<span class="ls-tag ${lv?.public ? 'blue' : ''}">${tr(lv?.public ? 'Officiel' : 'Discret')}</span>` })}
+    ${p ? `<div class="ls-love-who"><span class="ls-av ls-av-partner">${fbInitials(p.name)}</span><div class="ls-two"><b>${esc(p.name)}</b><small>${esc([lsJob(p), rel !== null ? lsRelWord(rel) : ''].filter(Boolean).join(' · '))}</small></div></div>` : ''}
+    <ol class="ls-steps">${LS_LOVE_STEPS.map((s, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"><i></i><span><b>${tr(LS_STAGE[s])}</b>${when[s] ? `<small>${esc(shortDate(when[s]))}</small>` : ''}</span></li>`).join('')}</ol>
+    <p class="ls-fine">${tr(lv?.public ? 'Votre couple est connu : la presse et les supporters peuvent en parler, sans détail intime.' : 'Votre couple reste discret : la presse et les supporters n’en parlent pas.')}</p></section>`;
+}
+
+function lsPeople(d) {
+  const partner = d.relatives.find((r) => r.role === 'partner');
+  const list = [...d.relatives, ...(d.agent ? [{ id: 'agent', role: 'agent', name: d.agent }] : [])];
+  return `<div class="ls-people"><section class="ls-card ls-chat">${lsCardHead(tr('Tes proches'), { count: list.length })}<div class="ls-chat-list">${list.map(lsPerson).join('')}</div></section>
+    <aside class="ls-rail">${lsLove(d)}${partner ? '' : `<section class="ls-card ls-add">${lsCardHead(tr('Ton ou ta partenaire'))}<p class="ls-fine ls-add-note">${tr('Si ton joueur est en couple, ajoute la personne : elle comptera parmi tes proches.')}</p>
+      <form data-lspartner><input name="n" maxlength="40" placeholder="${tr('Son nom')}" aria-label="${tr('Son nom')}"><div class="ls-seg"><label><input type="radio" name="g" value="f" checked><span>${tr('Compagne')}</span></label><label><input type="radio" name="g" value="m"><span>${tr('Compagnon')}</span></label></div><button class="ls-btn wide" type="submit">${tr('Ajouter')}</button></form></section>`}
+      <section class="ls-card ls-legend">${lsCardHead(tr('Relation'))}<ul class="ls-lines">${[['good', 'Bonne relation'], ['warn', 'Ça se tend'], ['bad', 'En froid']].map(([t, l]) => `<li><span>${lsDot(t)} ${tr(l)}</span></li>`).join('')}</ul>
+        <p class="ls-fine">${tr('Tes proches comptent dans ton Moral. Un cadeau rapproche, le temps éloigne un peu. Leurs noms sont inventés : renomme-les comme dans ton histoire.')}</p></section></aside></div>`;
+}
+
+function renderLifestyle(page) {
+  const s = state?.snapshot;
+  if (!s) { page.innerHTML = empty(tr('Pas encore de vie hors du terrain'), tr('Synchronise ta sauvegarde : LifeStyle démarrera.')); return; }
+  if (!lifeFresh()) { page.innerHTML = `<div class="ls"><p class="ls-fine ls-wait">${tr('Chargement…')}</p></div>`; return; }
+  const d = lifeData, tab = view.lsTab || 'home';
+  const name = state.profile?.displayName || s.player.name;
+  const open = lsOpenCount();
+  const head = `<header class="ls-head"><div class="ls-title"><h1>${tr(LS_TABS.find(([k]) => k === tab)[1])}</h1><p>${esc(name)} · ${esc(fmtDate(s.gameDate))} · ${esc(s.club.name)}</p></div><span class="ls-crest">${crestHtml(s.club.name)}</span></header>
+    <nav class="ls-tabs" aria-label="LifeStyle">${LS_TABS.map(([k, l]) => `<button type="button" data-lstab="${k}" class="${k === tab ? 'on' : ''}"${k === tab ? ' aria-current="page"' : ''}>${tr(l)}${k === 'decisions' && open ? `<em class="ls-count hot">${open}</em>` : ''}</button>`).join('')}</nav>`;
+  let body;
+  if (!d.ready) body = `<section class="ls-card ls-intro"><div class="ls-empty"><span class="ls-empty-ic">${hi('clock')}</span><b>${tr('LifeStyle démarre à ta prochaine synchro.')}</b><p>${tr('LifeLegend estimera ce que tu as mis de côté depuis tes débuts, puis versera ton salaire jour de jeu après jour de jeu.')}</p></div></section>`;
+  else body = `${d.enabled ? '' : `<p class="ls-pause">${hi('clock')}${tr('LifeStyle est en pause dans les réglages : ton argent et tes jauges ne bougent plus.')} <button type="button" class="ls-link" data-lspace>${tr('Réglages')}</button></p>`}${{ home: lsHome, decisions: lsDecisions, fortune: lsFortune, people: lsPeople, seasons: lsSeasons }[tab](d)}`;
+  page.innerHTML = `<div class="ls">${head}${body}</div>`;
+  bindLifestyle(page);
+}
+
+function bindLifestyle(page) {
+  const root = page.querySelector('.ls');
+  if (!root) return;
+  // La CSP interdit les attributs style : les largeurs sont posées ici.
+  root.querySelectorAll('[data-w]').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
+  root.querySelectorAll('[data-h]').forEach((el) => { el.style.height = `${el.dataset.h}%`; });
+  root.querySelectorAll('[data-b]').forEach((el) => { el.style.bottom = `${el.dataset.b}%`; });
+  const again = (patch = {}) => { Object.assign(view, patch); render(); };
+  const act = (p, done, fail) => p.then((v) => { lifeData = v; done?.(); render(); }, (err) => { toast(err.message, true); fail?.(); });
+  root.querySelectorAll('[data-lstab]').forEach((b) => { b.onclick = () => { again({ lsTab: b.dataset.lstab, lsConfirm: null, lsSell: null, lsEdit: null, lsInvest: null, lsOut: null }); viewScrollTo(0); }; });
+  root.querySelectorAll('[data-lsfilter]').forEach((b) => { b.onclick = () => again({ lsFilter: b.dataset.lsfilter, lsConfirm: null }); });
+  root.querySelectorAll('[data-lssort]').forEach((b) => { b.onclick = () => again({ lsSort: b.dataset.lssort, lsConfirm: null }); });
+  root.querySelectorAll('[data-lsavail]').forEach((b) => { b.onclick = () => again({ lsAvail: b.dataset.lsavail, lsConfirm: null }); });
+  root.querySelectorAll('[data-lstierf]').forEach((b) => { b.onclick = () => again({ lsTierF: b.dataset.lstierf, lsConfirm: null }); });
+  root.querySelectorAll('[data-lsreset]').forEach((b) => { b.onclick = () => again({ lsFilter: 'all', lsSort: 'desc', lsAvail: null, lsTierF: 'all', lsConfirm: null }); });
+  root.querySelectorAll('[data-lsask]').forEach((b) => { b.onclick = () => again({ lsConfirm: b.dataset.lsask || null }); });
+  root.querySelectorAll('[data-lsto]').forEach((sel) => { sel.onchange = () => { view.lsGiftTo = sel.value; }; });
+  root.querySelectorAll('[data-lsbuy]').forEach((b) => {
+    b.onclick = () => {
+      const item = lifeData.catalog.find((x) => x.id === b.dataset.lsbuy);
+      const to = item?.forRelative ? (root.querySelector('[data-lsto]')?.value || view.lsGiftTo) : null;
+      b.disabled = true;
+      act(live.lifestyleBuy(b.dataset.lsbuy, to), () => { view.lsConfirm = null; toast(item?.forRelative ? tr('Cadeau offert : {name}', { name: lsItemName(item) }) : tr('C’est à toi : {name}', { name: lsItemName(item) })); });
+    };
+  });
+  root.querySelectorAll('[data-lssellask]').forEach((b) => { b.onclick = () => again({ lsSell: b.dataset.lssellask || null }); });
+  root.querySelectorAll('[data-lsledger]').forEach((b) => { b.onclick = () => again({ lsLedgerN: Number(b.dataset.lsledger) }); });
+  root.querySelectorAll('[data-lssell]').forEach((b) => { b.onclick = () => { b.disabled = true; act(live.lifestyleSell(b.dataset.lssell), () => { view.lsSell = null; }); }; });
+  root.querySelectorAll('[data-lshome]').forEach((b) => { b.onclick = () => { b.disabled = true; act(live.lifestyleHome(b.dataset.lshome), () => toast(tr('Tu habites de nouveau ce logement.'))); }; });
+  root.querySelectorAll('[data-lsedit]').forEach((b) => { b.onclick = () => again({ lsEdit: b.dataset.lsedit || null }); });
+  root.querySelectorAll('[data-lsrename]').forEach((f) => {
+    f.querySelector('input')?.focus();
+    f.onsubmit = (ev) => { ev.preventDefault(); act(live.lifestyleRename(f.dataset.lsrename, f.elements.n.value), () => { view.lsEdit = null; }); };
+  });
+  root.querySelectorAll('[data-lsgift]').forEach((b) => { b.onclick = () => { again({ lsTab: 'fortune', lsFilter: 'gift', lsGiftTo: b.dataset.lsgift, lsConfirm: null }); viewScrollTo(0); }; });
+  root.querySelectorAll('[data-lspartner]').forEach((f) => { f.onsubmit = (ev) => { ev.preventDefault(); act(live.lifestylePartner({ name: f.elements.n.value, gender: f.elements.g.value })); }; });
+  root.querySelectorAll('[data-lspartnerout]').forEach((b) => { b.onclick = () => act(live.lifestylePartner(null)); });
+  root.querySelectorAll('[data-lspace]').forEach((b) => { b.onclick = () => openSettings('rg-lifestyle'); });
+  root.querySelectorAll('[data-lsmail]').forEach((b) => { b.onclick = () => go('mail'); });
+  // Les placements : ouvrir le formulaire d'un placement ou la confirmation d'un retrait (un seul à la fois).
+  root.querySelectorAll('[data-lsinv]').forEach((b) => { b.onclick = () => again({ lsInvest: b.dataset.lsinv || null, lsOut: null }); });
+  root.querySelectorAll('[data-lsout]').forEach((b) => { b.onclick = () => again({ lsOut: b.dataset.lsout || null, lsInvest: null }); });
+  const busy = (f) => { const b = f.querySelector('[type="submit"]'); b.disabled = true; return () => { b.disabled = false; }; };
+  root.querySelectorAll('[data-lsinvform]').forEach((f) => {
+    f.onsubmit = (ev) => {
+      ev.preventDefault();
+      const amount = Number(f.elements.a.value);
+      act(live.lifestyleInvest(f.dataset.lsinvform, amount, f.elements.r?.value || null), () => { view.lsInvest = null; toast(tr('Placé : {n}', { n: euros(amount) })); }, busy(f));
+    };
+  });
+  root.querySelectorAll('[data-lsoutform]').forEach((f) => {
+    f.onsubmit = (ev) => {
+      ev.preventDefault();
+      const amount = Number(f.elements.a.value);
+      act(live.lifestyleWithdraw(f.dataset.lsoutform, amount), () => { view.lsOut = null; toast(tr('Récupéré : {n}', { n: euros(amount) })); }, busy(f));
+    };
+  });
+  root.querySelectorAll('[data-lsoutgo]').forEach((b) => {
+    b.onclick = () => {
+      const p = lifeData?.invest?.placements.find((x) => x.id === b.dataset.lsoutgo);
+      b.disabled = true;
+      act(live.lifestyleWithdraw(b.dataset.lsoutgo), () => { view.lsOut = null; toast(p?.kind === 'business' ? tr('Tu as quitté l’affaire.') : tr('Appartement revendu.')); }, () => { b.disabled = false; });
+    };
+  });
+  // La courbe du patrimoine : au survol, la date, le total et ce qui le compose.
+  const chart = root.querySelector('[data-lschart]'), pts = lifeData?.invest?.worth || [];
+  if (chart && pts.length > 1) {
+    const s = lsWorthScale(pts), marks = ['.ls-chart-guide', '.ls-chart-dot', '.ls-chart-tip'].map((q) => chart.querySelector(q));
+    const [guide, dot, tip] = marks;
+    chart.onmousemove = (ev) => {
+      const r = chart.getBoundingClientRect(), fx = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * s.W;
+      const p = pts.reduce((a, b) => (Math.abs(s.x(b) - fx) < Math.abs(s.x(a) - fx) ? b : a));
+      const left = `${(s.x(p) / s.W) * 100}%`;
+      guide.style.left = left; dot.style.left = left; tip.style.left = left;
+      dot.style.top = `${(s.y(p.total) / s.H) * 100}%`;
+      tip.innerHTML = `<small>${esc(shortDate(p.on))}</small><b>${euros(p.total)}</b>${[['De côté', p.cash], ['Argent placé', p.placed], ['Tes biens', p.assets]].map(([l, v]) => `<span>${tr(l)}<em>${euros(v)}</em></span>`).join('')}`;
+      tip.classList.toggle('flip', s.x(p) > s.W * 0.6);
+      marks.forEach((el) => el.classList.remove('hidden'));
+    };
+    chart.onmouseleave = () => marks.forEach((el) => el.classList.add('hidden'));
+  }
+  root.querySelectorAll('[data-lsanswer]').forEach((b) => {
+    b.onclick = () => {
+      const id = b.dataset.lsanswer;
+      root.querySelectorAll(`[data-lsanswer="${CSS.escape(id)}"]`).forEach((x) => { x.disabled = true; });
+      act(live.lifestyleAnswer(id, b.dataset.lschoice), () => {
+        const e = (state.lifestyle?.events || []).find((x) => x.id === id);
+        if (e) e.status = 'done';
+        view.lsJust = id;
+        toast(tr('Décision prise.'));
+      });
+    };
+  });
+}
+
 const RG_TABS = [
   ['save', 'Sauvegarde', 'Où LifeLegend lit ta carrière, et ce qu’il a le droit d’y écrire.'],
   ['ai', 'Intelligence artificielle', 'Le fournisseur, le modèle et la clé qui écrivent ton monde.'],
   ['look', 'Apparence', 'La langue et les couleurs de LifeLegend.'],
   ['world', 'Le monde', 'Comment la presse et les supporters réagissent à ta carrière.'],
   ['me', 'Ton joueur', 'Ce que le monde sait de ton joueur. Son nom, son pseudo, son poste et sa photo se changent sur Kop : Profil › Éditer le profil.'],
+  ['stream', 'Mode streamer', 'Ta conférence de presse dans tes scènes OBS : la question, ta réponse, le score et ton nom, en direct.'],
   ['about', 'À propos', ''],
 ];
+// Les liens des sources OBS (src/stream.js), quand le serveur tourne ; un exemple pour placer les sources sans conférence.
+const STREAM_SOURCES = [
+  ['question', 'La question et la réponse', 'Dans la zone blanche de ta scène.', '1200 × 700'],
+  ['score', 'Le score', 'Dans la barre du haut : le score, ou l’affiche avant le match.', '900 × 80'],
+  ['nom', 'Le nom', 'Dans le bandeau du bas : celui qui parle.', '640 × 110'],
+  ['titre', 'Le titre', '« Conférence d’avant-match » ou « Interview d’après-match ».', '900 × 90'],
+];
+function paintStreamLinks() {
+  const box = $('#rg-stream-links');
+  if (!box) return;
+  live.streamStatus().then((st) => {
+    if (!st.running) {
+      box.innerHTML = `<p class="fineprint">${st.error === 'port' ? esc(tr('Le port {port} est déjà pris par un autre programme : choisis-en un autre, puis Enregistrer.', { port: settings.streamerPort || 4891 })) : settings.streamer ? esc(st.error || '') : tr('Coche la case, puis appuie sur Enregistrer : les liens apparaîtront ici.')}</p>`;
+      return;
+    }
+    box.innerHTML = `<p class="fineprint">${tr('Dans OBS : Sources › + › Navigateur. Colle un lien dans « URL », mets la taille conseillée, puis place la source dans ta scène. Elles se mettent à jour toutes seules pendant la conférence, et restent vides le reste du temps.')}</p>
+      <ul class="rg-stream-list">${STREAM_SOURCES.map(([id, label, where, size]) => `<li><div><b>${esc(tr(label))}</b><span>${esc(tr(where))} · ${size}</span><code>${esc(`${st.url}/${id}`)}</code></div><button class="btn" type="button" data-streamcopy="${esc(`${st.url}/${id}`)}">${tr('Copier')}</button></li>`).join('')}</ul>
+      <p class="fineprint">${tr('Texte blanc pour un fond noir, texte noir pour un fond clair : ajoute ?theme=sombre ou ?theme=clair à la fin du lien. Pour aligner : &align=gauche, centre ou droite.')}</p>
+      <div class="rg-stream-demo"><button class="btn" type="button" id="stream-demo">${tr('Afficher un exemple')}</button><button class="btn" type="button" id="stream-clear">${tr('Effacer l’exemple')}</button></div>`;
+    box.querySelectorAll('[data-streamcopy]').forEach((b) => { b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.streamcopy); toast(tr('Lien copié.')); } catch { toast(tr('Copie impossible.'), true); } }; });
+    const me = state?.snapshot?.player?.name || 'Tom Dutitre', club = state?.snapshot?.club?.name || 'CS Sedan Ardennes';
+    $('#stream-demo').onclick = () => live.streamUpdate({ kind: 'post', step: 'question', label: tr('Interview d’après-match'), status: tr('Terminé'), stepLabel: tr('Question {n} sur {total}', { n: 2, total: 3 }),
+      home: club, away: 'FC Girondins de Bordeaux', score: [2, 1], journalist: 'Claire Dumas', outlet: 'La Transversale', question: tr('Votre but à la 78e minute change tout. Qu’avez-vous ressenti ?'),
+      speaker: me, speakerLine: club, answer: tr('Une immense joie. On a souffert, mais on n’a rien lâché.'), typing: false }).then(() => toast(tr('Exemple envoyé aux sources OBS.')));
+    $('#stream-clear').onclick = () => live.streamUpdate({ idle: true });
+  }).catch(() => {});
+}
+
 // L'onglet de chaque section qu'ouvrent les autres pages (« Réglages de l'IA », « Ajouter ma clé… », la bio de Panthéon).
-const RG_SECTION_TAB = { 'rg-save': 'save', 'rg-key': 'save', 'rg-names': 'save', 'rg-ai': 'ai', 'rg-lang': 'look', 'rg-theme': 'look', 'rg-tone': 'world', 'rg-replays': 'world', 'rg-mebio': 'me','rg-about': 'about', 'rg-update': 'about' };
+const RG_SECTION_TAB = { 'rg-check': 'save', 'rg-save': 'save', 'rg-key': 'save', 'rg-names': 'save', 'rg-ai': 'ai', 'rg-lang': 'look', 'rg-theme': 'look', 'rg-tone': 'world', 'rg-lifestyle': 'world', 'rg-replays': 'world', 'rg-mebio': 'me','rg-about': 'about', 'rg-update': 'about' };
 const rgRow = (id, label, control, note = '') => `<div class="rg-row"${id ? ` id="${id}"` : ''}><div class="rg-label"><h3>${label}</h3>${note ? `<p>${note}</p>` : ''}</div><div class="rg-ctl">${control}</div></div>`;
-const rgSwitch = (id, on, label, note = '') => `<label class="rg-switch"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span class="rg-switch-text"><b>${label}</b>${note ? `<small>${note}</small>` : ''}</span></label>`;
+// L'interrupteur repris de Galahhad (Uiverse, licence MIT) : la pastille porte une croix, puis une coche quand c'est activé.
+const RG_SW = '<span class="rg-sw" aria-hidden="true"><span class="rg-sw-knob"><svg class="rg-sw-x" viewBox="0 0 365.696 365.696"><path fill="currentColor" d="M243.188 182.86 356.32 69.726c12.5-12.5 12.5-32.766 0-45.247L341.238 9.398c-12.504-12.503-32.77-12.503-45.25 0L182.86 122.528 69.727 9.374c-12.5-12.5-32.766-12.5-45.247 0L9.375 24.457c-12.5 12.504-12.5 32.77 0 45.25l113.152 113.152L9.398 295.99c-12.503 12.503-12.503 32.769 0 45.25L24.48 356.32c12.5 12.5 32.766 12.5 45.247 0l113.132-113.132L295.99 356.32c12.503 12.5 32.769 12.5 45.25 0l15.081-15.082c12.5-12.504 12.5-32.77 0-45.25z"/></svg><svg class="rg-sw-ok" viewBox="0 0 24 24"><path fill="currentColor" d="M9.707 19.121a.997.997 0 0 1-1.414 0l-5.646-5.647a1.5 1.5 0 0 1 0-2.121l.707-.707a1.5 1.5 0 0 1 2.121 0L9 14.171l9.525-9.525a1.5 1.5 0 0 1 2.121 0l.707.707a1.5 1.5 0 0 1 0 2.121z"/></svg></span></span>';
+const rgSwitch = (id, on, label, note = '') => `<label class="rg-switch"><input type="checkbox" id="${id}"${on ? ' checked' : ''}>${RG_SW}<span class="rg-switch-text"><b>${label}</b>${note ? `<small>${note}</small>` : ''}</span></label>`;
 // Miniature d'un thème : le cadre de LifeLegend (rail, barre, blocs), clair ou sombre ; Automatique est coupé en diagonale.
 // Les couleurs d'une miniature passent par data-ma (posées ensuite par rgPaintMinis : pas de style écrit dans le HTML).
 const rgApp = (tone, half = false, c = null) => `<span class="rg-app rg-app--${tone}${half ? ' rg-app--half' : ''}"${c ? ` data-ma="${c.frame},${c.page},${c.accent}"` : ''}><i></i><span><b></b><em></em><em></em></span></span>`;
@@ -7598,24 +9712,64 @@ function rgShowTab(id) {
   rgTabInView();
   viewScrollTo(0);
 }
-// Sur un écran étroit, les onglets défilent : celui qui est choisi vient en vue.
+// Sur un écran étroit, les onglets défilent : celui qui est choisi vient en vue. Le curseur doré se place sous lui.
 function rgTabInView() {
   const b = document.querySelector('[data-rgtab][aria-selected="true"]'), bar = b?.parentElement;
   if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, b.offsetLeft - bar.offsetLeft - (bar.clientWidth - b.offsetWidth) / 2);
+  rgGlide();
+}
+// La position se lit sur l'onglet (sa largeur suit le texte et la langue) ; la première fois sans glisser, ensuite il glisse.
+let rgGlideWatch = null;
+function rgGlide() {
+  const bar = document.querySelector('.rg-tabs'), b = bar?.querySelector('[aria-selected="true"]');
+  if (!b) return;
+  // Sur deux lignes (fenêtre étroite), le trait se pose sous l'onglet, pas sous la dernière ligne.
+  const below = Math.min(12, bar.clientHeight - b.offsetTop - b.offsetHeight);
+  bar.style.setProperty('--gx', `${b.offsetLeft}px`);
+  bar.style.setProperty('--gy', `${b.offsetTop}px`);
+  bar.style.setProperty('--gw', `${b.offsetWidth}px`);
+  bar.style.setProperty('--gh', `${b.offsetHeight + below}px`);
+  if (!bar.classList.contains('ready')) requestAnimationFrame(() => bar.classList.add('ready'));
+  if (rgGlideWatch?.bar !== bar) {
+    rgGlideWatch?.obs.disconnect();
+    const obs = new ResizeObserver(() => { if (bar.isConnected) rgGlide(); else obs.disconnect(); });
+    obs.observe(bar);
+    rgGlideWatch = { bar, obs };
+  }
+}
+
+// Contrôle de la sauvegarde (state.saveCheck, refait à chaque synchro) : des joueurs d'autres équipes portent le numéro
+// interne de son joueur, et le jeu peut l'aligner chez l'adversaire (signalé le 2026-12-07 par un joueur de Lecce : 400
+// joueurs au numéro 0 de son joueur créé). Rien n'est écrit dans la sauvegarde ; le rapport contient ce contrôle.
+function rgSaveCheck() {
+  const check = state?.saveCheck, c = check?.numberClash;
+  if (!c) return '';
+  const fig = (label, n) => `<div><dt>${tr(label)}</dt><dd>${Number(n) || 0}</dd></div>`;
+  const next = (c.next || []).map((m) => `<li><span class="rg-alert-date">${esc(fmtDate(m.date, { day: 'numeric', month: 'short', year: 'numeric' }))}</span><b>${esc(m.opponent || '?')}</b><small>${esc([m.competition, trn(m.players, '{n} joueur concerné', '{n} joueurs concernés')].filter(Boolean).join(' · '))}</small></li>`).join('');
+  const ghosts = check.ghostLines || 0;
+  return rgRow('rg-check', tr('Problème dans ta sauvegarde'), `<div class="rg-alert">
+    <p>${tr('D’autres joueurs portent le même numéro interne que ton joueur. Quand l’adversaire de ton club aligne l’un d’eux, le jeu charge ton joueur à sa place : il joue alors pour les deux équipes, et ses statistiques dans le jeu ne concordent plus.')}</p>
+    <dl class="rg-alert-figs">${fig('Joueurs concernés', c.players)}${fig('Équipes concernées', c.teams)}${fig('Matchs à venir concernés', c.nextCount)}</dl>
+    ${next ? `<h4>${tr('Prochains matchs')}</h4><ul class="rg-alert-list">${next}</ul>` : ''}
+    <p>${ghosts ? trn(ghosts, 'C’est déjà arrivé une fois dans tes matchs. LifeLegend ne compte que la ligne de ton joueur dans ton équipe : ses statistiques restent justes ici.', 'C’est déjà arrivé {n} fois dans tes matchs. LifeLegend ne compte que la ligne de ton joueur dans ton équipe : ses statistiques restent justes ici.') : tr('Si ça arrive, LifeLegend ne comptera que la ligne de ton joueur dans ton équipe : ses statistiques resteront justes ici.')}</p>
+    <p class="fineprint">${tr('Le problème vient de la sauvegarde du jeu, et LifeLegend ne la modifie pas. Le rapport contient ce contrôle : prépare-le si tu veux le signaler.')}</p>
+    <button class="btn" id="rg-check-report" type="button">${tr('Préparer le rapport')}</button>
+  </div>`, tr('Trouvé à la dernière synchro (date de jeu : {date}).', { date: esc(fmtDate(check.gameDate, { day: 'numeric', month: 'long', year: 'numeric' })) }));
 }
 
 async function renderSettings(page) {
   const prov = providers[settings.provider] || {};
   const colors = themeColors(settings.colors);
-  const tabs = RG_TABS.filter(([id]) => state || id !== 'me');
+  const tabs = RG_TABS.filter(([id]) => (state || id !== 'me') && (STREAMER || id !== 'stream'));
   const tab = tabs.some(([id]) => id === view.rgTab) ? view.rgTab : 'save';
   const panel = (id, rows) => { const [, label, note] = RG_TABS.find(([x]) => x === id); return `<section class="rg-panel" data-rgpanel="${id}"${id === tab ? '' : ' hidden'}><div class="rg-panel-head"><h2>${tr(label)}</h2>${note ? `<p>${tr(note)}</p>` : ''}</div>${rows.join('')}</section>`; };
   page.innerHTML = `
     <div class="rg">${state ? '' : welcomeHtml(true)}
     <header class="rg-head"><h1>${tr('Réglages')}</h1></header>
-    <nav class="rg-tabs" role="tablist" aria-label="${tr('Sections des réglages')}">${tabs.map(([id, label]) => `<button type="button" role="tab" data-rgtab="${id}" aria-selected="${id === tab}">${tr(label)}</button>`).join('')}</nav>
+    <nav class="rg-tabs" role="tablist" aria-label="${tr('Sections des réglages')}">${tabs.map(([id, label]) => `<button type="button" role="tab" data-rgtab="${id}" aria-selected="${id === tab}">${tr(label)}</button>`).join('')}<span class="rg-glider" aria-hidden="true"></span></nav>
     <div class="settings rg-main">
     ${panel('save', [
+    rgSaveCheck(),
     rgRow('rg-save', tr('Ta carrière'), `<div id="saves" class="saves"><p class="fineprint">${tr('Recherche des sauvegardes…')}</p></div>
       <button class="btn" id="browse">${tr('Choisir un autre fichier…')}</button>
       <p class="fineprint">${tr('Fichier choisi')}${colon()} <code id="save-path">${esc(settings.savePath || tr('aucun'))}</code></p>
@@ -7628,7 +9782,7 @@ async function renderSettings(page) {
       <button class="btn" id="browse-game">${tr('Choisir le dossier du jeu…')}</button>
       <p class="fineprint">${tr('La sauvegarde ne contient que les numéros des autres joueurs. Leurs noms (et les écussons) sont lus dans les fichiers du jeu ou du patch, comme Football Life, seulement s’ils correspondent à ta carrière. Avec plusieurs jeux installés, LifeLegend prend pour chaque carrière celui qui lui correspond.')}</p>`),
     rgRow('', tr('Écrire dans la sauvegarde'), rgSwitch('offerredirect', settings.offerRedirect, tr('Réorientation d’offres (expérimental) : autoriser LifeLegend à modifier ma sauvegarde'), tr('Avec l’attitude « Je veux partir », ton agent peut faire passer une vraie offre reçue dans le jeu au nom d’un autre club. LifeLegend écrit alors dans ta sauvegarde, jeu fermé, et en garde une copie. Testé sur peu de carrières : laisse décoché si tu ne veux prendre aucun risque.'))
-      + rgSwitch('influencewrites', settings.influenceWrites, tr('Influence : effets réels dans le jeu : autoriser LifeLegend à écrire dans ma sauvegarde les décisions de mon entraîneur et de mon club'), tr('Une formation acceptée par ton entraîneur, un transfert accepté par ton club pendant un mercato : LifeLegend les écrit dans ta sauvegarde quand tu le lui demandes, jeu fermé, et en garde une copie. La formation est vérifiée dans Football Life 2027 ; le transfert reste expérimental. Sans ces deux options, LifeLegend ne fait que lire ta sauvegarde.'))),
+      + rgSwitch('influencewrites', settings.influenceWrites, tr('Influence : effets réels dans le jeu : autoriser LifeLegend à écrire dans ma sauvegarde les décisions de mon entraîneur et de mon club'), tr('Une formation acceptée par ton entraîneur, un transfert accepté par ton club pendant un mercato : LifeLegend les écrit dans ta sauvegarde quand tu le lui demandes, jeu fermé, et en garde une copie. La formation est vérifiée dans Football Life 2027 ; le transfert reste expérimental. Sans ces deux options, LifeLegend ne modifie ta sauvegarde que quand tu cliques sur un bouton dans Mails (repos, points d’entraînement, mise à l’écart), jeu fermé et avec une copie.'))),
   ])}
     ${panel('ai', [
     rgRow('rg-ai', tr('Fournisseur'), `<select id="provider" aria-label="${tr('Fournisseur')}">${Object.entries(providers).map(([id, p]) => `<option value="${id}"${id === settings.provider ? ' selected' : ''}>${esc(tr(p.label))}</option>`).join('')}</select>`),
@@ -7637,9 +9791,11 @@ async function renderSettings(page) {
       <button class="btn" id="model-refresh" type="button">${tr('Actualiser la liste')}</button>
       <p class="fineprint" id="model-refresh-out" role="status">${tr('« Actualiser la liste » demande au fournisseur ses modèles du moment, avec ta clé. Rien d’autre n’est envoyé.')}</p>
       <label id="baseurl-wrap" class="${settings.provider === 'custom' ? '' : 'hidden'}">${tr('Adresse (Base URL)')}<input id="baseurl" value="${esc(settings.baseUrl)}" placeholder="https://…/v1"></label>`),
-    rgRow('', tr('Clé API'), `<input id="apikey" type="password" aria-label="${tr('Clé API')}" placeholder="${settings.savedKeys.includes(settings.provider) ? tr('Clé enregistrée — colle une nouvelle clé pour la remplacer') : esc(prov.keyHint || tr('Colle ta clé ici'))}">
+    rgRow('', tr('Clé API'), `<input id="apikey" type="password" aria-label="${tr('Clé API')}"${prov.keyless ? ' disabled' : ''} placeholder="${prov.keyless ? tr('Pas de clé : Ollama tourne sur ton PC (ollama.com)') : settings.savedKeys.includes(settings.provider) ? tr('Clé enregistrée — colle une nouvelle clé pour la remplacer') : esc(prov.keyHint || tr('Colle ta clé ici'))}">
       <p class="fineprint">${tr('La clé est chiffrée avec ton compte Windows et n’est envoyée qu’au fournisseur choisi. Clés gratuites : Google AI Studio (aistudio.google.com) ou Groq (console.groq.com).')}</p>`),
+    rgRow('', tr('Relais sur ton PC'), rgSwitch('localrelay', settings.localRelay === true, tr('Si l’IA choisie ne peut plus écrire, continuer avec Ollama sur ce PC'), tr('Quota du jour épuisé, serveurs surchargés ou pas d’internet : la synchro continue avec {model}, téléchargé dans Ollama (ollama.com). Le jeu et l’IA se partagent alors la carte graphique.', { model: providers.ollama?.models?.[0] || 'gemma4:12b' }))),
     rgRow('', tr('Vérification des faits'), rgSwitch('factcheck', settings.factCheck !== false, tr('Vérifier les faits avant de publier chaque édition'), tr('Une 2e requête relit l’édition face à ta sauvegarde (scores, points, classement, minutes, buteurs) et corrige les erreurs avant publication.'))),
+    rgRow('', tr('Contenu de base'), rgSwitch('coreonly', settings.coreOnly === true, tr('Contenu de base seulement : toi, ton club et ton championnat'), tr('Sans le football du reste du monde : ni les autres championnats et coupes dans La Transversale, ni les posts sur Kop qui en parlent. Moins de texte à écrire pour l’IA, utile quand le service est chargé.'))),
     rgRow('', tr('Discussions sur Kop'), rgSwitch('tribunethreads', settings.tribuneThreads !== false, tr('Faire discuter les internautes entre eux sur Kop'), tr('Après chaque édition, une requête de plus écrit les échanges sous les posts : réponses entre supporters, désaccords, l’auteur qui réplique.'))),
   ])}
     ${panel('look', [
@@ -7653,7 +9809,12 @@ async function renderSettings(page) {
   ])}
     ${panel('world', [
     rgRow('rg-tone', tr('Le ton du monde'), `<p class="fineprint">${tr('Pas de réglage de ton : la pression médiatique suit la taille de ton club et de son championnat (et l’Europe, la sélection, ta notoriété), et le drame suit l’enjeu du moment (titre, maintien, coupe, fin de mercato, crise).')}</p>`),
+    rgRow('rg-paper', tr('Journal national'), `<label class="rg-field"><span>${tr('Nom du journal')}</span><input id="papername" type="text" maxlength="40" value="${escRaw(settings.paperName || '')}" placeholder="${escRaw(PAPER_BY_LANG[lang()] || PAPER_DEFAULT)}"></label>
+      <p class="fineprint">${tr('Le quotidien qui suit ta carrière. Laisse vide pour le nom par défaut de ta langue ({name}).', { name: escRaw(PAPER_BY_LANG[lang()] || PAPER_DEFAULT) })}</p>`),
     rgRow('', tr('Supporters'), rgSwitch('fanvulgarity', settings.fanVulgarity !== false, tr('Supporters vulgaires après de très mauvais résultats'), tr('Le ton des supporters suit tes résultats, comme en vrai : après une soirée catastrophe, certains peuvent t’insulter et réclamer ta vente. Décoche pour qu’ils restent durs mais sans vulgarité.'))),
+    rgRow('rg-lifestyle', 'LifeStyle', `${rgSwitch('lifestyle', settings.lifestyle !== false, tr('Vivre ta vie hors du terrain'), tr('Ton argent, tes achats, tes proches et trois jauges (Moral, Discipline, Vestiaire), calculés sans IA. Rien n’est écrit dans ta sauvegarde.'))}
+      <label class="rg-field"><span>${tr('Rythme des événements')}</span><select id="lifestylepace" aria-label="${tr('Rythme des événements')}">${Object.entries(LS_PACE).map(([v, l]) => `<option value="${v}"${v === (settings.lifestylePace || 'normal') ? ' selected' : ''}>${tr(l)}</option>`).join('')}</select></label>
+      <p class="fineprint">${tr('Rare : un choix toutes les deux ou trois semaines de jeu. Normal : environ un par semaine. Intense : deux ou trois par semaine.')}</p>`),
     rgRow('rg-replays', tr('Ralentis et vidéos'), rgSwitch('replays', settings.replays !== false, tr('Publier sur Kop les ralentis que je sauvegarde dans le jeu'), tr('La minute et le buteur du ralenti sont aussi donnés aux journalistes. Le ralenti du jeu n’est pas une vidéo : pour avoir les images, enregistre l’écran pendant que le jeu le montre avec la Xbox Game Bar ({keys} pour démarrer et arrêter). LifeLegend trouve la vidéo toute seule et l’ajoute au post du ralenti.', { keys: '<b>Win + Alt + R</b>' }))
       + `<p class="fineprint">${tr('Dossier des vidéos')}${colon()} <code id="clips-dir">${esc(settings.clipsDir || tr('Vidéos\\Captures (par défaut, captures du jeu seulement)'))}</code></p>
       <button class="btn" id="browse-clips">${tr('Choisir un autre dossier…')}</button>`),
@@ -7661,13 +9822,20 @@ async function renderSettings(page) {
     ${state ? panel('me', [
     // « Ton histoire » réunit la biographie et l'ancien « Ma vie » : ses lignes, s'il en reste, s'ajoutent au texte.
     rgRow('rg-mebio', tr('Ton histoire'), `<p class="su-ask">${tr('Qui incarnes-tu ?')}</p><div class="saves su-kind">${kindOptions('rg-kind', state.playerKind)}</div>
+      ${licenceBoxHtml(Boolean(state.licence?.answers), 'rg-licence', state.playerKind === 'real' ? ' hidden' : '')}
       <textarea id="bio" aria-label="${tr('Ton histoire')}" class="${state.playerKind === 'real' ? 'hidden' : ''}" rows="10" maxlength="${BIO_MAX}">${esc([state.bio?.text, ...(state.myLife || [])].filter(Boolean).join('\n'))}</textarea>`,
       tr('D’où vient ton joueur, ses premiers clubs, son caractère, et aussi sa vie d’aujourd’hui : sa famille, sa ville, son chien… Tout le monde dans ce monde la tient pour vraie, et Panthéon en fait le premier chapitre de sa page à la prochaine édition.')),
   ]) : ''}
+    ${!STREAMER ? '' : panel('stream', [
+    rgRow('rg-stream', tr('Sources pour OBS'), `${rgSwitch('streamer', settings.streamer === true, tr('Activer le mode streamer'), tr('LifeLegend sert des pages sur cet ordinateur seulement (127.0.0.1) : rien ne part sur internet.'))}
+      <label class="rg-field"><span>${tr('Port')}</span><input id="streamerport" type="number" min="1024" max="65535" value="${Number(settings.streamerPort) || 4891}"></label>
+      <div id="rg-stream-links" class="rg-stream"></div>`),
+  ])}
     ${panel('about', [
     rgRow('rg-about', tr('À propos de LifeLegend'), `<p class="fineprint">${esc(/-/.test(appVersion || '') ? tr('Version {v} · bêta', { v: appVersion }) : tr('Version {v}', { v: appVersion || '—' }))}</p>
       <p class="fineprint">${tr(REAL_PEOPLE_NOTE)}</p>
-      <p class="fineprint">${tr('LifeLegend est publié sous licence MIT. Polices, icônes et mises en page reprises ont leurs propres licences : voir LICENSE et THIRD-PARTY-NOTICES.txt dans le dossier de LifeLegend.')}</p>`),
+      <p class="fineprint">${tr('LifeLegend est publié sous licence MIT. Polices, icônes et mises en page reprises ont leurs propres licences : voir LICENSE et THIRD-PARTY-NOTICES.txt dans le dossier de LifeLegend.')}</p>
+      <p class="fineprint">${tr('Photos de la boutique de LifeStyle : pngimg.com (licence CC BY-NC 4.0) et pngegg.com (usage non commercial), recadrées et réduites. Les marques citées n’ont pas de lien avec LifeLegend.')}</p>`),
     rgRow('rg-update', tr('Mises à jour'), `${rgSwitch('updatenotify', settings.updateNotify !== false, tr('Me prévenir quand une nouvelle version sort'))}<button class="btn" id="rg-update-btn" type="button">${tr('Vérifier les mises à jour')}</button><p class="fineprint" id="rg-update-out" role="status"></p>`, tr('LifeLegend regarde la dernière version publiée sur sa page GitHub : à chaque ouverture si la case est cochée, sinon seulement quand tu cliques. Rien d’autre n’est envoyé.')),
     ...(appNews.last ? [rgRow('rg-news', tr('Nouveautés'), `<button class="btn" id="rg-news-btn" type="button">${tr('Voir les nouveautés')}</button>`, tr('Ce qui a changé avec la version {v}, comme à la première ouverture après la mise à jour.', { v: appNews.last.version }))] : []),
     ...(introAvailable ? [rgRow('rg-intro', tr('Animation d’ouverture'), `<button class="btn" id="rg-intro-btn" type="button">${tr('Revoir')}</button>`, tr('La courte vidéo qui ouvre LifeLegend au premier lancement. Animation réalisée avec Profounder (profounder.com), qui n’a pas de lien avec LifeLegend.'))] : []),
@@ -7697,8 +9865,8 @@ async function renderSettings(page) {
     };
   }
   // Signaler un problème : il choisit où enregistrer le rapport, l'Explorateur le montre ; rien n'est envoyé.
-  const report = $('#rg-report-btn');
-  if (report) {
+  for (const report of [$('#rg-report-btn'), $('#rg-check-report')]) {
+    if (!report) continue;
     report.onclick = async () => {
       report.disabled = true;
       try {
@@ -7736,7 +9904,9 @@ async function renderSettings(page) {
     $('#model-pick').innerHTML = modelOptions($('#provider').value, $('#model').value);
     $('#model').classList.toggle('hidden', Boolean($('#model').value));
     $('#baseurl-wrap').classList.toggle('hidden', $('#provider').value !== 'custom');
-    $('#apikey').placeholder = settings.savedKeys.includes($('#provider').value) ? tr('Clé enregistrée — colle une nouvelle clé pour la remplacer') : (p.keyHint || tr('Colle ta clé ici'));
+    $('#apikey').disabled = Boolean(p.keyless);
+    if (p.keyless) $('#apikey').value = '';
+    $('#apikey').placeholder = p.keyless ? tr('Pas de clé : Ollama tourne sur ton PC (ollama.com)') : settings.savedKeys.includes($('#provider').value) ? tr('Clé enregistrée — colle une nouvelle clé pour la remplacer') : (p.keyHint || tr('Colle ta clé ici'));
     autoRefreshModels();
   };
   $('#model-pick').onchange = () => {
@@ -7753,7 +9923,9 @@ async function renderSettings(page) {
     } catch (err) { toast(err.message, true); }
   };
   $('#save-settings').onclick = saveSettings;
-  page.querySelectorAll('input[name=rg-kind]').forEach((r) => { r.onchange = () => $('#bio').classList.toggle('hidden', r.value === 'real'); });
+  page.querySelectorAll('input[name=rg-kind]').forEach((r) => { r.onchange = () => { $('#bio').classList.toggle('hidden', r.value === 'real'); $('#rg-licence-box')?.classList.toggle('hidden', r.value === 'real'); }; });
+  bindRgLicence();
+  paintStreamLinks();
   $('#browse-clips').onclick = async () => {
     try {
       const dir = await live.browseClips();
@@ -7837,7 +10009,7 @@ async function refreshModels({ quiet = false } = {}) {
 }
 function autoRefreshModels() {
   const id = $('#provider')?.value, list = settings.modelLists?.[id];
-  if (!id || id === 'custom' || modelsAsked.has(id) || !settings.savedKeys.includes(id)) return;
+  if (!id || id === 'custom' || modelsAsked.has(id) || !(settings.savedKeys.includes(id) || providers[id]?.keyless)) return;
   if (list && Date.now() - list.at < 7 * 864e5) return;
   refreshModels({ quiet: true });
 }
@@ -7857,13 +10029,19 @@ async function saveSettings() {
     offerRedirect: $('#offerredirect').checked,
     influenceWrites: $('#influencewrites').checked,
     factCheck: $('#factcheck').checked,
+    localRelay: $('#localrelay').checked,
     tribuneThreads: $('#tribunethreads').checked,
+    coreOnly: $('#coreonly').checked,
     replays: $('#replays').checked,
     clipsDir: pendingClipsDir ?? settings.clipsDir,
     language: $('#language').value,
     theme: document.querySelector('input[name=rg-theme]:checked')?.value || settings.theme || 'auto',
     colors: rgFormColors(),
     fanVulgarity: $('#fanvulgarity').checked,
+    lifestyle: $('#lifestyle').checked,
+    lifestylePace: $('#lifestylepace').value,
+    paperName: cleanPaper($('#papername').value),
+    ...(STREAMER ? { streamer: $('#streamer').checked, streamerPort: Math.min(65535, Math.max(1024, Number($('#streamerport').value) || 4891)) } : {}),
     updateNotify: $('#updatenotify')?.checked ?? settings.updateNotify !== false,
   };
   const key = $('#apikey').value.trim();
@@ -7976,14 +10154,45 @@ function onAutoSync(ev) {
     toast(withHelp(tr('Synchro automatique impossible : {error}', { error: f.message }), f.help), true, f.action);
     return;
   }
+  const checkBefore = syncSig(state);
   state = ev.state;
   view.edition = null;
   softRender();
   const published = state.lastSync?.published;
-  if (published) toast(tr('Nouvelle édition publiée (synchro automatique).'));
-  else if (state.lastSync?.backup) toast(tr('Quota de l’IA épuisé pour aujourd’hui : synchro de secours. Scores, Scoreline, posts officiels et mails sont à jour ; les articles sortiront à la prochaine synchro.'), true);
-  else if (state.lastSync?.agentMail) toast(tr('Offre de contrat reçue : ton agent t’a écrit dans Mails.'));
+  if (published) syncToast(tr('Nouvelle édition publiée (synchro automatique).'), false, checkBefore);
+  else if (state.lastSync?.backup) syncToast(tr('Quota de l’IA épuisé pour aujourd’hui : synchro de secours. Scores, Scoreline, posts officiels et mails sont à jour ; les articles sortiront à la prochaine synchro.'), true, checkBefore);
+  else syncToast(state.lastSync?.agentMail ? tr('Offre de contrat reçue : ton agent t’a écrit dans Mails.') : '', false, checkBefore);
   box.classList.add('hidden');
+}
+
+// Le contrôle de la sauvegarde (rgSaveCheck) a-t-il trouvé quelque chose de nouveau ? La notification de fin de
+// synchro le dit alors, avec un bouton qui mène à la section ; sinon elle reste la même.
+const saveCheckSig = (s) => { const c = s?.saveCheck?.numberClash; return c ? `${s.careerId}|${c.players}|${c.teams}` : ''; };
+// LifeStyle (son choix 6 du 2026-12-08) : une décision arrivée avec la synchro se ferme à la suivante si elle reste sans
+// réponse (réponse passive) ; la notification le dit, avec un bouton qui mène aux Décisions.
+const lsOpenIds = (s) => (s?.lifestyle?.events || []).filter((e) => e.status === 'open').map((e) => e.id);
+// Un bilan de saison qui vient de se fermer (son choix du 2026-12-15) : la notification le dit, avec un bouton vers Saisons.
+const lsSeasonCount = (s) => (s?.lifestyle?.seasons || []).length;
+const syncSig = (s) => ({ check: saveCheckSig(s), open: lsOpenIds(s), seasons: lsSeasonCount(s), career: s?.careerId || null });
+function syncToast(msg, isError, before = {}) {
+  const now = saveCheckSig(state);
+  if (now && now !== before.check) {
+    toast([msg, tr('Attention : ta sauvegarde a un problème qui peut faire jouer ton joueur pour l’adversaire.')].filter(Boolean).join(' '), true, { label: tr('Voir'), run: () => openSettings('rg-check') });
+    return;
+  }
+  const same = before.career && state?.careerId === before.career;
+  const fresh = same ? lsOpenIds(state).filter((id) => !before.open.includes(id)).length : 0;
+  if (same && lsSeasonCount(state) > (before.seasons || 0)) {
+    toast([msg, tr('Ton bilan de saison est prêt.')].filter(Boolean).join(' '), false,
+      { label: tr('Voir'), run: () => { Object.assign(view, { lsTab: 'seasons', lsConfirm: null, lsSell: null, lsEdit: null }); go('lifestyle'); viewScrollTo(0); } });
+    return;
+  }
+  if (fresh) {
+    toast([msg, trn(fresh, '{n} décision t’attend dans LifeStyle : sans réponse avant ta prochaine synchro, la réponse passive s’appliquera.', '{n} décisions t’attendent dans LifeStyle : sans réponse avant ta prochaine synchro, la réponse passive s’appliquera.')].filter(Boolean).join(' '), false,
+      { label: tr('Voir'), run: () => { Object.assign(view, { lsTab: 'decisions', lsConfirm: null, lsSell: null, lsEdit: null }); go('lifestyle'); } });
+    return;
+  }
+  if (msg) toast(msg, isError);
 }
 
 async function doSync({ bioAsked = false } = {}) {
@@ -8003,17 +10212,18 @@ async function doSync({ bioAsked = false } = {}) {
   const box = $('#synclog');
   box.innerHTML = '';
   logLine(tr('Synchronisation…'));
+  const checkBefore = syncSig(state);
   try {
     state = await live.sync();
     view.edition = null;
     if (current === 'settings') current = 'national';
     render();
     if (state.lastSync?.backup) {
-      toast(tr('Quota de l’IA épuisé pour aujourd’hui : synchro de secours. Scores, Scoreline, posts officiels et mails sont à jour ; les articles sortiront à la prochaine synchro.'), true);
+      syncToast(tr('Quota de l’IA épuisé pour aujourd’hui : synchro de secours. Scores, Scoreline, posts officiels et mails sont à jour ; les articles sortiront à la prochaine synchro.'), true, checkBefore);
     } else if (state.lastSync?.published === false) {
-      toast(state.lastSync.agentMail ? tr('Offre de contrat reçue : ton agent t’a écrit dans Mails.') : tr('Synchro terminée : rien de nouveau depuis la dernière fois.'));
+      syncToast(state.lastSync.agentMail ? tr('Offre de contrat reçue : ton agent t’a écrit dans Mails.') : tr('Synchro terminée : rien de nouveau depuis la dernière fois.'), false, checkBefore);
     } else {
-      toast(tr('Nouvelle édition publiée.'));
+      syncToast(tr('Nouvelle édition publiée.'), false, checkBefore);
     }
     ok = true;
     if (settings.pendingBio) settings = { ...settings, pendingBio: null };
@@ -8124,7 +10334,7 @@ function showNews(entries, { onClose } = {}) {
   if (!entries?.length || document.querySelector('.ll-news')) return;
   const many = entries.length > 1;
   const list = entries.map((n) => `${many ? `<h3 class="ll-news-v">${esc(tr('Version {v}', { v: n.version }))}</h3>` : ''}
-    <ul class="ll-news-list">${n.items.map((it) => `<li><span class="ll-news-ic">${hi(it.icon)}</span><div><b>${esc(tr(it.title))}</b><p>${esc(tr(it.text))}</p></div></li>`).join('')}</ul>`).join('');
+    <ul class="ll-news-list">${n.items.map((it, i) => `<li><span class="ll-news-n">${String(i + 1).padStart(2, '0')}</span><div><b>${esc(tr(it.title))}</b><p>${esc(tr(it.text))}</p></div></li>`).join('')}</ul>`).join('');
   const box = document.createElement('div');
   box.className = 'k-modal-back';
   box.innerHTML = `<div class="k-modal ll-news" role="dialog" aria-modal="true" aria-labelledby="ll-news-title">

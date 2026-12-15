@@ -263,6 +263,42 @@ function huddleToday(group, { last = null, elsewhere = false, edition = 0, date 
   };
 }
 
+// Ce qui relie le groupe au reste de sa vie en ligne (demandé par un joueur le 2026-11-26), donné à l'IA avec le
+// groupe, sans requête de plus : ses derniers posts Kop pas encore commentés ici (ses coéquipiers les voient), ses
+// messages privés Kop avec des membres du groupe (la discussion peut continuer ici, et inversement : dmGroupChat), la
+// rumeur de transfert qui court sur lui sur Kop, son transfert conclu (on lui dit au revoir).
+const LINK_POSTS = 3, LINK_DAYS = 21, SEEN_KEEP = 60;
+function huddleLinks(state, group, { rumour = null, move = null, life = null, date = state?.snapshot?.gameDate } = {}) {
+  const seen = new Set(group.postsSeen || []);
+  const recent = (d) => !date || !d || daysTo(d, date) <= LINK_DAYS;
+  const posts = (state.feed || []).filter((p) => p.author?.isMe && !seen.has(p.id) && recent(p.gameDate)).slice(-LINK_POSTS)
+    .map((p) => ({ id: p.id, date: p.gameDate, text: String(p.text || '').slice(0, 300), ...(p.replies?.length ? { replies: p.replies.length } : {}) }));
+  const members = [...group.players, group.coach].filter(Boolean);
+  const chats = (state.dms || []).filter((t) => t.kind === 'teammate' && t.messages?.length && members.some((n) => same(n, t.name)) && recent(t.messages.at(-1).gameDate))
+    .sort((a, b) => (b.messages.at(-1).at || 0) - (a.messages.at(-1).at || 0)).slice(0, 2)
+    .map((t) => ({ with: members.find((n) => same(n, t.name)), messages: t.messages.slice(-4).map((m) => ({ from: m.who === 'me' ? 'THE PLAYER' : t.name, date: m.gameDate, text: String(m.text || '').slice(0, 300) })) }));
+  const out = {};
+  if (posts.length) out.his_kop_posts = posts;
+  if (chats.length) out.private_chats = chats;
+  if (rumour && !isNational(group)) out.rumour_about_him = rumour;
+  if (move && !isNational(group)) out.his_move = move;
+  if (life?.length && !isNational(group)) out.life_moments = life.map(({ what }) => ({ what }));
+  return Object.keys(out).length ? out : undefined;
+}
+// Après l'édition : ses posts donnés au groupe ne reviennent plus (un coéquipier n'y réagit qu'une fois).
+function notePostsSeen(group, links) {
+  if (!links?.his_kop_posts?.length) return;
+  group.postsSeen = [...(group.postsSeen || []), ...links.his_kop_posts.map((p) => p.id)].slice(-SEEN_KEEP);
+}
+// Pour ses messages privés : ce qui s'est dit dans le groupe où il est avec ce coéquipier (club ou sélection).
+function dmGroupChat(state, name) {
+  const groups = (state.huddles || []).filter((g) => !g.left && (g.players.some((n) => same(n, name)) || same(g.coach, name)));
+  const g = groups.find((x) => !isNational(x)) || groups[0];
+  if (!g) return undefined;
+  const recent = g.messages.filter((m) => m.who !== 'system').slice(-6).map((m) => ({ from: m.who === 'me' ? 'THE PLAYER' : m.from, date: m.gameDate, text: String(m.text || '').slice(0, 300) }));
+  return recent.length ? { group: g.club, kind: isNational(g) ? 'national team' : 'club', recent } : undefined;
+}
+
 // Ce que l'IA sait du groupe : ses membres et les derniers messages.
 function huddleContext(group) {
   return {
@@ -278,4 +314,4 @@ function huddleContext(group) {
   };
 }
 
-module.exports = { staffFor, rosterOf, activeHuddle, nationalHuddle, syncHuddle, memberOf, addMessage, addGroupMessages, huddleContext, huddleToday, reactionsFor, textingOf, TEXTING, SIDE_TOPICS, REPLY_MESSAGES, NATIONAL_MESSAGES };
+module.exports = { staffFor, rosterOf, activeHuddle, nationalHuddle, syncHuddle, memberOf, addMessage, addGroupMessages, huddleContext, huddleToday, huddleLinks, notePostsSeen, dmGroupChat, reactionsFor, textingOf, TEXTING, SIDE_TOPICS, REPLY_MESSAGES, NATIONAL_MESSAGES };

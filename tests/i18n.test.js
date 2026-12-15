@@ -40,16 +40,43 @@ function expectedKeys() {
   add(Object.values(t('TYPE_LABEL')));
   add(Object.values(t('PROMISE_BADGE')).map((x) => x[1]));
   add(Object.values(t('MENTION_KIND')));
-  for (const name of ['TW_NAV', 'TW_MORE', 'TW_TABS', 'TW_PROFILE_TABS', 'TW_ACCOUNT_TABS', 'TW_NOTIF_TABS', 'MAIL_FOLDERS', 'SK_SECTIONS', 'RG_TABS']) add(t(name).map((x) => x[1]));
+  for (const name of ['TW_NAV', 'TW_MORE', 'TW_TABS', 'TW_PROFILE_TABS', 'TW_ACCOUNT_TABS', 'TW_NOTIF_TABS', 'TW_COMM_TABS', 'MAIL_FOLDERS', 'SK_SECTIONS', 'RG_TABS', 'LS_TABS', 'LS_FILTERS', 'MAIL_GROUPS']) add(t(name).map((x) => x[1]));
   add(t('RG_TABS').map((x) => x[2]).filter(Boolean));
+  // Influence : ses onglets et l'onglet Tactique (consignes, curseurs, styles prêts, instructions avancées).
+  add(t('IB_TABS').map((x) => x[1]));
+  add(t('IB_SET').flatMap((x) => x[1]));
+  add(t('IB_SLIDERS').flatMap((x) => x.slice(0, 2)));
+  add(t('IB_PRESETS').flatMap((x) => [x[0], ...x[1]]));
   add(Object.values(t('TW_TITLE')));
+  // La Licence : ses étapes, ses questions (et leurs variantes), ses réponses, ses champs.
+  for (const s of t('LC_STEPS')) {
+    add([s.title, s.sub]);
+    for (const q of s.qs || []) {
+      add([q.q, q.hint, q.clubFree, ...Object.values(q.qBy || {})]);
+      for (const o of q.opts || []) add(o.slice(1));
+      for (const f of [...(q.fields || []), ...(q.field ? [q.field] : [])]) add(f.slice(1));
+    }
+  }
+  // Ses frères et sœurs : ce qu'il ou elle fait, leur lien.
+  add(t('LC_SIB_DOES').flatMap((x) => x.slice(1)));
+  add(t('LC_SIB_BOND').map((x) => x[1]));
+  // Ses rêves : leurs genres, pour qui, leurs phrases.
+  add(t('LC_DREAM_KINDS').map((x) => x[1]));
+  add(t('LC_DREAM_FOR').map((x) => x[1]));
+  // Son caractère : ce que chaque trait change dans LifeStyle.
+  add(Object.values(t('LC_TRAIT_LIFE')));
+  add(Object.values(t('LC_MEDIA_LIFE')));
+  add(Object.values(t('LC_DREAM_TEXT')).flatMap((x) => Object.values(x)));
   add(Object.values(t('SYNC_HELP')).flatMap((x) => x.slice(0, 2)));
   add(Object.values(t('TW_EMPTY')).flat());
   add(Object.values(t('ACCOUNT_BIO')));
   add(Object.values(t('PROFILE_MEDIA')).map((x) => x.title));
-  for (const name of ['ROLE_LABEL', 'STANCE_LABEL', 'REQUEST_OUTCOME', 'ABILITY_LABELS', 'INF_KIND', 'INF_STATUS', 'INF_REASON', 'INF_POS', 'TRAINING_BARS']) add(Object.values(t(name)));
+  for (const name of ['ROLE_LABEL', 'STANCE_LABEL', 'REQUEST_OUTCOME', 'ABILITY_LABELS', 'INF_KIND', 'INF_STATUS', 'INF_REASON', 'INF_POS', 'TRAINING_BARS', 'LS_GAUGE', 'LS_PART', 'LS_CAT', 'LS_ROLE', 'LS_LEDGER', 'LS_TIER', 'LS_BLOCKED', 'LS_PACE', 'MAIL_JOBS', 'LS_KIND', 'LS_HINT', 'SETUP_STEPS', 'HEIR_REL', 'ACH_LABEL', 'ACH_DESC', 'ACH_TIER', 'CAREER_TIER', 'PT_SCORE_PART', 'IB_GROUP', 'IB_CLUB_STATUS', 'IB_COACH_STYLE', 'IB_COACH_DESC', 'IB_COACH_FX', 'IB_WHY_STATUS', 'IB_WHY_TITLE', 'IB_DUEL', 'IB_STRIP', 'REL_SOURCE']) add(Object.values(t(name)));
   add(Object.keys(t('ARROW_ICON')));
   add(Object.values(t('GZ_SHORT')).filter((v) => !/^(Ligue [12]|LaLiga( 2)?|Serie [AB]|FA Cup|Libertadores|Championship|Liga Portugal)$/.test(v)));
+
+  // LifeStyle : ce qui s'achète sans marque (logements, vacances, cadeaux, dons) est traduit à l'affichage.
+  add(require(path.join(ROOT, 'src/world/lifestyleCatalog.js')).CATALOG.map((x) => x.label));
 
   // Moteur : libellés lus dans la sauvegarde, étapes de la barre de progression, rôles, genres d'articles.
   const prof = read('src/save/playerProfile.js');

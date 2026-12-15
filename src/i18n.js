@@ -38,6 +38,7 @@ const PATTERNS = [
   [/^Sauvegarde introuvable : (.+)$/s, 'Sauvegarde introuvable : {path}', ['path']],
   [/^Relecture inattendue après écriture\. Ta sauvegarde d’origine est ici : (.+)$/s, 'Relecture inattendue après écriture. Ta sauvegarde d’origine est ici : {path}', ['path']],
   [/^Le modèle « (.+) » est introuvable chez Anthropic\. Choisis-en un autre\.$/, 'Le modèle « {model} » est introuvable chez Anthropic. Choisis-en un autre.', ['model']],
+  [/^Le modèle « (.+) » est introuvable dans Ollama : installe-le avec la commande ollama pull (.+)$/, 'Le modèle « {model} » est introuvable dans Ollama : installe-le avec la commande ollama pull {model}', ['model', 'model']],
   [/^Clé (.+?) refusée : (.*)$/s, 'Clé {provider} refusée : {detail}', ['provider', 'detail']],
   [/^Modèle introuvable chez (.+?) : (.*)$/s, 'Modèle introuvable chez {provider} : {detail}', ['provider', 'detail']],
   [/^Erreur (.+?) \(([^)]*)\) : (.*)$/s, 'Erreur {provider} ({status}) : {detail}', ['provider', 'status', 'detail']],
@@ -47,6 +48,8 @@ const PATTERNS = [
   [/^(.+) ne répond plus depuis (\d+) min\.$/, '{provider} ne répond plus depuis {n} min.', ['provider', 'n']],
   [/^Google n'a renvoyé aucun texte \((.+)\)\.$/s, 'Google n’a renvoyé aucun texte ({reason}).', ['reason']],
   [/^Fournisseur inconnu : (.+)$/, 'Fournisseur inconnu : {provider}', ['provider']],
+  [/^Il faut au moins (.+) € pour ce placement\.$/, 'Il faut au moins {n} € pour ce placement.', ['n']],
+  [/^Tu as déjà une affaire en cours avec (.+)\.$/, 'Tu as déjà une affaire en cours avec {name}.', ['name']],
 ];
 
 // Message d'erreur du moteur (écrit en français) dans la langue choisie ; tel quel s'il n'est pas connu.
