@@ -3210,5 +3210,7 @@ window.LL_I18N.vi = {
   "Panthéon : score, succès et retraite": "Panthéon: điểm số, thành tích và giải nghệ",
   "Un score de carrière sur 1000 avec ses paliers, 26 succès, ta retraite racontée jusqu’à l’épilogue « Cinq ans plus tard », et une nouvelle carrière qui peut être le fils ou le protégé de l’ancienne.": "Điểm sự nghiệp trên thang 1000 với các bậc, 26 thành tích, cuộc giải nghệ được kể đến tận phần kết “Năm năm sau”, và một sự nghiệp mới có thể là con trai hoặc học trò của sự nghiệp cũ.",
   "Plus fidèle à ta sauvegarde": "Sát hơn với file lưu của bạn",
+  "Cartons jaunes et rouges": "Thẻ vàng và thẻ đỏ",
+  "LifeLegend lit maintenant les cartons de chaque match. Une expulsion n’est plus racontée comme un remplacement, et la presse sait combien de matchs tu es suspendu.": "LifeLegend giờ đọc được thẻ phạt của từng trận. Một lần bị đuổi khỏi sân không còn bị kể như một lần thay người, và báo chí biết bạn bị treo giò bao nhiêu trận.",
   "Les prolongations et les tirs au but, l’ordre des buts, le titre fêté dès qu’il est mathématiquement acquis, toutes les équipes de Football Life 2027 avec leur écusson, l’Apertura et la Clausura, les dates du mercato.": "Hiệp phụ và loạt sút luân lưu, thứ tự các bàn thắng, chức vô địch được ăn mừng ngay khi chắc chắn về mặt toán học, mọi đội của Football Life 2027 với logo, giải Apertura và Clausura, ngày mở kỳ chuyển nhượng.",
 };

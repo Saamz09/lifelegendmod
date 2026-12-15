@@ -1,5 +1,15 @@
 # Journal des changements
 
+## 1.4.1 — 2026-12-15
+
+### Cartons jaunes et rouges
+- LifeLegend lit le carton de chaque joueur dans les feuilles de match du jeu : un jaune, deux jaunes puis le rouge, ou
+  un rouge direct. Avant, un joueur expulsé passait pour remplacé (retour d'un joueur sur la 1.4.0).
+- Après le match, la presse et Kop savent qu'il a été expulsé et que son équipe a fini à dix ; les cartons des autres
+  joueurs des deux équipes sont aussi dans les faits donnés à l'IA, et le contrôle des faits corrige un carton inventé.
+- La suspension posée par le jeu est lue dans la fiche du joueur : la presse sait combien de matchs il va manquer, et
+  pourquoi (rouge, sinon sans doute un cumul de jaunes).
+
 ## 1.4.0 — 2026-12-15
 
 ### Influence : une page à elle, et un onglet Tactique

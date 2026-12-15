@@ -3214,5 +3214,7 @@ window.LL_I18N.es = {
   "Panthéon : score, succès et retraite": "Panthéon: puntuación, logros y retirada",
   "Un score de carrière sur 1000 avec ses paliers, 26 succès, ta retraite racontée jusqu’à l’épilogue « Cinq ans plus tard », et une nouvelle carrière qui peut être le fils ou le protégé de l’ancienne.": "Una puntuación de carrera sobre 1000 con sus niveles, 26 logros, tu retirada contada hasta el epílogo «Cinco años después», y una nueva carrera que puede ser el hijo o el pupilo de la anterior.",
   "Plus fidèle à ta sauvegarde": "Más fiel a tu partida",
+  "Cartons jaunes et rouges": "Tarjetas amarillas y rojas",
+  "LifeLegend lit maintenant les cartons de chaque match. Une expulsion n’est plus racontée comme un remplacement, et la presse sait combien de matchs tu es suspendu.": "LifeLegend ahora lee las tarjetas de cada partido. Una expulsión ya no se cuenta como un cambio, y la prensa sabe cuántos partidos estás sancionado.",
   "Les prolongations et les tirs au but, l’ordre des buts, le titre fêté dès qu’il est mathématiquement acquis, toutes les équipes de Football Life 2027 avec leur écusson, l’Apertura et la Clausura, les dates du mercato.": "Las prórrogas y las tandas de penaltis, el orden de los goles, el título celebrado en cuanto está matemáticamente ganado, todos los equipos de Football Life 2027 con su escudo, el Apertura y el Clausura, las fechas del mercado.",
 };

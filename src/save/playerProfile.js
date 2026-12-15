@@ -64,7 +64,16 @@ function readPlayerProfile(d, playerIdOffset) {
     transferListed: Boolean(bits(d, o + 330, 1, 1)),
     loanListed: Boolean(bits(d, o + 330, 2, 1)),
     marketValue: marketValue > 0 ? marketValue * 100 : null,
+    // Matchs de suspension restants, posés par le jeu après un rouge ou un cumul de jaunes (u16 à id + 0xCE : bits 11 à
+    // 13, drapeau bit 15 ; src/save/conductWrite.js). Une mise à l'écart écrite par LifeLegend y est aussi.
+    suspendedMatches: suspendedAt(d, playerIdOffset),
   };
+}
+
+function suspendedAt(d, playerIdOffset) {
+  if (playerIdOffset + 0xD0 > d.length) return 0;
+  const v = d.readUInt16LE(playerIdOffset + 0xCE);
+  return v & 0x8000 ? (v & 0x3800) >> 11 : 0;
 }
 
 const abilityLabel = (key) => ABILITIES.find(([k]) => k === key)?.[1] || key;

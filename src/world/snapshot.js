@@ -42,17 +42,19 @@ function myLine(m, playerId) {
   const e = [...m.homeLineup, ...m.awayLineup].find((x) => x.playerId === playerId);
   if (!e) return null;
   const rating = ratingFromRaw(e.ratingRaw);
-  return { starter: e.starter, minutes: e.minutes, goals: e.goals, assists: e.assists, ratingRaw: e.ratingRaw, rating, ratingWord: ratingWord(rating) };
+  // card : son carton du match (src/save/blReader.js) ; « second_yellow » et « red » : expulsé, ses minutes s'arrêtent là.
+  return { starter: e.starter, minutes: e.minutes, goals: e.goals, assists: e.assists, ratingRaw: e.ratingRaw, rating, ratingWord: ratingWord(rating), ...(e.card ? { card: e.card } : {}) };
 }
 
-// Buteurs et passeurs d'un côté, avec leur nom quand la base du jeu le connaît (sinon null).
+// Buteurs, passeurs et cartons d'un côté, avec leur nom quand la base du jeu le connaît (sinon null).
 function events(lineup, nameOf) {
-  const scorers = [], assisters = [];
+  const scorers = [], assisters = [], cards = [];
   for (const e of lineup) {
     if (e.goals) scorers.push({ name: nameOf(e.playerId), goals: e.goals });
     if (e.assists) assisters.push({ name: nameOf(e.playerId), assists: e.assists });
+    if (e.card) cards.push({ name: nameOf(e.playerId), card: e.card });
   }
-  return { scorers, assisters };
+  return { scorers, assisters, ...(cards.length ? { cards } : {}) };
 }
 
 // Homme du match : meilleure note des deux équipes (départage aux buts puis aux passes).
@@ -105,6 +107,7 @@ function compactMatch(m, ctx = {}) {
         rating: ratingFromRaw(e.ratingRaw),
         goals: e.goals,
         assists: e.assists,
+        ...(e.card ? { card: e.card } : {}),
       }));
     }
   }

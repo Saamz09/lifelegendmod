@@ -3211,5 +3211,7 @@ window.LL_I18N.ru = {
   "Panthéon : score, succès et retraite": "Panthéon: рейтинг, достижения и завершение карьеры",
   "Un score de carrière sur 1000 avec ses paliers, 26 succès, ta retraite racontée jusqu’à l’épilogue « Cinq ans plus tard », et une nouvelle carrière qui peut être le fils ou le protégé de l’ancienne.": "Рейтинг карьеры из 1000 с уровнями, 26 достижений, завершение карьеры вплоть до эпилога «Пять лет спустя» и новая карьера, которая может быть сыном или воспитанником прежней.",
   "Plus fidèle à ta sauvegarde": "Точнее по твоему сохранению",
+  "Cartons jaunes et rouges": "Жёлтые и красные карточки",
+  "LifeLegend lit maintenant les cartons de chaque match. Une expulsion n’est plus racontée comme un remplacement, et la presse sait combien de matchs tu es suspendu.": "LifeLegend теперь читает карточки каждого матча. Удаление больше не описывается как замена, а пресса знает, сколько матчей ты пропустишь из-за дисквалификации.",
   "Les prolongations et les tirs au but, l’ordre des buts, le titre fêté dès qu’il est mathématiquement acquis, toutes les équipes de Football Life 2027 avec leur écusson, l’Apertura et la Clausura, les dates du mercato.": "Дополнительное время и серии пенальти, порядок голов, титул, который празднуют, как только он математически обеспечен, все команды Football Life 2027 с эмблемами, Апертура и Клаусура, даты трансферных окон.",
 };

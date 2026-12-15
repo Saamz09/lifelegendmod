@@ -157,6 +157,32 @@ function profileFacts(p, suspended = false) {
   };
 }
 
+// Suspension posée par le jeu (src/save/playerProfile.js). La raison : son dernier rouge de la saison lu dans les feuilles
+// de match (src/save/blReader.js), sinon sans doute un cumul de jaunes. Une mise à l'écart écrite par LifeLegend depuis son
+// dernier match joué est déjà dans FACTS.discipline (src/world/conduct.js) : rien ici.
+const SENT_OFF = ['second_yellow', 'red'];
+function suspensionFacts(s, state) {
+  const n = s.player?.profile?.suspendedMatches || 0;
+  if (!n) return undefined;
+  const mine = (s.fixtures || []).filter((f) => f.played && f.me?.minutes > 0);
+  const last = mine.at(-1);
+  const c = state?.conduct;
+  if (last && [c?.pending, ...(c?.history || [])].some((x) => x?.applied?.on && x.applied.on >= last.date)) return undefined;
+  const red = mine.filter((f) => SENT_OFF.includes(f.me.card)).at(-1);
+  return {
+    club_matches_he_misses: n,
+    reason: red ? `sent off (${red.me.card === 'red' ? 'straight red card' : 'second yellow card'}) in ${red.home} – ${red.away} (${red.date})` : 'not given by the game: no red card in his matches, so most likely accumulated yellow cards',
+  };
+}
+
+// Son expulsion dans un des nouveaux matchs : la grande nouvelle de l'après-match.
+function sentOffNews(changes) {
+  const f = changes.newResults.find((x) => SENT_OFF.includes(x.me?.card));
+  if (!f) return '';
+  const when = f.me.starter ? `at about the ${f.me.minutes}th minute` : `${f.me.minutes} minutes after coming on`;
+  return ` Also big news: he was sent off in ${f.home} – ${f.away} (${f.me.card === 'red' ? 'straight red card' : 'second yellow card'}), ${when}: his team finished with ten men. It was NOT a substitution.`;
+}
+
 // Écran Entraînement du jeu : points par domaine (sur 6), geste et poste en cours d'apprentissage.
 const UNKNOWN_SKILL = 'a new skill (its name is not known: do not name it)';
 const UNKNOWN_POSITION = 'a new position (its name is not known: do not name it)';
@@ -240,7 +266,7 @@ function factsFor(s, profile = {}, state = null) {
   return {
     game_date: s.gameDate,
     season: s.season,
-    player: { name: s.player.name, ...(state?.playerKind === 'created' ? { created_player: true } : state?.playerKind === 'real' ? { real_player: true } : {}), national_team: s.player.nationality, position: profile.position || null, contract_until: s.player.contractUntil || null, game_profile: profileFacts(s.player.profile, Boolean(state) && sanctionActive(state, s.gameDate)), training: trainingFacts(s.player.training), playing_time: playingTime(s), injury_record: (state && injuryFacts(state, s)) || undefined, relationship: (state && loveFacts(state)) || undefined },
+    player: { name: s.player.name, ...(state?.playerKind === 'created' ? { created_player: true } : state?.playerKind === 'real' ? { real_player: true } : {}), national_team: s.player.nationality, position: profile.position || null, contract_until: s.player.contractUntil || null, game_profile: profileFacts(s.player.profile, Boolean(state) && sanctionActive(state, s.gameDate)), training: trainingFacts(s.player.training), playing_time: playingTime(s), injury_record: (state && injuryFacts(state, s)) || undefined, suspension: suspensionFacts(s, state), relationship: (state && loveFacts(state)) || undefined },
     club: { name: s.club.name, short_name: s.club.short, stadium: s.club.stadium },
     ...(state?.rival ? { rival: rivalFacts(state.rival) } : {}),
     ...(derby ? { derby } : {}),
@@ -697,7 +723,7 @@ function editionKind(changes, mercato = false, biography = false) {
   if (changes.newTeamRole && !changes.newResults.length && !changes.matchday) return `TEAM ROLE: the player has a new role in the squad: ${changes.newTeamRole} (CHANGES.newTeamRole).`;
   if (changes.skillLearned && !changes.newResults.length && !changes.matchday) return `NEW SKILL: in training, the player has just learned ${skillForAi(changes.skillLearned.code) ? `the skill « ${skillForAi(changes.skillLearned.code)} »` : 'a new skill (its name is not known: do not name it)'} (CHANGES.skillLearned).`;
   if (changes.contractSigned && !changes.newResults.length) return `CONTRACT EXTENSION: ${changes.contractSigned.club} has announced that the player extended his contract until ${changes.contractSigned.until} (it ran until ${changes.contractSigned.previousUntil}). Lead with it.`;
-  if (changes.newResults.length) return `POST-MATCH: cover the new results in CHANGES.newResults.${changes.injury ? ` Also big news: he is injured, out for about ${changes.injury.days} days (CHANGES.injury).` : ''}${changes.contractSigned ? ' Also big news: his contract extension (CHANGES.contract_signed), announced by the club.' : ''}${changes.window?.event === 'close' ? ' The transfer window has also just closed: recap the moves involving his club (CHANGES.window_transfers).' : ''}`;
+  if (changes.newResults.length) return `POST-MATCH: cover the new results in CHANGES.newResults.${sentOffNews(changes)}${changes.injury ? ` Also big news: he is injured, out for about ${changes.injury.days} days (CHANGES.injury).` : ''}${changes.contractSigned ? ' Also big news: his contract extension (CHANGES.contract_signed), announced by the club.' : ''}${changes.window?.event === 'close' ? ' The transfer window has also just closed: recap the moves involving his club (CHANGES.window_transfers).' : ''}`;
   if (changes.window?.event === 'close') return `MERCATO CLOSED: the ${changes.window.kind === 'été' ? 'summer' : 'winter'} transfer window closed on ${changes.window.close}. Recap it: the moves involving his club in CHANGES.window_transfers (arrivals, departures, what they change for him), the notable other moves, and where he stands now (club, contract, interest he drew).${changes.newResults.length ? ' Also cover the new results in CHANGES.newResults.' : ''}`;
   if (mercato && !changes.matchday) return 'MERCATO: transfer news. Lead with the moves involving his club in CHANGES.new_transfers (arrivals and departures, what they change for him), then other notable moves.';
   return 'MATCH DAY PREVIEW: today is the day of next_match; build-up to it, team news, expectations, life around the club.';

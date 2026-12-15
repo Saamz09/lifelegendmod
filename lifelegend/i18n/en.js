@@ -3214,5 +3214,7 @@ window.LL_I18N.en = {
   "Panthéon : score, succès et retraite": "Panthéon: score, achievements and retirement",
   "Un score de carrière sur 1000 avec ses paliers, 26 succès, ta retraite racontée jusqu’à l’épilogue « Cinq ans plus tard », et une nouvelle carrière qui peut être le fils ou le protégé de l’ancienne.": "A career score out of 1000 with its tiers, 26 achievements, your retirement told all the way to the “Five years later” epilogue, and a new career that can be the son or the protégé of the old one.",
   "Plus fidèle à ta sauvegarde": "More faithful to your save",
+  "Cartons jaunes et rouges": "Yellow and red cards",
+  "LifeLegend lit maintenant les cartons de chaque match. Une expulsion n’est plus racontée comme un remplacement, et la presse sait combien de matchs tu es suspendu.": "LifeLegend now reads the cards of every match. A sending-off is no longer told as a substitution, and the press knows how many matches you are suspended for.",
   "Les prolongations et les tirs au but, l’ordre des buts, le titre fêté dès qu’il est mathématiquement acquis, toutes les équipes de Football Life 2027 avec leur écusson, l’Apertura et la Clausura, les dates du mercato.": "Extra time and penalty shoot-outs, the order of the goals, the title celebrated as soon as it is mathematically won, every Football Life 2027 team with its crest, the Apertura and the Clausura, the transfer window dates.",
 };

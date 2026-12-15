@@ -8,6 +8,12 @@ const { compareVersions } = require('./update');
 
 const NEWS = [
   {
+    version: '1.4.1',
+    items: [
+      { icon: 'flag', title: 'Cartons jaunes et rouges', text: 'LifeLegend lit maintenant les cartons de chaque match. Une expulsion n’est plus racontée comme un remplacement, et la presse sait combien de matchs tu es suspendu.' },
+    ],
+  },
+  {
     version: '1.4.0',
     items: [
       { icon: 'sparkles', title: 'LifeStyle : ta vie hors du terrain', text: 'Un nouvel espace : ton argent et tes placements, une boutique aux vraies marques, tes proches, ta vie amoureuse et un bilan à chaque fin de saison. Tes décisions (une soirée la veille d’un match, un club qui t’approche en secret…) font réagir la presse, Kop et ton club.' },

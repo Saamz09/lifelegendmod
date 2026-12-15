@@ -69,7 +69,7 @@ function playingTime(s) {
     club_matches_without_him_since: k >= 0 ? played.length - 1 - k : played.length,
     ...(played.slice(k + 1).some((f) => f.injured) ? { of_which_missed_through_injury: played.slice(k + 1).filter((f) => f.injured).length } : {}),
     joined_club_on: since || undefined,
-    last_5_club_matches: played.slice(-5).map((f) => (f.me?.minutes ? `${f.me.starter ? 'started' : 'came on'} (${f.me.minutes} min)` : f.injured ? 'did not play (injured)' : 'did not play')),
+    last_5_club_matches: played.slice(-5).map((f) => (f.me?.minutes ? `${f.me.starter ? 'started' : 'came on'} (${f.me.minutes} min${f.me.card === 'red' || f.me.card === 'second_yellow' ? ', sent off' : ''})` : f.injured ? 'did not play (injured)' : 'did not play')),
   };
 }
 

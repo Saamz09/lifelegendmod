@@ -215,7 +215,20 @@ function sheetEntry(playerId, events, packed) {
     ratingRaw: (packed >>> 7) & 0x7F,
     goals: events & 0xFF,
     assists: (events >>> 8) & 0xFF,
+    card: cardOf(packed),
   };
+}
+
+// Carton du match, bits 18 à 20. Relevé le 2026-12-15 après le retour d'un joueur (« expulsé, LifeLegend a raconté un
+// simple remplacement ») : 2 = un jaune (Sanogo à Sedan, 1 jaune dans l'écran « Résultats généraux » du jeu ; quatre
+// autres en FL2027) ; 5 = deux jaunes puis le rouge (Tom Dutitre contre Nîmes, sorti à la 84e sans remplaçant : 2 jaunes
+// et 1 rouge dans le même écran ; Ilan Morel à Dijon en PES 2021, sorti à la 43e). Le bit 20 seul (4, ou 6 avec un
+// jaune) n'a pas été vu : lu comme un rouge direct. Les autres valeurs, et toute ligne aux bits 23 et plus allumés (restes
+// d'autres données), ne donnent rien. Les matchs simulés par le jeu n'ont presque jamais de carton.
+function cardOf(packed) {
+  if (packed >>> 23) return null;
+  const c = (packed >>> 18) & 7;
+  return c === 2 ? 'yellow' : c === 5 ? 'second_yellow' : c & 4 ? 'red' : null;
 }
 
 // Dernière place de la table des matchs. Sauvegarde agrandie (FL Mod Studio) : toute la table, pas seulement la suite
