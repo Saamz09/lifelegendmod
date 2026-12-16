@@ -35,6 +35,8 @@ test('feuille de match : les cartons (bits 18 à 20)', () => {
   assert.deepStrictEqual([tom.card, tom.starter, tom.minutes, tom.goals, tom.pos], ['second_yellow', true, 84, 4, 9], 'Tom Dutitre contre Nîmes : 2 jaunes puis le rouge à la 84e');
   assert.deepStrictEqual([sheetEntry(159475, 0, 0x7663ab).card, sheetEntry(159475, 0, 0x7663ab).minutes], ['second_yellow', 43], 'Ilan Morel à Dijon');
   assert.strictEqual(sheetEntry(1, 0, 0x625e5a).card, null, 'pas de carton');
-  assert.strictEqual(sheetEntry(1, 0, 0x725e5a).card, 'red', 'bit 20 seul : rouge direct');
+  assert.strictEqual(sheetEntry(2147483834, 0, 0x6653be).card, 'red', 'Junior Kasaï contre HFX Wanderers : rouge direct à la 62e (3 matchs de suspension)');
+  assert.strictEqual(sheetEntry(1, 0, 0x6e5e5a).card, 'red', 'un jaune puis un rouge direct');
+  assert.strictEqual(sheetEntry(1, 0, 0x725e5a).card, null, 'bit 20 sans le bit 18 : jamais vu, rien');
   assert.strictEqual(sheetEntry(1, 0, 0xdb36fb49).card, null, 'reste d’autres données (bits 23 et plus)');
 });

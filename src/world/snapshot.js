@@ -222,9 +222,21 @@ function shirtOf(career, clubRef, playerId) {
   return Number.isInteger(n) && n > 0 && n < 100 ? n : null;
 }
 
-// Les compétitions qui ont des matchs dans la sauvegarde, par nom.
+// Les rêves de La Licence : toutes les compétitions de la sauvegarde, par nom. Pas seulement celles qui ont déjà des
+// matchs : une carrière qui commence le 1er janvier n'a encore aucun match de Premier League, de Ligue des champions ni
+// de Coupe du monde (relevé le 2026-12-16 : 162 compétitions avec des matchs sur 625). Sans les matchs amicaux ni les
+// phases d'un championnat (poules de maintien, barrages) ; « … Regular Season » devient le nom du championnat.
+const NOT_A_DREAM = /^(4\+4|match amical|match d.entra[iî]nement|match de gala|international friendly|training match|gala match|regular season|first phase|top six|bottom six)\b|\b(round|play-?offs?|playoffs group [a-z])$/i;
+const SEASON_PART = /\s+(regular season|reg\. season)$/i;
+const compKey = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 function competitionNames(career) {
-  return [...new Set(career.matches.map((m) => career.competitions.get(m.competitionId)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+  const out = new Map();
+  for (const raw of career.competitions.values()) {
+    const name = String(raw || '').replace(SEASON_PART, '').trim();
+    if (!name || NOT_A_DREAM.test(name) || out.has(compKey(name))) continue;
+    out.set(compKey(name), name);
+  }
+  return [...out.values()].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
 }
 
 function buildSnapshot(career, names = null) {

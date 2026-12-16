@@ -219,16 +219,19 @@ function sheetEntry(playerId, events, packed) {
   };
 }
 
-// Carton du match, bits 18 à 20. Relevé le 2026-12-15 après le retour d'un joueur (« expulsé, LifeLegend a raconté un
-// simple remplacement ») : 2 = un jaune (Sanogo à Sedan, 1 jaune dans l'écran « Résultats généraux » du jeu ; quatre
-// autres en FL2027) ; 5 = deux jaunes puis le rouge (Tom Dutitre contre Nîmes, sorti à la 84e sans remplaçant : 2 jaunes
-// et 1 rouge dans le même écran ; Ilan Morel à Dijon en PES 2021, sorti à la 43e). Le bit 20 seul (4, ou 6 avec un
-// jaune) n'a pas été vu : lu comme un rouge direct. Les autres valeurs, et toute ligne aux bits 23 et plus allumés (restes
-// d'autres données), ne donnent rien. Les matchs simulés par le jeu n'ont presque jamais de carton.
+// Carton du match, bits 18 à 20 : bit 18 = expulsé, bit 19 = un jaune, bit 20 = l'expulsion vient d'un 2e jaune.
+// Relevé le 2026-12-15 après le retour d'un joueur (« expulsé, LifeLegend a raconté un simple remplacement ») :
+// 2 = un jaune (Sanogo à Sedan, 1 jaune dans l'écran « Résultats généraux » du jeu ; quatre autres en FL2027) ;
+// 5 = deux jaunes puis le rouge (Tom Dutitre contre Nîmes, sorti à la 84e sans remplaçant : 2 jaunes et 1 rouge dans le
+// même écran ; Ilan Morel à Dijon en PES 2021, sorti à la 43e). Le 2026-12-16 : 1 = rouge direct (Junior Kasaï contre
+// HFX Wanderers, sorti à la 62e, « s'est pris un rouge, il va louper 3 matchs » dans le jeu ; avant, LifeLegend le lisait
+// comme rien). 3 (un jaune puis un rouge direct) : un rouge. Le bit 20 sans le 18 n'a pas été vu : rien. Toute ligne aux
+// bits 23 et plus allumés (restes d'autres données) ne donne rien. Les matchs simulés n'ont presque jamais de carton.
 function cardOf(packed) {
   if (packed >>> 23) return null;
   const c = (packed >>> 18) & 7;
-  return c === 2 ? 'yellow' : c === 5 ? 'second_yellow' : c & 4 ? 'red' : null;
+  if (c & 1) return c & 4 ? 'second_yellow' : 'red';
+  return c & 2 ? 'yellow' : null;
 }
 
 // Dernière place de la table des matchs. Sauvegarde agrandie (FL Mod Studio) : toute la table, pas seulement la suite

@@ -8,6 +8,13 @@ const { compareVersions } = require('./update');
 
 const NEWS = [
   {
+    version: '1.4.2',
+    items: [
+      { icon: 'flag', title: 'Le rouge direct', text: 'Un rouge direct n’était pas reconnu : la presse croyait à un remplacement, ou à une suspension pour des cartons jaunes. C’est corrigé.' },
+      { icon: 'pencil', title: 'Tous tes rêves dans La Licence', text: 'La Licence propose toutes les compétitions du jeu pour tes rêves, même celles qui n’ont pas encore commencé dans ta carrière (Premier League, Ligue des champions, Coupe du monde…).' },
+    ],
+  },
+  {
     version: '1.4.1',
     items: [
       { icon: 'flag', title: 'Cartons jaunes et rouges', text: 'LifeLegend lit maintenant les cartons de chaque match. Une expulsion n’est plus racontée comme un remplacement, et la presse sait combien de matchs tu es suspendu.' },

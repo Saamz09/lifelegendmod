@@ -3217,4 +3217,8 @@ window.LL_I18N.it = {
   "Cartons jaunes et rouges": "Cartellini gialli e rossi",
   "LifeLegend lit maintenant les cartons de chaque match. Une expulsion n’est plus racontée comme un remplacement, et la presse sait combien de matchs tu es suspendu.": "LifeLegend ora legge i cartellini di ogni partita. Un’espulsione non viene più raccontata come una sostituzione, e la stampa sa per quante partite sei squalificato.",
   "Les prolongations et les tirs au but, l’ordre des buts, le titre fêté dès qu’il est mathématiquement acquis, toutes les équipes de Football Life 2027 avec leur écusson, l’Apertura et la Clausura, les dates du mercato.": "I supplementari e i rigori, l’ordine dei gol, il titolo festeggiato appena è matematicamente vinto, tutte le squadre di Football Life 2027 con il loro stemma, l’Apertura e la Clausura, le date del mercato.",
+  "Le rouge direct": "Il rosso diretto",
+  "Un rouge direct n’était pas reconnu : la presse croyait à un remplacement, ou à une suspension pour des cartons jaunes. C’est corrigé.": "Un rosso diretto non veniva riconosciuto: la stampa pensava a una sostituzione, o a una squalifica per ammonizioni. Corretto.",
+  "Tous tes rêves dans La Licence": "Tutti i tuoi sogni in La Licence",
+  "La Licence propose toutes les compétitions du jeu pour tes rêves, même celles qui n’ont pas encore commencé dans ta carrière (Premier League, Ligue des champions, Coupe du monde…).": "La Licence propone tutte le competizioni del gioco per i tuoi sogni, anche quelle non ancora iniziate nella tua carriera (Premier League, Champions League, Mondiali…).",
 };

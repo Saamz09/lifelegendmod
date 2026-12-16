@@ -3213,4 +3213,8 @@ window.LL_I18N.vi = {
   "Cartons jaunes et rouges": "Thẻ vàng và thẻ đỏ",
   "LifeLegend lit maintenant les cartons de chaque match. Une expulsion n’est plus racontée comme un remplacement, et la presse sait combien de matchs tu es suspendu.": "LifeLegend giờ đọc được thẻ phạt của từng trận. Một lần bị đuổi khỏi sân không còn bị kể như một lần thay người, và báo chí biết bạn bị treo giò bao nhiêu trận.",
   "Les prolongations et les tirs au but, l’ordre des buts, le titre fêté dès qu’il est mathématiquement acquis, toutes les équipes de Football Life 2027 avec leur écusson, l’Apertura et la Clausura, les dates du mercato.": "Hiệp phụ và loạt sút luân lưu, thứ tự các bàn thắng, chức vô địch được ăn mừng ngay khi chắc chắn về mặt toán học, mọi đội của Football Life 2027 với logo, giải Apertura và Clausura, ngày mở kỳ chuyển nhượng.",
+  "Le rouge direct": "Thẻ đỏ trực tiếp",
+  "Un rouge direct n’était pas reconnu : la presse croyait à un remplacement, ou à une suspension pour des cartons jaunes. C’est corrigé.": "Thẻ đỏ trực tiếp không được nhận ra: báo chí tưởng bạn bị thay ra, hoặc bị treo giò vì thẻ vàng. Đã sửa.",
+  "Tous tes rêves dans La Licence": "Mọi ước mơ trong La Licence",
+  "La Licence propose toutes les compétitions du jeu pour tes rêves, même celles qui n’ont pas encore commencé dans ta carrière (Premier League, Ligue des champions, Coupe du monde…).": "La Licence đề xuất mọi giải đấu trong game cho ước mơ của bạn, kể cả những giải chưa bắt đầu trong sự nghiệp (Premier League, Champions League, World Cup…).",
 };

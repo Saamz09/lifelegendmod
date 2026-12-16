@@ -1,5 +1,17 @@
 # Journal des changements
 
+## 1.4.2 — 2026-12-16
+
+### Le rouge direct
+- Un rouge direct (code 1 dans la feuille de match du jeu) était lu comme « pas de carton » : la presse racontait un
+  remplacement, et la suspension passait pour un cumul de jaunes. Lecture des bits 18-20 : 18 = expulsé, 19 = un jaune,
+  20 = l'expulsion vient d'un 2e jaune (retour d'un joueur : rouge direct à la 62e, 3 matchs de suspension).
+
+### La Licence : toutes les compétitions dans les rêves
+- La liste des compétitions des rêves ne gardait que celles qui avaient déjà des matchs dans la sauvegarde : une carrière
+  commencée le 1er janvier n'avait ni Premier League, ni Ligue des champions, ni Coupe du monde. Maintenant : toutes les
+  compétitions de la sauvegarde, sans les matchs amicaux ni les phases (poules de maintien, barrages).
+
 ## 1.4.1 — 2026-12-15
 
 ### Cartons jaunes et rouges
