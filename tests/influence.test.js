@@ -280,6 +280,74 @@ test('style de jeu : sauvegarde agrandie, table des entraîneurs déplacée', ()
   assert.throws(() => styleInData(d, { clubRef: ref, values: wanted, coachTable: null }), /entraîneurs introuvables/);
 });
 
+// La formation, dans les 5 mêmes tactiques : avec la table des entraîneurs du jeu de base ou celle d'une sauvegarde agrandie.
+test('formation : écrite dans les 5 tactiques, table des entraîneurs déplacée ou non', () => {
+  const { formationInData } = require(path.join(ROOT, 'src/save/influenceWrite.js'));
+  const { readStyle } = require(path.join(ROOT, 'src/save/playStyle.js'));
+  for (const table of [0x133A38, 0x9000]) {
+    const ref = (4321 << 14) | 5, name = table + 0x258 * 5;
+    const d = Buffer.alloc(name + 0x258);
+    d.writeUInt32LE(ref, 0x50);
+    d.write('Pacific Football Club', 0x54);
+    const tactic = (at) => { for (let p = 0; p < 3; p++) P433.copy(d, at + 33 * p); Buffer.from(STYLE_NOW).copy(d, at + 99); };
+    [0x4B0, 0x550].forEach(tactic);
+    d.writeUInt32LE(5, name - 8);
+    const coach = [0x48, 0xE8, 0x188].map((t) => name - 0x10 + t);
+    coach.forEach(tactic);
+    const r = formationInData(d, { clubRef: ref, phases: [P442, P442, P442], ...(table === 0x9000 ? { coachTable: table } : {}) });
+    assert.deepStrictEqual(r.changes, ['tactiques du club', 'tactiques de l’entraîneur (3)']);
+    assert.deepStrictEqual(r.spots, [0x4B0, 0x550, ...coach]);
+    assert.ok(r.spots.every((at) => [0, 1, 2].every((p) => r.data.subarray(at + 33 * p, at + 33 * (p + 1)).equals(P442))));
+    assert.ok(r.spots.every((at) => readStyle(r.data, at).join() === readStyle(d, at).join()), 'le style de jeu ne bouge pas');
+    const inside = (i) => r.spots.some((at) => i >= at && i < at + 99);
+    for (let i = 0; i < d.length; i++) if (d[i] !== r.data[i]) assert.ok(inside(i), 'rien d’autre ne change');
+    assert.throws(() => formationInData(d, { clubRef: ref, phases: [P442, P442, P442], coachTable: null }), /entraîneurs introuvables/);
+    // Une tactique du club illisible : rien n'est écrit.
+    const odd = Buffer.from(d); odd[0x550] = 9;
+    assert.throws(() => formationInData(odd, { clubRef: ref, phases: [P442, P442, P442], coachTable: table }), /pas à la place attendue/);
+  }
+});
+
+// Transfert dans une sauvegarde agrandie (FL Mod Studio, GigaPack) : des joueurs « sans numéro » (0xFFFF) au milieu des
+// effectifs. L'effectif se lit jusqu'à la première place sans id, et aucun joueur n'est perdu.
+test('transfert : sauvegarde agrandie, joueurs sans numéro interne gardés', () => {
+  const { transferInData, rosterAt, teamOffset } = require(path.join(ROOT, 'src/save/influenceWrite.js'));
+  const d = Buffer.alloc(0x690 * 3);
+  const team = (k, ref, name, players) => {
+    const o = 0x690 * k;
+    d.writeUInt32LE(ref, o + 0x50);
+    d.write(name, o + 0x54);
+    for (let r = 0; r < 40; r++) {
+      const p = players[r];
+      d.writeUInt32LE(p ? p[0] : 0xFFFF, o + 0x19C + 8 * r);
+      d.writeUInt32LE(p ? p[1] : 0, o + 0x19C + 8 * r + 4);
+      d.writeUInt16LE(p ? p[2] : 0, o + 0x2EA + 2 * r);
+    }
+    d[o + 0x476] = players.length;
+  };
+  const me = 0x800000BA;
+  team(0, (100 << 14) | 0, 'Pacific Football Club', [[0x0b6964f8, 101001, 1], [0x0b69ffff, 101002, 7], [0x0b69ffff, 101003, 9], [0x0b6964f9, 101004, 4], [0x0b690000, me, 10]]);
+  team(1, (200 << 14) | 1, 'Vancouver', [[0x0b69ffff, 202001, 1], [0x0b69ffff, 202002, 9], [0x0b69ffff, 202003, 3]]);
+  const A = (100 << 14) | 0, B = (200 << 14) | 1;
+  assert.deepStrictEqual(rosterAt(d, teamOffset(d, A)).map((p) => p.id), [101001, 101002, 101003, 101004, me], 'lu jusqu’au bout malgré les 0xFFFF');
+  // Un joueur sans numéro part : les autres restent, dans l'ordre ; il garde son numéro (0xFFFF) et prend un maillot libre.
+  const t = transferInData(d, { playerId: 101003, fromRef: A, toRef: B, news: { clubRef: A, date: '2026-07-17' } });
+  const a = rosterAt(t.data, teamOffset(t.data, A)), b = rosterAt(t.data, teamOffset(t.data, B));
+  assert.deepStrictEqual(a.map((p) => p.id), [101001, 101002, 101004, me]);
+  assert.deepStrictEqual(a.map((p) => p.slot), [0x0b6964f8, 0x0b69ffff, 0x0b6964f9, 0x0b690000], 'numéros internes gardés en entier');
+  assert.deepStrictEqual(b.map((p) => [p.id, p.slot]), [[202001, 0x0b69ffff], [202002, 0x0b69ffff], [202003, 0x0b69ffff], [101003, 0x0b69ffff]]);
+  assert.strictEqual(t.shirt, 2, 'son 9 est pris : le plus petit numéro libre');
+  assert.deepStrictEqual([t.data[0x476], t.data[0x690 + 0x476]], [4, 4]);
+  // La place libérée prend le format des places vides du jeu, et rien d'autre ne change.
+  assert.deepStrictEqual([t.data.readUInt32LE(0x19C + 8 * 4), t.data.readUInt32LE(0x19C + 8 * 4 + 4), t.data.readUInt16LE(0x2EA + 8)], [0xFFFF, 0, 0]);
+  const zone = (i) => [0, 0x690].some((o) => (i >= o + 0x19C && i < o + 0x19C + 320) || (i >= o + 0x2EA && i < o + 0x2EA + 80) || i === o + 0x476);
+  for (let i = 0; i < d.length; i++) if (d[i] !== t.data[i]) assert.ok(zone(i), `octet 0x${i.toString(16)} hors des effectifs`);
+  assert.strictEqual(t.message, null, 'pas de liste de messages dans ce faux fichier : pas de message');
+  // Un nombre de joueurs qui ne colle pas à la lecture : rien n'est écrit.
+  const odd = Buffer.from(d); odd[0x476] = 2;
+  assert.throws(() => transferInData(odd, { playerId: 101003, fromRef: A, toRef: B }), /inhabituel/);
+});
+
 // Les 3 curseurs (octets 41, 43, 44 après les consignes), vus en jeu le 2026-12-15 : la tactique affichée prend les
 // valeurs voulues, les autres bougent d'autant (la 2e de l'entraîneur et la B du club sont la variante défensive).
 test('style de jeu : les 3 curseurs, lus, chiffrés et écrits avec le décalage de la variante défensive', () => {

@@ -5,14 +5,21 @@
 //   (+0x48, +0xE8, +0x188 de sa fiche). Affichée dans le plan de jeu, jouée au match suivant, gardée par la sauvegarde
 //   du jeu. Les réglages de chaque tactique (61 octets après les phases) ne changent pas.
 // - style de jeu : les 7 consignes oui/non (playStyle.js) des 5 mêmes tactiques. Octets vérifiés en jeu le 16/11/2026
-//   (Football Life 2027, Watford) : l'écran « Tactiques définies » a montré les consignes changées. Seule écriture permise
+//   (Football Life 2027, Watford) : l'écran « Tactiques définies » a montré les consignes changées. Écriture permise aussi
 //   dans une sauvegarde agrandie par des modules : essayée le 23/11/2026 sur le GigaPack (Accrington), affichée puis
 //   gardée par la sauvegarde du jeu, la table des entraîneurs retrouvée par sa forme.
+// - formation dans une sauvegarde agrandie : permise depuis le 20/12/2026, dans les 5 mêmes tactiques que le style de jeu
+//   (trouvées sur deux carrières FL Mod Studio). Vérifiée en jeu le 21/12/2026 (FL Mod Studio, Pacific FC) : 3-2-2-3 →
+//   4-2-1-2-1, montré dans le plan de jeu.
 // - transfert : dans les fiches des deux clubs, l'effectif (paires [numéro interne][id] à +0x19C), les numéros de
 //   maillot (u16 × 40 à +0x2EA, même ordre) et le nombre de joueurs (u8 à +0x476), comme le jeu le fait (relevé sur les
 //   183 clubs qui ont bougé entre octobre 2020 et février 2021). Le joueur garde son numéro interne. Sans le nombre de
 //   joueurs, le jeu ne l'affichait dans aucun des deux effectifs. Gardé par les sauvegardes du jeu et un match joué
 //   (carrière Bozok, J. Livolant à Troyes du 21 au 31/08/2020).
+// - transfert dans une sauvegarde agrandie : permis depuis le 21/12/2026, mêmes zones (nombre de joueurs juste pour les
+//   2 499 et 5 225 clubs de deux carrières FL Mod Studio, places vides au format du jeu de base, liste des messages
+//   trouvée) ; l'effectif est lu jusqu'à la première place sans id (rosterAt). Vérifié en jeu le 21/12/2026 (FL Mod Studio,
+//   Pacific FC) : Sean Rea arrivé du FC Supra du Québec, dans l'effectif du jeu.
 // - message du jeu qui l'annonce (vérifié en jeu le 31/10/2026, carrière Bozok) : la liste des messages de Vers une
 //   Légende, partagée avec la Ligue des Masters. « Infos marché transferts » n'est pas écrit : le jeu choisit lui-même
 //   les transferts qu'il y garde et retire les autres en relisant la sauvegarde (essayé deux fois).
@@ -22,6 +29,7 @@ const path = require('path');
 const { splitSave, joinSave, decryptSave } = require('./pesCrypt');
 const { writePlaces } = require('./layout');
 const { gameRunning } = require('./offerRedirect');
+const { rosterIdOk } = require('./blReader');
 const { PHASE, readPhase } = require('./formations');
 const { STYLE, validStyle, readStyle, writeStyle, sameStyle } = require('./playStyle');
 
@@ -58,11 +66,15 @@ function teamOffset(d, ref) {
   return -1;
 }
 
+// L'effectif d'un club, jusqu'à la première place sans id de joueur, comme blReader.js (readTeams). Le numéro interne ne
+// compte pas : dans une sauvegarde agrandie (FL Mod Studio, GigaPack), beaucoup de joueurs ont 0xFFFF (« sans numéro »),
+// et s'y arrêter coupait 354 effectifs sur 2 499 (Pacific FC) et 3 080 sur 5 225 (New York RB) ; un transfert aurait
+// alors effacé les joueurs suivants. Les places vides y ont le même format que dans le jeu de base ([ffff][0], maillot 0).
 function rosterAt(d, o) {
   const players = [];
   for (let r = 0; r < MAX; r++) {
     const e = o + ROSTER + 8 * r;
-    if ((d.readUInt32LE(e) & 0xFFFF) === 0xFFFF) break;
+    if (!rosterIdOk(d.readUInt32LE(e + 4))) break;
     players.push({ slot: d.readUInt32LE(e), id: d.readUInt32LE(e + 4), shirt: d.readUInt16LE(o + SHIRTS + 2 * r) });
   }
   return players;
@@ -80,23 +92,25 @@ function writeRoster(d, o, players) {
 }
 
 // Change la formation d'un club : phases = 3 blocs de 33 octets (ceux d'une tactique de la base du jeu).
-function formationInData(source, { clubRef, phases }) {
+// coachTable : comme styleInData ; introuvable dans une sauvegarde agrandie, rien n'est écrit (le jeu garderait la
+// formation de l'entraîneur). spots : le début de chaque tactique écrite, pour la relecture.
+function formationInData(source, { clubRef, phases, coachTable = COACH_TABLE }) {
+  if (coachTable == null) throw new Error('Fiches des entraîneurs introuvables dans ta sauvegarde : rien n’a été modifié.');
   const d = Buffer.from(source);
   const o = teamOffset(d, clubRef);
   if (o < 0) throw new Error('Club introuvable dans ta sauvegarde.');
   if (phases.length !== 3 || phases.some((p) => p.length !== PHASE || !readPhase(p))) throw new Error('Formation illisible.');
   const changes = [];
   const put = (at) => phases.forEach((p, i) => p.copy(d, at + PHASE * i));
-  for (const t of CLUB_TACTICS) {
-    if (!readPhase(d, o + t)) throw new Error('Les tactiques de ce club ne sont pas à la place attendue : rien n’a été modifié.');
-    put(o + t);
-  }
+  const club = CLUB_TACTICS.map((t) => o + t);
+  if (club.some((at) => !readPhase(d, at))) throw new Error('Les tactiques de ce club ne sont pas à la place attendue : rien n’a été modifié.');
+  club.forEach(put);
   changes.push('tactiques du club');
   // Fiche de l'entraîneur : ses 3 tactiques, si elles sont bien là (un club sans entraîneur garde les siennes).
-  const found = coachTactics(d, clubRef);
+  const found = coachTactics(d, clubRef, coachTable);
   found.forEach(put);
   if (found.length) changes.push(`tactiques de l’entraîneur (${found.length})`);
-  return { data: d, changes };
+  return { data: d, changes, spots: [...club, ...found] };
 }
 
 // Les tactiques de l'entraîneur d'un club (début de chacune), celles qui sont bien à leur place. table : le nom de
@@ -238,11 +252,13 @@ function writeInSave({ savePath, backupDir, edit, check, tag = 'influence', enla
 
 function applyFormation({ savePath, backupDir, clubRef, phases }) {
   const blocks = phases.map((h) => Buffer.from(h, 'hex'));
+  let spots = [];
   return writeInSave({
     savePath,
     backupDir,
-    edit: (data) => formationInData(data, { clubRef, phases: blocks }),
-    check: (d) => { const o = teamOffset(d, clubRef); return o >= 0 && CLUB_TACTICS.every((t) => blocks.every((b, i) => d.subarray(o + t + PHASE * i, o + t + PHASE * (i + 1)).equals(b))); },
+    enlarged: true, // vérifié en jeu le 21/12/2026 sur une carrière FL Mod Studio (voir en tête de fichier)
+    edit: (data, places) => { const r = formationInData(data, { clubRef, phases: blocks, coachTable: places.coach }); spots = r.spots; return { data: r.data, changes: r.changes }; },
+    check: (d) => spots.length >= CLUB_TACTICS.length && spots.every((at) => blocks.every((b, i) => d.subarray(at + PHASE * i, at + PHASE * (i + 1)).equals(b))),
   });
 }
 
@@ -262,6 +278,7 @@ function applyTransfer({ savePath, backupDir, playerId, fromRef, toRef, news }) 
   return writeInSave({
     savePath,
     backupDir,
+    enlarged: true, // vérifié en jeu le 21/12/2026 sur une carrière FL Mod Studio (voir en tête de fichier)
     edit: (data) => { const r = transferInData(data, { playerId, fromRef, toRef, news }); message = r.message; return r; },
     check: (d) => {
       const a = teamOffset(d, fromRef), b = teamOffset(d, toRef);

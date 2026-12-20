@@ -737,4 +737,4 @@ function nationNames(teams) {
   return [...names].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
 }
 
-module.exports = { nationLabel, nationNames, readCareer, peekSave, competitionMatches, leagueTable, scorers, prettyName, readPlayerOfYear, headerDates, readTeams, sheetEntry, readCompetitions, dropGhostLines, numberClash, readLastMatchEvents, PLAYER_REC, LAST_MATCH };
+module.exports = { nationLabel, nationNames, readCareer, peekSave, competitionMatches, leagueTable, scorers, prettyName, readPlayerOfYear, headerDates, readTeams, sheetEntry, readCompetitions, dropGhostLines, numberClash, readLastMatchEvents, rosterIdOk, PLAYER_REC, LAST_MATCH };

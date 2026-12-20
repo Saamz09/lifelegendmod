@@ -3217,4 +3217,6 @@ window.LL_I18N.vi = {
   "Un rouge direct n’était pas reconnu : la presse croyait à un remplacement, ou à une suspension pour des cartons jaunes. C’est corrigé.": "Thẻ đỏ trực tiếp không được nhận ra: báo chí tưởng bạn bị thay ra, hoặc bị treo giò vì thẻ vàng. Đã sửa.",
   "Tous tes rêves dans La Licence": "Mọi ước mơ trong La Licence",
   "La Licence propose toutes les compétitions du jeu pour tes rêves, même celles qui n’ont pas encore commencé dans ta carrière (Premier League, Ligue des champions, Coupe du monde…).": "La Licence đề xuất mọi giải đấu trong game cho ước mơ của bạn, kể cả những giải chưa bắt đầu trong sự nghiệp (Premier League, Champions League, World Cup…).",
+  "Formation et transferts avec FL Mod Studio": "Sơ đồ và chuyển nhượng với FL Mod Studio",
+  "Avec une sauvegarde FL Mod Studio ou GigaPack, la formation acceptée par ton entraîneur et les transferts acceptés par ton club s’écrivent maintenant dans le jeu. Avant, LifeLegend refusait. Il garde toujours une copie de ta sauvegarde avant d’écrire.": "Với bản lưu FL Mod Studio hoặc GigaPack, sơ đồ được huấn luyện viên chấp nhận và các vụ chuyển nhượng được câu lạc bộ chấp nhận giờ được ghi vào game. Trước đây LifeLegend từ chối. LifeLegend vẫn giữ một bản sao bản lưu của bạn trước khi ghi.",
 };

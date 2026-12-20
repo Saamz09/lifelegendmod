@@ -1685,7 +1685,7 @@ function logSaveLayout(layout, log) {
   // readCareer rend déjà les grandes places en texte (« 0x3073a34 ») ; les petites (taille d'un jour) en nombre.
   const hex = (n) => (n == null ? 'introuvable' : typeof n === 'number' ? `0x${n.toString(16).toUpperCase()}` : String(n).toUpperCase().replace(/^0X/, '0x'));
   log(`Sauvegarde agrandie par des modules (FL Mod Studio ou un autre pack) : tables retrouvées par leur forme · joueur ${hex(layout.player)} · matchs ${hex(layout.match)} × ${layout.matchCount} · compétitions ${hex(layout.comp)} · entraîneurs ${hex(layout.coach)} · calendrier ${hex(layout.calendar)} (jour ${hex(layout.calendarDay)}) · début de carrière ${hex(layout.careerStart)}.`);
-  log('Écritures : dans une sauvegarde agrandie, LifeLegend écrit le style de jeu (Influence), la mise à l’écart, les points d’entraînement et le repos (Poste préféré). Formation, transferts et offres redirigées : pas encore.');
+  log('Écritures : dans une sauvegarde agrandie, LifeLegend écrit la formation, le style de jeu et les transferts (Influence), la mise à l’écart, les points d’entraînement et le repos (Poste préféré). Offres redirigées : pas encore.');
   const missing = [layout.match == null && 'matchs', layout.calendar == null && 'mercato', layout.coach == null && 'entraîneurs', layout.comp == null && 'compétitions'].filter(Boolean);
   if (missing.length) log(`Introuvable dans cette sauvegarde : ${missing.join(', ')}. Envoie un rapport (Réglages › À propos) : on regardera.`);
 }

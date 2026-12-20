@@ -3218,4 +3218,6 @@ window.LL_I18N.ru = {
   "Un rouge direct n’était pas reconnu : la presse croyait à un remplacement, ou à une suspension pour des cartons jaunes. C’est corrigé.": "Прямая красная карточка не распознавалась: пресса думала, что тебя заменили или дисквалифицировали за жёлтые. Исправлено.",
   "Tous tes rêves dans La Licence": "Все твои мечты в La Licence",
   "La Licence propose toutes les compétitions du jeu pour tes rêves, même celles qui n’ont pas encore commencé dans ta carrière (Premier League, Ligue des champions, Coupe du monde…).": "La Licence предлагает для твоих мечт все турниры игры, даже те, что в твоей карьере ещё не начались (Премьер-лига, Лига чемпионов, чемпионат мира…).",
+  "Formation et transferts avec FL Mod Studio": "Схема и трансферы с FL Mod Studio",
+  "Avec une sauvegarde FL Mod Studio ou GigaPack, la formation acceptée par ton entraîneur et les transferts acceptés par ton club s’écrivent maintenant dans le jeu. Avant, LifeLegend refusait. Il garde toujours une copie de ta sauvegarde avant d’écrire.": "С сохранением FL Mod Studio или GigaPack схема, которую одобрил твой тренер, и трансферы, одобренные твоим клубом, теперь записываются в игру. Раньше LifeLegend отказывался. Перед записью он по-прежнему делает копию твоего сохранения.",
 };

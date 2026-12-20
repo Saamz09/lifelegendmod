@@ -43,8 +43,9 @@ chaque fois : quand tu cliques sur « Appliquer dans le jeu » sous un mail de t
 repos ou banc, bonus de points d'entraînement), et avec deux options de Réglages › Sauvegarde : les effets d'Influence
 (une formation ou une tactique acceptées par ton entraîneur, vérifiées dans Football Life 2027 ; un transfert accepté
 par ton club, encore expérimental) et la réorientation d'une offre reçue vers un autre club (expérimentale). Une
-sauvegarde agrandie par des modules du jeu (FL Mod Studio, GigaPack…) est lue normalement ; LifeLegend n'y écrit que
-la tactique, la mise à l'écart, les points d'entraînement et le repos.
+sauvegarde agrandie par des modules du jeu (FL Mod Studio, GigaPack…) est lue normalement ; LifeLegend y écrit
+tout sauf la réorientation des offres : la formation, la tactique, les transferts, la mise à l'écart, les points
+d'entraînement et le repos.
 
 ## Développer
 
@@ -124,6 +125,6 @@ Players: download the latest build (`LifeLegend-1.4.0-win-x64.zip`, **Releases**
 "Apply in the game" under an email from your club or coach (suspension, rest or bench, training-point bonus), and with
 two options in Settings › Save file: Influence effects (a formation or tactic agreed with your coach, verified in
 Football Life 2027; a transfer, still experimental) and offer redirects (experimental). Saves enlarged by game mods
-(FL Mod Studio, GigaPack…) are read normally; the only things LifeLegend writes to them are the tactic, the
-suspension, training points and rest. AI: a free Google AI Studio or Groq key, a paid key, or
+(FL Mod Studio, GigaPack…) are read normally; LifeLegend writes everything to them except offer
+redirects: the formation, the tactic, transfers, the suspension, training points and rest. AI: a free Google AI Studio or Groq key, a paid key, or
 [Ollama](https://ollama.com) on your PC without a key. Developers: `npm install`, `npm start`, `npm test`, `npm run dist`. MIT licence, except the photos of the LifeStyle shop (`lifelegend/media/shop`): from pngimg.com (CC BY-NC 4.0) and pngegg.com, non-commercial use only.

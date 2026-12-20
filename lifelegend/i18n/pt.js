@@ -3221,4 +3221,6 @@ window.LL_I18N.pt = {
   "Un rouge direct n’était pas reconnu : la presse croyait à un remplacement, ou à une suspension pour des cartons jaunes. C’est corrigé.": "Um vermelho direto não era reconhecido: a imprensa achava que tinhas sido substituído, ou suspenso por amarelos. Corrigido.",
   "Tous tes rêves dans La Licence": "Todos os teus sonhos na La Licence",
   "La Licence propose toutes les compétitions du jeu pour tes rêves, même celles qui n’ont pas encore commencé dans ta carrière (Premier League, Ligue des champions, Coupe du monde…).": "A La Licence propõe todas as competições do jogo para os teus sonhos, mesmo as que ainda não começaram na tua carreira (Premier League, Liga dos Campeões, Mundial…).",
+  "Formation et transferts avec FL Mod Studio": "Formação e transferências com o FL Mod Studio",
+  "Avec une sauvegarde FL Mod Studio ou GigaPack, la formation acceptée par ton entraîneur et les transferts acceptés par ton club s’écrivent maintenant dans le jeu. Avant, LifeLegend refusait. Il garde toujours une copie de ta sauvegarde avant d’écrire.": "Com um save do FL Mod Studio ou do GigaPack, a formação aceita pelo seu treinador e as transferências aceitas pelo seu clube agora são escritas no jogo. Antes, o LifeLegend recusava. Ele continua guardando uma cópia do seu save antes de escrever.",
 };

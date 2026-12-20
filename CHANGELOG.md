@@ -1,5 +1,16 @@
 # Journal des changements
 
+## 1.4.3 — 2026-12-21
+
+### Influence : la formation et les transferts dans une sauvegarde agrandie (FL Mod Studio, GigaPack)
+- Une formation acceptée par l'entraîneur s'écrit aussi dans une sauvegarde agrandie par des modules, dans les mêmes
+  tactiques que le style de jeu (2 du club, 3 de l'entraîneur). Avant, LifeLegend refusait et ne modifiait rien.
+- Un transfert accepté par le club aussi : mêmes zones que dans le jeu de base (effectifs, numéros de maillot, nombre
+  de joueurs, message du jeu). L'effectif est maintenant lu jusqu'à la première place vide : dans ces sauvegardes,
+  beaucoup de joueurs n'ont pas de numéro interne (0xFFFF), et la lecture s'y arrêtait (354 effectifs coupés sur
+  2 499 dans une carrière, 3 080 sur 5 225 dans une autre) ; un transfert aurait effacé les joueurs suivants.
+  Offres redirigées : toujours refusées dans ces sauvegardes.
+
 ## 1.4.2 — 2026-12-16
 
 ### Le rouge direct

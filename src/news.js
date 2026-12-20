@@ -8,6 +8,12 @@ const { compareVersions } = require('./update');
 
 const NEWS = [
   {
+    version: '1.4.3',
+    items: [
+      { icon: 'swap', title: 'Formation et transferts avec FL Mod Studio', text: 'Avec une sauvegarde FL Mod Studio ou GigaPack, la formation acceptée par ton entraîneur et les transferts acceptés par ton club s’écrivent maintenant dans le jeu. Avant, LifeLegend refusait. Il garde toujours une copie de ta sauvegarde avant d’écrire.' },
+    ],
+  },
+  {
     version: '1.4.2',
     items: [
       { icon: 'flag', title: 'Le rouge direct', text: 'Un rouge direct n’était pas reconnu : la presse croyait à un remplacement, ou à une suspension pour des cartons jaunes. C’est corrigé.' },
