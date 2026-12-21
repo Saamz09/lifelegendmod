@@ -698,6 +698,20 @@ function attachEventTexts(state, list, { on }) {
   return n;
 }
 
+// Les boutons réécrits dans la langue du joueur (world.js, quand l'IA les a donnés en français) : seulement s'ils sont
+// complets et dans la bonne langue, sinon les premiers restent.
+function relabelEvents(state, list, isWrong = () => false) {
+  let n = 0;
+  for (const w of Array.isArray(list) ? list : []) {
+    const e = (state.lifestyle?.events || []).find((x) => x.id === w?.id && x.status === 'open');
+    const labels = (Array.isArray(w?.choices) ? w.choices : []).map((l) => String((typeof l === 'string' ? l : l?.label) || '').replace(/\s+/g, ' ').trim().slice(0, 90));
+    if (!e || e.kind === 'outcome' || labels.length !== e.choices.length || labels.some((l) => !l) || isWrong(labels)) continue;
+    e.choices.forEach((ch, i) => { ch.label = labels[i]; });
+    n++;
+  }
+  return n;
+}
+
 // ---------- Sa réponse ----------
 function resolve(state, e, ch, { auto = false, on }) {
   const ls = state.lifestyle;
@@ -807,4 +821,4 @@ function lifestyleNewsSent(state, sent, { huddled = false } = {}) {
 }
 
 module.exports = {
-  TRAIT_WEIGHTS, traitWeight, lifestyleNews, lifestyleNewsSent, TYPES, eventsTick, eventsForEdition, eventsBrief, attachEventTexts, answerEvent, eventsView, hintsOf, noteMoments, countryOf, INTERVAL, MAX_PENDING };
+  TRAIT_WEIGHTS, traitWeight, lifestyleNews, lifestyleNewsSent, TYPES, eventsTick, eventsForEdition, eventsBrief, attachEventTexts, relabelEvents, answerEvent, eventsView, hintsOf, noteMoments, countryOf, INTERVAL, MAX_PENDING };

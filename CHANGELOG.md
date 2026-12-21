@@ -1,5 +1,21 @@
 # Journal des changements
 
+## 1.4.4 — 2026-12-21
+
+### Matchs jamais lus dans certaines carrières (GigaPack, FL Mod Studio)
+- Dans une sauvegarde agrandie, les feuilles de match de certains championnats donnent des joueurs sans numéro interne
+  (0xFFFF). LifeLegend sautait ces joueurs, croyait le match pas encore joué, et répondait à chaque synchro « La date a
+  avancé sans nouveau match » : ni résultat, ni statistiques, ni édition. Retour d'un joueur en 2e division
+  thaïlandaise : 0 match lu sur 3 pour son club, 1 517 sur 5 048 dans le monde ; maintenant, tous.
+- À la première synchro après la mise à jour, le dernier match resté sans article a droit à son édition.
+- Un joueur sans nom connu dans une équipe type ne fait plus paraître l'édition sans La Transversale.
+
+### Réponses aux décisions de LifeStyle dans la langue du joueur
+- Hors français, les boutons de réponse pouvaient sortir en français (retour d'un joueur réglé en anglais) : la consigne
+  donnait à l'IA un exemple en français, quelle que soit la langue. L'exemple est maintenant dans la langue choisie.
+- Des boutons revenus en français quand même sont repérés et réécrits par une petite requête, seulement dans ce cas ; si
+  elle échoue, l'édition paraît avec les premiers.
+
 ## 1.4.3 — 2026-12-21
 
 ### Influence : la formation et les transferts dans une sauvegarde agrandie (FL Mod Studio, GigaPack)

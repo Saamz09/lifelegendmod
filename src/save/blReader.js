@@ -186,12 +186,17 @@ function readCompetitionLogos(d, L) {
   return logos;
 }
 
+// Une composition : les places qui ont un id de joueur. Le numéro interne ne compte pas (comme dans readTeams) : dans une
+// carrière du GigaPack, 75 308 lignes de feuilles de match ont 0xFFFF (« sans numéro »). Sauter ces lignes vidait les
+// compositions, et 3 531 matchs joués sur 5 048 passaient pour « à venir », dont tous ceux de son club (retour d'un
+// joueur, Chainat Hornbill, 2e division thaïlandaise, 2026-12-21 : « LifeLegend ne synchronise pas ma sauvegarde »).
+// Avec l'id seul : 11 titulaires par équipe et le bon total de buts dans les 5 048 matchs.
 function readLineup(d, o) {
   const out = [];
   for (let k = 0; k < SLOTS_PER_SIDE; k++) {
     const e = o + 16 * k;
-    const slot = d.readUInt32LE(e), playerId = d.readUInt32LE(e + 4);
-    if (slot === 0xFFFF || playerId === 0) continue;
+    const playerId = d.readUInt32LE(e + 4);
+    if (!rosterIdOk(playerId)) continue;
     out.push(sheetEntry(playerId, d.readUInt32LE(e + 8), d.readUInt32LE(e + 12)));
   }
   return out;
@@ -272,7 +277,8 @@ function readMatches(d, teams, comps, L) {
     // n'est pas fiable : absent sur des matchs joués (matchs aller des barrages de Ligue des champions) et
     // présent sur des matchs retour encore à jouer (lus alors comme des 0-0 sans joueurs).
     const homeLineup = readLineup(d, o + 0x1C), awayLineup = readLineup(d, o + 0x1C + 16 * SLOTS_PER_SIDE);
-    m.played = homeLineup.length >= 7 && awayLineup.length >= 7;
+    // Deux équipes connues aussi : une fiche de 2028 sans équipe (New York RB) garde des restes de composition sans numéro.
+    m.played = homeLineup.length >= 7 && awayLineup.length >= 7 && teams.has(homeRef) && teams.has(awayRef);
     if (m.played) {
       // Score final, prolongation comprise : +0x15 / +0x18 sont les buts de la prolongation (jamais remplis en championnat,
       // comptés par les buteurs des feuilles de match), +0x16 / +0x19 la séance de tirs au but. Vérifié le 2026-11-30 sur
@@ -737,4 +743,4 @@ function nationNames(teams) {
   return [...names].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
 }
 
-module.exports = { nationLabel, nationNames, readCareer, peekSave, competitionMatches, leagueTable, scorers, prettyName, readPlayerOfYear, headerDates, readTeams, sheetEntry, readCompetitions, dropGhostLines, numberClash, readLastMatchEvents, rosterIdOk, PLAYER_REC, LAST_MATCH };
+module.exports = { nationLabel, nationNames, readMatches, readCareer, peekSave, competitionMatches, leagueTable, scorers, prettyName, readPlayerOfYear, headerDates, readTeams, sheetEntry, readCompetitions, dropGhostLines, numberClash, readLastMatchEvents, rosterIdOk, PLAYER_REC, LAST_MATCH };

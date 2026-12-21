@@ -477,6 +477,12 @@ function diffSnapshots(prev, cur) {
   // Seulement les matchs joués depuis la dernière synchro : après un transfert, les matchs passés du nouveau club
   // (absents de l'ancien instantané) ne sont pas des résultats nouveaux (cinq « C'EST TERMINÉ » d'Heerenveen, 21/01/2021).
   changes.newResults = cur.fixtures.filter((f) => f.played && !before.has(matchKey(f.id)) && f.date >= prev.gameDate);
+  // Matchs déjà passés à la synchro d'avant, connus mais lus « à venir » (joueurs sans numéro interne, jusqu'à la 1.4.3 :
+  // blReader.readLineup) : le plus récent compte comme nouveau, pour que l'édition sorte sans attendre le match suivant.
+  if (!changes.newResults.length) {
+    const pending = new Set(prev.fixtures.filter((f) => !f.played).map((f) => matchKey(f.id)));
+    changes.newResults = cur.fixtures.filter((f) => f.played && f.date < prev.gameDate && pending.has(matchKey(f.id))).slice(-1);
+  }
   const posOf = (s) => s.table.find((r) => r.mine)?.pos ?? null;
   if (posOf(prev) !== null && posOf(cur) !== null && posOf(prev) !== posOf(cur) && !changes.newSeason && !changes.transfer) {
     changes.tableMove = { from: posOf(prev), to: posOf(cur) };

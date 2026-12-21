@@ -266,3 +266,19 @@ test('consignes : nouvelles de sa vie, comportement et non paroles, souvenirs du
   assert.match(s, /a quote with source "lifestyle" is not his words/);
   assert.match(s, /life_moments: moments of his life off the pitch/);
 });
+
+test('boutons réécrits dans la langue du joueur : complets et dans la bonne langue, sinon les premiers restent', () => {
+  const state = career('2026-10-01');
+  const [e] = E.eventsForEdition(state, snap('2026-10-09'), { pace: 'normal' });
+  write(state, [e], '2026-10-09');
+  const labels = () => e.choices.map((c) => c.label), first = labels();
+  const isWrong = (l) => prompts.wrongLabels(l, 'en');
+  assert.strictEqual(E.relabelEvents(state, [{ id: e.id, choices: ['Only one'] }], isWrong), 0);
+  assert.strictEqual(E.relabelEvents(state, [{ id: e.id, choices: e.choices.map(() => 'Je reste') }], isWrong), 0);
+  assert.strictEqual(E.relabelEvents(state, null, isWrong), 0);
+  assert.deepStrictEqual(labels(), first);
+  assert.strictEqual(E.relabelEvents(state, [{ id: e.id, choices: e.choices.map((c, i) => `Answer ${i + 1}`) }], isWrong), 1);
+  assert.deepStrictEqual(labels(), e.choices.map((c, i) => `Answer ${i + 1}`));
+  const sent = JSON.parse(prompts.labelsUser([e]).split('\n').slice(1).join('\n'))[0];
+  assert.deepStrictEqual(sent.choices.map((c) => c.what), e.choices.map((c) => c.what), 'l’IA repart du sens, pas du texte français');
+});

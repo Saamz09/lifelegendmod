@@ -69,3 +69,25 @@ test('valeurs du code dans FACTS : en anglais hors français, intactes en franç
     fan_mood: { reasons: ['defeat 0-3 against FC Metz', 'his rating: 4.5 (catastrophic)', '3 defeats in a row', 'relegation zone (18th)', 'broken promise: "10 buts"'] } });
   assert.strictEqual(prompts.withLanguage({ language: 'fr' }, { system: 'S', user }).user, user, 'en français, rien ne change');
 });
+
+test('réponses aux décisions LifeStyle : exemple dans la langue du joueur, boutons en français repérés', () => {
+  const label = { en: 'I\'m going', es: 'Voy', it: 'Ci vado', pt: 'Eu vou', de: 'Ich gehe hin', ru: 'Я пойду', vi: 'Tôi sẽ đi' };
+  assert.ok(prompts.editionSystem({ language: 'fr' }, { lifestyle: true }).includes('« J\'y vais »'));
+  for (const [language, example] of Object.entries(label)) {
+    const s = prompts.editionSystem({ language }, { lifestyle: true }), lang = prompts.LANGUAGES[language];
+    assert.ok(!s.includes('J\'y vais'), `${language} : plus d’exemple en français`);
+    assert.ok(s.includes(`« ${example} »`), language);
+    assert.ok(s.includes(`every label of "choices" are in ${lang}`), language);
+    assert.ok(prompts.labelsSystem({ language }).includes(`in ${lang}`) && !prompts.labelsSystem({ language }).includes('J\'y'), language);
+  }
+  for (const labels of [['J\'y vais', 'Je reste chez moi'], ['J’accepte l’interview', 'Je décline poliment'], ['Rester à la maison', 'Go to the party'], ['Non merci', 'Je signe']]) {
+    for (const l of ['en', 'es', 'it', 'pt', 'de', 'ru', 'vi']) assert.ok(prompts.wrongLabels(labels, l), `${l} : ${labels[0]}`);
+    assert.ok(!prompts.wrongLabels(labels, 'fr'), 'en français, rien à redire');
+  }
+  const good = {
+    en: ['I\'m going', 'I stay home and rest', 'I just want to rest', 'No thanks'], es: ['Voy a la fiesta', 'Me quedo en casa', 'No, gracias'],
+    it: ['Ci vado', 'Resto a casa a riposare', 'Non ci vado', 'No, grazie'], pt: ['Eu vou', 'Fico em casa', 'Já assino o contrato'],
+    de: ['Ich gehe hin', 'Ich bleibe zu Hause', 'Je eher, desto besser', 'Ja, ich mache es'].filter((x) => !x.startsWith('Je ')), ru: ['Я пойду', 'Я останусь дома'], vi: ['Tôi sẽ đi', 'Tôi ở nhà nghỉ ngơi'],
+  };
+  for (const [l, labels] of Object.entries(good)) assert.ok(!prompts.wrongLabels(labels, l), l);
+});

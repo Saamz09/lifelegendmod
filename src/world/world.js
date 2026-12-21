@@ -75,7 +75,7 @@ const { sponsorTick, sponsorFacts } = require('./sponsors');
 const { lifestyleTick } = require('./lifestyle');
 const { seasonTick } = require('./lifestyleSeasons');
 const { loveFacts } = require('./lifestyleLove');
-const { eventsTick, eventsForEdition, eventsBrief, attachEventTexts, lifestyleNews, lifestyleNewsSent } = require('./lifestyleEvents');
+const { eventsTick, eventsForEdition, eventsBrief, attachEventTexts, relabelEvents, lifestyleNews, lifestyleNewsSent } = require('./lifestyleEvents');
 const { clinchTick } = require('./clinch');
 const boots = require('../save/boots');
 const { dmThread, addDmMessage, dmInbound, dmContext, dmSearch, playerAnswers } = require('./dms');
@@ -2351,6 +2351,17 @@ async function syncInner({ store, settings, log, t }) {
   if (lifeEvents.length) {
     const written = attachEventTexts(state, (out.lifestyle_events || []).filter((w) => w && !oddScript(`${w.title} ${w.text}`)), { on: snapshot.gameDate });
     lifeOpened = written;
+    // Des boutons en français dans une autre langue : réécrits par une petite requête, seulement dans ce cas. En cas
+    // d'échec, les premiers restent : la décision peut toujours être prise.
+    const asked = new Set(lifeEvents.map((e) => e.id));
+    const isWrong = (labels) => prompts.wrongLabels(labels, settings.language);
+    const toFix = state.lifestyle.events.filter((e) => asked.has(e.id) && e.status === 'open' && e.kind !== 'outcome' && isWrong(e.choices.map((c) => c.label || '')));
+    if (toFix.length) {
+      try {
+        const redo = parseJson(await complete(settings, apiKey, { system: prompts.labelsSystem(settings), user: prompts.labelsUser(toFix), maxTokens: 2000, light: true, log }));
+        log(`LifeStyle : réponses de ${relabelEvents(state, redo?.events, isWrong)} décision(s) réécrites dans la langue choisie.`);
+      } catch (err) { log(`LifeStyle : réponses laissées telles quelles (${err.message}).`); }
+    }
     log(written ? `LifeStyle : ${written} décision(s) t’attendent.` : 'LifeStyle : la décision attendra la prochaine édition (texte manquant).');
   }
   out.huddle_national = Array.isArray(out.huddle_national) ? out.huddle_national.filter((m) => m && !oddScript(m.text)) : [];

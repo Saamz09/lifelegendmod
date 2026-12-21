@@ -115,7 +115,9 @@ const flagsProblem = (flags) => `breaks the paper's rules, rewrite these sentenc
 
 const hasWord = (text, word) => new RegExp(`(^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'u').test(text);
 // Un joueur est nommé par son nom complet, ou par son nom de famille quand il est assez long pour ne pas prêter à confusion.
-const named = (text, name) => hasWord(text, name) || (() => { const last = String(name).trim().split(/\s+/).at(-1); return last.length >= 4 && last !== name && hasWord(text, last); })();
+// Un joueur sans nom connu (absent de la base du jeu, ou dossier du jeu pas réglé) n'est nommé nulle part : avant, il
+// faisait échouer la relecture, et l'édition paraissait sans La Transversale (2026-12-21).
+const named = (text, name) => Boolean(name) && (hasWord(text, name) || (() => { const last = String(name).trim().split(/\s+/).at(-1); return last.length >= 4 && last !== name && hasWord(text, last); })());
 const RATING = /\(\d{1,2}(?:[.,]\d{1,2})?\)|\bnot(?:é|ée|e)s? (?:de )?\d{1,2}(?:[.,]\d{1,2})?\b|\bla note de \d/gi;
 
 // Ce qui demande de réécrire : un article du monde qui aligne les notes ou toute l'équipe type ; un récit de son match

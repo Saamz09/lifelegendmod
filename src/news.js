@@ -8,6 +8,13 @@ const { compareVersions } = require('./update');
 
 const NEWS = [
   {
+    version: '1.4.4',
+    items: [
+      { icon: 'check', title: 'Les matchs qui n’étaient pas lus', text: 'Avec une sauvegarde FL Mod Studio ou GigaPack, LifeLegend ne voyait pas les matchs joués dans certains championnats : ni résultats, ni statistiques, ni nouvelle édition. C’est corrigé : synchronise, et tes matchs apparaissent.' },
+      { icon: 'flag', title: 'Les réponses de LifeStyle dans ta langue', text: 'Dans les décisions, les boutons de réponse pouvaient s’afficher en français alors que tu joues dans une autre langue. Les prochaines décisions auront leurs réponses dans ta langue.' },
+    ],
+  },
+  {
     version: '1.4.3',
     items: [
       { icon: 'swap', title: 'Formation et transferts avec FL Mod Studio', text: 'Avec une sauvegarde FL Mod Studio ou GigaPack, la formation acceptée par ton entraîneur et les transferts acceptés par ton club s’écrivent maintenant dans le jeu. Avant, LifeLegend refusait. Il garde toujours une copie de ta sauvegarde avant d’écrire.' },
