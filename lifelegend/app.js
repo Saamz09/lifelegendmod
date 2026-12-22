@@ -122,7 +122,7 @@ function ordinal(n) {
   const l = lang();
   if (l === 'fr') return n === 1 ? '1er' : `${n}e`;
   if (l === 'en') { const k = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'); return `${n}${k}`; }
-  return l === 'es' ? `${n}.º` : l === 'de' ? `${n}.` : `${n}º`;
+  return l === 'es' ? `${n}.º` : l === 'de' ? `${n}.` : l === 'ru' ? `${n}-е` : `${n}º`;
 }
 const shortDate = (iso) => fmtDate(iso, { day: 'numeric', month: 'short' });
 
@@ -388,6 +388,7 @@ function go(site) {
   // En quittant les réglages sans enregistrer, l'aperçu du thème et des couleurs s'efface.
   if (current === 'settings' && site !== 'settings') applyTheme();
   current = site;
+  if (site === 'pantheon') view.ptAlbum = null; // l'album se rouvre depuis sa carte
   if (site === 'dossier') Object.assign(view, { smDossier: true, smInfluence: false, smCompose: false, smReading: true, smSidebar: false, dsY: 0, dcRow: null });
   if (site === 'influence') Object.assign(view, { smInfluence: true, smDossier: false, smCompose: false, smReading: true, smSidebar: false });
   if (site === 'mail' && (view.smDossier || view.smInfluence)) Object.assign(view, { smDossier: false, smInfluence: false, smReading: false });
@@ -1480,12 +1481,12 @@ function bindRgLicence() {
   });
 }
 
-function kConfirm({ title, body, ok = tr('Confirmer'), cancel = tr('Annuler') }) {
+function kConfirm({ title, body, ok = tr('Confirmer'), cancel = tr('Annuler'), eyebrow = tr('Confirmation') }) {
   return new Promise((resolve) => {
     const box = document.createElement('div');
     box.className = 'k-modal-back';
     box.innerHTML = `<div class="k-modal" role="dialog" aria-modal="true" aria-labelledby="k-modal-title">
-      <p class="k-eyebrow">${tr('Confirmation')}</p><h2 id="k-modal-title">${esc(title)}</h2>
+      <p class="k-eyebrow">${esc(eyebrow)}</p><h2 id="k-modal-title">${esc(title)}</h2>
       ${String(body || '').split(/\n\n+/).map((p) => `<p>${esc(p)}</p>`).join('')}
       <div class="k-modal-actions"><button class="k-btn k-btn-ghost" data-no>${esc(cancel)}</button><button class="k-btn" data-yes>${esc(ok)}</button></div></div>`;
     document.body.appendChild(box);
@@ -1633,11 +1634,208 @@ addEventListener('resize', () => { const tabs = document.getElementById('tabs');
 addEventListener('click', () => { if (shellMenu) { shellMenu = false; paintShell(); } });
 addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && shellMenu) { shellMenu = false; paintShell(); ev.stopPropagation(); ev.preventDefault(); } }, true);
 
+// Une donnée abîmée dans une page (un article vide suffisait) la laissait blanche, sans un mot : elle dit maintenant ce
+// qui se passe et propose quoi faire (retour d'un joueur, 2026-12-22). Les autres sites restent ouverts.
 function render() {
+  try { renderPage(); } catch (err) { renderCrash(err); }
+}
+// Noté dans errors.log, que « Signaler un problème » reprend ; la même erreur une seule fois, 20 par ouverture au plus.
+const uiErrors = new Set();
+function reportUi(where, err) {
+  const key = `${where}|${err?.message || err}`;
+  if (uiErrors.has(key) || uiErrors.size >= 20) return;
+  uiErrors.add(key);
+  live.uiError({ where, message: String(err?.message || err), stack: String(err?.stack || '') }).catch(() => {});
+}
+addEventListener('error', (ev) => { if (ev.error) reportUi('script', ev.error); });
+addEventListener('unhandledrejection', (ev) => reportUi('script', ev.reason));
+async function saveReport() {
+  try {
+    if (await live.makeReport(tr('Enregistrer le rapport'))) toast(tr('Rapport enregistré. Relis-le, puis envoie-le à qui t’aide.'));
+  } catch (err) { toast(err.message, true); }
+}
+function renderCrash(err) {
+  console.error(err);
+  reportUi(current, err);
+  const page = $('#page');
+  page.className = 'site site-crash';
+  page.innerHTML = `<div class="ll-crash" role="alert"><h2>${esc(tr('Cette page n’a pas pu s’afficher'))}</h2>
+    <p>${esc(tr('Une donnée de ta carrière est illisible. Rien n’est effacé, et les autres pages marchent peut-être : essaie-les.'))}</p>
+    <p>${esc(tr('Si ça continue, reviens à une version d’avant de ta carrière : LifeLegend en garde plusieurs. Et prépare un rapport pour qu’on corrige.'))}</p>
+    <div class="ll-crash-act"><button class="btn primary" type="button" data-retry>${esc(tr('Réessayer'))}</button><button class="btn" type="button" data-copies>${esc(tr('Voir les versions d’avant'))}</button><button class="btn" type="button" data-report>${esc(tr('Préparer le rapport'))}</button></div>
+    <p class="fineprint">${esc(tr('Détail'))}${colon()} <code>${esc(String(err?.message || err).slice(0, 300))}</code></p></div>`;
+  page.querySelector('[data-retry]').onclick = () => location.reload();
+  page.querySelector('[data-copies]').onclick = () => openCopies();
+  page.querySelector('[data-report]').onclick = () => saveReport();
+  // La barre des sites et le haut, s'ils n'ont pas été dessinés : chacun à part, l'un peut buter sur la même donnée.
+  try { drawTabs(); } catch { /* le bouton des réglages reste */ }
+  try { paintShell(); } catch { /* idem */ }
+}
+
+// ----- Les versions d'avant de la carrière (src/store.js : une copie avant chaque nouvelle édition, les 5 dernières) -----
+const clockOf = (ms) => intlOf('date', { hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+// « Aujourd’hui à 14:32 », « Hier à 09:05 », « Le 17 décembre à 21:40 » ; mid : au milieu d'une phrase (« hier à 09:05 »).
+function whenText(ms, mid = false) {
+  const say = (s) => (mid ? lcFirst(s) : s);
+  const day = (t) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+  const ago = Math.round((day(Date.now()) - day(ms)) / 864e5), time = clockOf(ms);
+  if (ago === 0) return say(tr('Aujourd’hui à {time}', { time }));
+  if (ago === 1) return say(tr('Hier à {time}', { time }));
+  const date = tr('Le {date} à {time}', { date: intlOf('date', { day: 'numeric', month: 'long' }).format(new Date(ms)), time });
+  return lang() === 'en' ? date : say(date); // en anglais, un mois garde sa majuscule
+}
+const longDate = (d) => fmtDate(d, { day: 'numeric', month: 'long', year: 'numeric' });
+async function openCopies() {
+  let copies = [];
+  try { copies = await live.listCopies(); } catch (err) { toast(err.message, true); return; }
+  document.querySelector('.ll-copies')?.closest('.k-modal-back')?.remove();
+  const box = document.createElement('div');
+  box.className = 'k-modal-back';
+  box.innerHTML = `<div class="k-modal ll-copies" role="dialog" aria-modal="true" aria-labelledby="ll-copies-title">
+    <p class="k-eyebrow">${esc(tr('Copies de ta carrière'))}</p><h2 id="ll-copies-title">${esc(tr('Revenir à une version d’avant'))}</h2>
+    <p>${esc(copies.length ? tr('LifeLegend copie ta carrière avant chaque nouvelle édition. Seul LifeLegend revient en arrière : ta sauvegarde du jeu ne change pas.') : tr('Pas encore de copie : la première se fait avant ta prochaine édition.'))}</p>
+    ${copies.length ? `<ul>${copies.map((c) => `<li><div><b>${esc(longDate(c.gameDate))}</b><small>${[c.club, trn(c.editions, '{n} édition', '{n} éditions'), tr('enregistrée {when}', { when: whenText(c.savedAt, true) })].filter(Boolean).map(esc).join(' · ')}</small></div><button class="btn" type="button" data-copy="${esc(c.name)}">${esc(tr('Revenir ici'))}</button></li>`).join('')}</ul>` : ''}
+    <div class="k-modal-actions"><button class="k-btn k-btn-ghost" type="button" data-no>${esc(tr('Fermer'))}</button></div></div>`;
+  document.body.appendChild(box);
+  const done = () => { box.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); done(); } };
+  document.addEventListener('keydown', onKey, true);
+  box.onclick = (ev) => { if (ev.target === box) done(); };
+  box.querySelector('[data-no]').onclick = done;
+  box.querySelector('[data-no]').focus();
+  box.querySelectorAll('[data-copy]').forEach((b) => {
+    b.onclick = async () => {
+      const c = copies.find((x) => x.name === b.dataset.copy);
+      done();
+      if (!(await kConfirm({ title: tr('Revenir à cette version ?'), ok: tr('Revenir ici'),
+        body: `${tr('Ta carrière dans LifeLegend redevient comme elle était le {date} dans le jeu ({editions}).', { date: longDate(c.gameDate), editions: trn(c.editions, '{n} édition', '{n} éditions') })}\n\n${tr('La version de maintenant reste dans la liste : tu pourras y revenir. La prochaine synchro repartira de la version choisie.')}` }))) return;
+      try {
+        state = await live.restoreCopy(c.name);
+        for (const k of Object.keys(view)) if (k !== 'rgTab') delete view[k];
+        Object.assign(view, { edition: null, thread: null, openPost: null });
+        render();
+        toast(tr('Ta carrière est revenue au {date}.', { date: longDate(c.gameDate) }));
+      } catch (err) { toast(err.message, true); }
+    };
+  });
+}
+// À l'ouverture : le fichier de la carrière était abîmé (coupure de courant, disque plein) ; LifeLegend a remis la
+// dernière copie, ou l'a mis de côté s'il n'y en avait pas.
+async function recoveryNotice() {
+  const r = await live.recovered().catch(() => null);
+  if (!r) return;
+  const why = tr('Le fichier de ta carrière était abîmé (coupure de courant, disque plein…).');
+  if (r.restored) {
+    const go = await kConfirm({ eyebrow: tr('Carrière réparée'), title: tr('Ta carrière a été réparée'), ok: tr('Synchroniser'), cancel: tr('Fermer'),
+      body: `${why} ${tr('LifeLegend a remis sa dernière copie : {date} dans le jeu, {editions}.', { date: longDate(r.restored.gameDate), editions: trn(r.restored.editions, '{n} édition', '{n} éditions') })}\n\n${tr('Synchronise pour rattraper la suite. Le fichier abîmé est gardé à côté.')}` });
+    if (go) doSync();
+    return;
+  }
+  const report = await kConfirm({ eyebrow: tr('Carrière illisible'), title: tr('Ta carrière n’a pas pu être relue'), ok: tr('Préparer le rapport'), cancel: tr('Fermer'),
+    body: `${why} ${tr('Il n’y avait pas encore de copie : LifeLegend l’a mis de côté sans l’effacer.')}\n\n${tr('Prépare un rapport avant de synchroniser : la prochaine synchro recommencera cette carrière à partir de ta sauvegarde du jeu.')}` });
+  if (report) saveReport();
+}
+
+// ----- La dernière synchro (src/syncStatus.js) : une pastille en haut, le détail dans Réglages › Sauvegarde -----
+let lastSyncInfo = null;
+async function refreshSyncInfo() {
+  lastSyncInfo = await live.syncStatus().catch(() => null);
+  paintSyncPill();
+  const box = $('#sync-info');
+  if (box) { box.innerHTML = syncInfoHtml(); bindSyncInfo(); }
+}
+const syncTone = (i) => (!i ? '' : !i.ok ? 'bad' : i.problems?.length ? 'warn' : 'ok');
+const SYNC_TONE_LABEL = { ok: 'Réussie', warn: 'En partie réussie', bad: 'Échouée' };
+function paintSyncPill() {
+  const b = $('#ll-sync'), i = lastSyncInfo;
+  b.hidden = !i;
+  if (!i) return;
+  const tone = syncTone(i), today = new Date(i.at).toDateString() === new Date().toDateString();
+  b.className = `ll-sync ${tone}`;
+  b.innerHTML = `<i aria-hidden="true"></i><span>${esc(tone === 'bad' ? tr('Synchro échouée') : tr('Synchro {time}', { time: today ? clockOf(i.at) : intlOf('date', { day: 'numeric', month: 'short' }).format(new Date(i.at)) }))}</span>`;
+  b.title = `${tr('Dernière synchro')}${colon()} ${whenText(i.at, true)} · ${tr(SYNC_TONE_LABEL[tone])}`;
+  b.onclick = () => openSettings('rg-sync');
+}
+const SYNC_PROBLEM = {
+  national: 'La Transversale n’a pas pu être écrite : l’édition est parue sans elle.',
+  factcheck: 'Les faits n’ont pas été vérifiés : l’édition est parue sans relecture.',
+  threads: 'Les discussions sous les posts de Kop n’ont pas pu être écrites.',
+  quota: 'Quota de l’IA épuisé pour aujourd’hui : les articles sortiront à la prochaine synchro.',
+};
+function syncInfoHtml() {
+  const i = lastSyncInfo;
+  if (!i) return `<p class="fineprint">${tr('Aucune synchro notée pour l’instant.')}</p>`;
+  const tone = syncTone(i);
+  const head = `<p class="rg-sync-head ${tone}"><i aria-hidden="true"></i><b>${esc(tr(SYNC_TONE_LABEL[tone]))}</b><span>${esc(whenText(i.at))}</span></p>`;
+  if (!i.ok) {
+    const help = SYNC_HELP[i.hint];
+    return `${head}<p>${esc(withHelp(i.error, help?.[0] ? tr(help[0]) : ''))}</p>${help ? `<button class="btn" type="button" id="sync-help">${esc(tr(help[1]))}</button>` : ''}
+      ${i.lastOk ? `<p class="fineprint">${tr('Dernière synchro réussie')}${colon()} ${esc(whenText(i.lastOk.at, true))}</p>` : ''}`;
+  }
+  const did = [[i.matches, '{n} match', '{n} matchs'], [i.articles, '{n} article', '{n} articles'], [i.posts, '{n} post', '{n} posts'], [i.mails, '{n} mail', '{n} mails']].filter(([n]) => n > 0).map(([n, one, many]) => trn(n, one, many));
+  return `${head}<p>${did.length ? `${tr('Nouveau')}${colon()} ${esc(did.join(' · '))}` : esc(tr('Rien de nouveau dans ta sauvegarde.'))}</p>
+    ${i.problems?.length ? `<ul class="rg-sync-pb">${i.problems.map((p) => `<li>${esc(tr(SYNC_PROBLEM[p.kind]))}${p.detail ? ` <span>${esc(p.detail)}</span>` : ''}</li>`).join('')}</ul>` : ''}
+    ${i.gameDate ? `<p class="fineprint">${tr('Date de jeu')}${colon()} ${esc(longDate(i.gameDate))}</p>` : ''}`;
+}
+function bindSyncInfo() {
+  const b = $('#sync-help'), help = SYNC_HELP[lastSyncInfo?.hint];
+  if (b && help) b.onclick = help[2];
+}
+
+// ----- Il joue dans un autre emplacement que celui que LifeLegend suit (src/save/slots.js) : une carte le dit -----
+const slotLater = new Set();
+async function otherSlotNotice(slot, { again = false } = {}) {
+  if (!slot || (!again && slotLater.has(slot.path))) return;
+  while (document.querySelector('.ll-intro, .ll-news, .k-modal-back, .ll-update:not(.ll-slot)')) await new Promise((ok) => setTimeout(ok, 500));
+  document.querySelector('.ll-slot')?.remove();
+  const parts = (p) => String(p || '').split(/[\\/]+/), name = (p) => parts(p).pop();
+  // Le même nom dans deux dossiers (PES 2021 et Football Life, deux comptes) : le dossier du jeu les distingue.
+  const label = (p) => (name(slot.path) === name(slot.followed) ? `${name(p)} (${parts(p).slice(0, -1).filter((x) => x.toLowerCase() !== 'save').slice(-2).join(' › ')})` : name(p));
+  const box = document.createElement('aside');
+  box.className = 'll-update ll-slot';
+  box.setAttribute('aria-labelledby', 'll-slot-title');
+  box.innerHTML = `<button class="ll-update-x" type="button" data-later aria-label="${tr('Plus tard')}" title="${tr('Plus tard')}">${hi('xmark')}</button>
+    <p class="ll-update-eyebrow">${esc(tr('Autre emplacement'))}</p>
+    <h2 id="ll-slot-title">${esc(tr('Tu as sauvegardé dans {file}', { file: label(slot.path) }))}</h2>
+    <p class="ll-update-text">${esc(tr('{who} · {when}. LifeLegend suit {followed} : il ne voit pas ces matchs.', { who: [slot.player, slot.club].filter(Boolean).join(', ') || name(slot.path), when: whenText(slot.modified, true), followed: label(slot.followed) }))}</p>
+    <div class="ll-update-actions"><button class="btn primary" type="button" data-follow>${esc(tr('Suivre {file}', { file: name(slot.path) }))}</button><button class="btn" type="button" data-later>${tr('Plus tard')}</button></div>
+    <button class="ll-update-skip" type="button" data-mute>${esc(tr('Ne plus me prévenir pour cet emplacement'))}</button>`;
+  const close = () => { box.classList.add('out'); setTimeout(() => box.remove(), 200); };
+  box.querySelectorAll('[data-later]').forEach((b) => { b.onclick = () => { slotLater.add(slot.path); close(); }; });
+  box.querySelector('[data-mute]').onclick = () => {
+    close();
+    live.saveSettings({ slotMuted: [...new Set([...(settings.slotMuted || []), slot.path])] }).then((s) => { settings = s; }).catch(() => {});
+  };
+  box.querySelector('[data-follow]').onclick = async () => {
+    close();
+    try {
+      settings = await live.saveSettings({ savePath: slot.path, slotMuted: (settings.slotMuted || []).filter((p) => p !== slot.path) });
+      pendingSave = null;
+      if (current === 'settings') render();
+      doSync();
+    } catch (err) { toast(err.message, true); }
+  };
+  document.body.append(box);
+}
+
+function renderPage() {
   if (pressBox && (current !== 'national' || !pressNow())) closePressModal();
   if (infBox && current !== 'influence') closeInfModal();
   trackNewPosts();
   facesFollowCareer();
+  drawTabs();
+  const page = $('#page');
+  // Dossier et Influence : dessinés par Mails, avec ses styles.
+  page.className = current === 'dossier' || current === 'influence' ? `site site-mail site-${current}` : `site site-${current}`;
+  if (setupActive() && current !== 'settings') { renderSetup(page); paintShell(); return; }
+  const renderers = { national: renderNational, tribune: renderTribune, mail: renderMail, dossier: renderCareerSite, influence: renderCareerSite, huddle: renderHuddle, lifestyle: renderLifestyle, stats: renderStats, pantheon: renderPantheon, settings: renderSettings };
+  const later = renderers[current](page); // les réglages se dessinent en plusieurs temps
+  later?.catch?.((err) => renderCrash(err));
+  llEnter(page);
+  paintShell();
+  autoLsPop();
+}
+function drawTabs() {
   const tabs = $('#tabs');
   const unread = state?.mail?.filter((m) => m.unread).length || 0;
   const offers = (state?.agent?.view?.offers || []).length, readyEffects = (state?.influence?.effects || []).filter((e) => e.status === 'ready').length;
@@ -1647,15 +1845,6 @@ function render() {
     </button>`).join('');
   tabs.querySelectorAll('.tab').forEach((b) => { b.onclick = () => go(b.dataset.site); });
   paintTabs(tabs);
-  const page = $('#page');
-  // Dossier et Influence : dessinés par Mails, avec ses styles.
-  page.className = current === 'dossier' || current === 'influence' ? `site site-mail site-${current}` : `site site-${current}`;
-  if (setupActive() && current !== 'settings') { renderSetup(page); paintShell(); return; }
-  const renderers = { national: renderNational, tribune: renderTribune, mail: renderMail, dossier: renderCareerSite, influence: renderCareerSite, huddle: renderHuddle, lifestyle: renderLifestyle, stats: renderStats, pantheon: renderPantheon, settings: renderSettings };
-  renderers[current](page);
-  llEnter(page);
-  paintShell();
-  autoLsPop();
 }
 
 function editionPicker(editions) {
@@ -5740,6 +5929,77 @@ function dsRelation() {
     <p class="fineprint">${tr('Ce que tu dis de ton entraîneur, de tes coéquipiers et de ton club en conférence de presse, sur Kop et dans le Vestiaire compte : un rappel à l’ordre, puis une ambiance de plus en plus tendue. Le temps et un bon comportement apaisent les choses.')}</p>`;
 }
 
+// ----- Ce qu'ils pensent de toi (le carnet, src/world/notebook.js) -----
+// Une ligne par personne : son avis, et en l'ouvrant ce qui s'est vraiment passé entre vous. Les mêmes paliers que le moteur.
+const NB_LEVELS = [[75, 4], [57, 3], [47, 2], [28, 1], [0, 0]];
+const nbLevel = (p) => NB_LEVELS.find(([min]) => p.opinion >= min)[1];
+const NB_TONE = ['broken', 'tense', 'neutral', 'good', 'good'];
+const NB_VIEW = {
+  coach: ['Ne croit plus en toi', 'Attend mieux de toi', 'Se fait encore son avis', 'Te fait confiance', 'Compte sur toi'],
+  teammate: ['Froid avec toi', 'Garde ses distances', 'Pas d’avis tranché', 'Aime jouer avec toi', 'Un vrai allié'],
+  rival: ['Te prend de haut', 'Pas impressionné', 'Se méfie de toi', 'Te respecte', 'Te respecte beaucoup'],
+  fans: ['T’ont pris en grippe', 'Te critiquent', 'Attendent de voir', 'Sont derrière toi', 'T’adorent'],
+  other_fans: ['Ne te supportent plus', 'Ont une dent contre toi', 'Avis partagés', 'Gardent un bon souvenir', 'T’aiment toujours'],
+};
+const NB_ROLE = { coach: 'Entraîneur', former_coach: 'Ancien entraîneur', teammate: 'Coéquipier', former_teammate: 'Ancien coéquipier', rival: 'Rival', former_rival: 'Ancien rival', fans: 'Tes supporters', other_fans: 'Supporters adverses', former_fans: 'Supporters de ton ancien club' };
+const nbKind = (p) => ({ former_coach: 'coach', former_teammate: 'teammate', former_rival: 'rival' }[p.role] || p.role);
+const nbNote = (r) => Number(r).toLocaleString(locale(), { maximumFractionDigits: 1 });
+const nbQuote = (q) => (q ? ` <q>${esc(q)}</q>` : '');
+const NB_FACT = {
+  debut: () => tr('Ton premier match sous ses ordres'),
+  benched: (f) => esc(trn(f.n, '{n} match de suite sans être titulaire', '{n} matchs de suite sans être titulaire')),
+  trusted: (f) => esc(trn(f.n, '{n} match de suite titulaire', '{n} matchs de suite titulaire')),
+  objectives: (f) => tr({ all: 'Tes objectifs : tous atteints', most: 'Tes objectifs : presque tous atteints', some: 'Tes objectifs : quelques-uns atteints', none: 'Tes objectifs : aucun atteint' }[f.verdict]),
+  sent_off: () => tr('Ton carton rouge'),
+  conduct: (f, kind) => (kind === 'teammate' ? tr('Tes mots sur tes coéquipiers') : tr('Tes mots sur lui')) + nbQuote(f.quote),
+  rest_refused: () => tr('Tu as refusé le repos qu’il voulait te donner'),
+  top_match: (f) => esc(tr('Ton grand match (note {r})', { r: nbNote(f.rating) })),
+  bad_match: (f) => esc(tr('Ton match raté (note {r})', { r: nbNote(f.rating) })),
+  combo: (f) => esc(trn(f.given + f.got, '{n} but construit ensemble', '{n} buts construits ensemble')),
+  together: (f) => esc(tr('Matchs joués ensemble : {n} (victoires : {w})', { n: f.n, w: f.w })),
+  competing: (f) => esc(tr('Vise ta place. Titularisations récentes : {a} pour lui, {b} pour toi', { a: f.starts, b: f.his })),
+  took_place: () => tr('Tu as pris sa place de titulaire'),
+  lost_place: () => tr('A pris ta place de titulaire'),
+  let_down: () => tr('Expulsé dans un match que vous n’avez pas gagné'),
+  duel: (f) => tr({ me: 'Votre duel : avantage pour toi', him: 'Votre duel : avantage pour lui', even: 'Votre duel : à égalité' }[f.better]),
+  decisive: (f) => tr(f.result === 'win' ? 'Tu donnes la victoire' : 'Tu sauves un point'),
+  hat_trick: (f) => esc(trn(f.goals, '{n} but dans le même match', '{n} buts dans le même match')),
+  derby_goal: () => tr('Buteur dans le derby'),
+  promise_kept: (f) => tr('Promesse tenue') + nbQuote(f.quote),
+  promise_broken: (f) => tr('Promesse non tenue') + nbQuote(f.quote),
+  award: () => tr('T’ont élu joueur du mois'),
+  left: (f) => esc(tr('Ton départ. Matchs : {n}, buts : {g}', { n: f.apps, g: f.goals })),
+  scored_former: (f) => esc(trn(f.goals, '{n} but marqué contre eux depuis ton départ', '{n} buts marqués contre eux depuis ton départ')),
+  nemesis: (f) => esc(trn(f.goals, '{n} but marqué contre eux', '{n} buts marqués contre eux')),
+};
+const nbFacts = (p) => (p.facts || []).filter((f) => NB_FACT[f.kind]).sort((a, b) => b.on.localeCompare(a.on));
+function nbRow(p) {
+  const facts = nbFacts(p), kind = nbKind(p), level = nbLevel(p), diff = p.opinion - (p.before ?? p.opinion);
+  const role = tr(p.role === 'other_fans' && p.former ? NB_ROLE.former_fans : NB_ROLE[p.role]);
+  const fans = kind === 'fans' || kind === 'other_fans';
+  const initials = esc(hdInitials(p.name));
+  const face = fans ? `<span class="nb-face crest">${crestHtml(p.club || p.name)}</span>` : `<span class="nb-face">${kind === 'coach' ? coachFaceIn(p.name, initials) : faceIn(p.name, initials)}</span>`;
+  const trend = Math.abs(diff) >= 3 ? `<em class="nb-trend ${diff > 0 ? 'up' : 'down'}">${tr(diff > 0 ? 'en hausse' : 'en baisse')}</em>` : '';
+  const when = (f) => fmtDate(f.on, { ...(f.kind === 'award' ? {} : { day: 'numeric' }), month: 'short', year: 'numeric' }); // le joueur du mois : le mois seulement
+  const line = (f) => `<li><time>${esc(when(f))}</time><span>${NB_FACT[f.kind](f, kind)}${f.m ? ` <small>${esc(`${f.m.home} ${f.m.score ? f.m.score.join('-') : '–'} ${f.m.away}`)}</small>` : ''}</span></li>`;
+  const open = (view.nbOpen ||= new Set()).has(p.key);
+  return `<details class="nb-row" data-nb="${esc(p.key)}"${open ? ' open' : ''}><summary>${face}<span class="nb-who"><b>${esc(p.name)}</b><small>${esc(role)}${p.role === 'former_teammate' && p.club ? ` · ${esc(p.club)}` : ''}</small></span>${trend}<span class="ds-rel-pill ${NB_TONE[level]}">${tr(NB_VIEW[kind][level])}</span></summary>
+    ${facts.length ? `<ul class="nb-facts">${facts.map(line).join('')}</ul>` : `<p class="nb-none">${tr('Rien de marquant entre vous pour l’instant.')}</p>`}</details>`;
+}
+const NB_SHOWN = 8;
+function nbSection() {
+  const people = Object.values(state.notebook?.people || {});
+  if (!people.length) return `<p class="fineprint">${tr('Le carnet se remplit à ta prochaine synchronisation, avec les matchs déjà joués cette saison.')}</p>`;
+  const order = { coach: 0, fans: 1, rival: 2, teammate: 3, former_coach: 4, former_teammate: 4, other_fans: 4, former_rival: 5 };
+  // Ceux qui ont quelque chose à dire ; dans chaque groupe, les avis les plus tranchés d'abord.
+  const list = people.filter((p) => ['coach', 'fans'].includes(p.role) || nbFacts(p).length)
+    .sort((a, b) => order[a.role] - order[b.role] || Math.abs(b.opinion - 50) - Math.abs(a.opinion - 50) || a.name.localeCompare(b.name));
+  const shown = view.nbAll ? list : list.slice(0, NB_SHOWN);
+  return `<div class="nb">${shown.map(nbRow).join('')}</div>
+    ${list.length > NB_SHOWN ? `<button type="button" class="dc-btn nb-more" data-nball>${view.nbAll ? tr('Afficher moins') : esc(tr('Voir tout le monde ({n})', { n: list.length }))}</button>` : ''}
+    <p class="fineprint">${tr('Chacun se fait son avis d’après tes vrais matchs et ce que tu dis. Avec le temps, les vieux souvenirs comptent moins. Kop, les mails et le Vestiaire en tiennent compte.')}</p>`;
+}
+
 function dsSponsor() {
   const sp = state.sponsor, o = sp?.deal || sp?.offer;
   const head = `<div class="ib-sec"><i class="${o ? 'open' : ''}"></i><span class="ib-eyebrow">${tr('Équipementier')}</span></div>`;
@@ -5899,12 +6159,12 @@ function dossierPage() {
       ${dcGroup(tr('Où demander ton transfert'), askable.map((c) => clubRow('ask', c, { end: c.chance != null ? pct(c.chance) : '' })))}
       ${dcGroup(tr('Équipementier'), [spOne ? dcRow({ key: 'sp', media: spMedia, name: spOne.brand, sub: state.sponsor?.deal ? tr('Contrat signé') : tr('Offre en attente'), go: 'dc-sponsor' }) : dcRow({ key: 'sp', media: '–', name: tr('Pas encore de contrat'), go: 'dc-sponsor', dim: true })])}
       ${dcGroup(tr('Objectifs'), [dcRow({ key: 'goals', media: hi('flag'), name: tr('Tes objectifs'), sub: [state.objectives?.season, state.objectives?.comeback].filter(Boolean).length ? tr(OBJ_TITLE[(state.objectives.comeback || state.objectives.season).kind]) : tr('Aucun pour l’instant'), go: 'dc-goals' })])}
-      ${dcGroup(tr('Relation avec le club'), [dcRow({ key: 'rel', media: hi('user'), name: tr('Ton entraîneur et tes coéquipiers'), sub: tr(REL_LABEL[dsRelationState().coach]), go: 'dc-relation' })])}
+      ${dcGroup(tr('Relation avec le club'), [dcRow({ key: 'rel', media: hi('user'), name: tr('Ton entraîneur et tes coéquipiers'), sub: tr(REL_LABEL[dsRelationState().coach]), go: 'dc-relation' }), dcRow({ key: 'people', media: hi('user'), name: tr('Ce qu’ils pensent de toi'), sub: tr('Entraîneur, coéquipiers, supporters'), go: 'dc-people' })])}
       ${dcGroup(tr('Agent'), [dcRow({ key: 'agent', media: fbInitials(a.name), name: a.name, sub: a.agency || '', go: 'dc-agent' })])}
       ${dcGroup(tr('Ton parcours'), seasons.map((x) => dcRow({ key: `season:${x.season}`, media: crestHtml(x.club), name: x.club, sub: x.season, go: 'dc-path' })))}
       <p class="dc-none" id="dc-none">${tr('Rien ne correspond.')}</p>
       <div class="dc-side-foot"><button class="dc-back" data-smback>${hi('back')}Mails</button></div></aside>`;
-  const tabs = [['dc-over', tr('Aperçu')], ['dc-contract', tr('Contrat')], ['dc-transfer', tr('Transfert')], ['dc-sponsor', tr('Équipementier')], ['dc-goals', tr('Objectifs')], ['dc-relation', tr('Relation')], ['dc-agent', tr('Agent')], ['dc-path', tr('Parcours')]];
+  const tabs = [['dc-over', tr('Aperçu')], ['dc-contract', tr('Contrat')], ['dc-transfer', tr('Transfert')], ['dc-sponsor', tr('Équipementier')], ['dc-goals', tr('Objectifs')], ['dc-relation', tr('Relation')], ['dc-people', tr('Leur avis')], ['dc-agent', tr('Agent')], ['dc-path', tr('Parcours')]];
   return `<div class="ds dc${view.dsRingFrom !== undefined ? ' ds-just' : ''}">${side}
     <div class="dc-main">${head}
       <nav class="dc-tabs" aria-label="${tr('Sommaire')}">${tabs.map(([id, l], k) => `<button type="button" class="${k ? '' : 'on'}" data-dctab="${id}">${esc(l)}</button>`).join('')}</nav>
@@ -5915,6 +6175,7 @@ function dossierPage() {
         <section class="dc-sec" id="dc-sponsor">${dsSponsor()}</section>
         <section class="dc-sec" id="dc-goals"><p class="dc-label">${tr('Tes objectifs')}</p>${dsGoals()}</section>
         <section class="dc-sec" id="dc-relation"><p class="dc-label">${tr('Relation avec le club')}</p>${dsRelation()}</section>
+        <section class="dc-sec" id="dc-people"><p class="dc-label">${tr('Ce qu’ils pensent de toi')}</p>${nbSection()}</section>
         <div class="ds-foot"><div id="dc-agent" class="dc-anchor">${note}</div><div id="dc-path" class="dc-anchor">${path}</div></div>
       </div>
     </div>
@@ -6002,6 +6263,9 @@ function bindDossier(page) {
   root.querySelectorAll('[data-h]').forEach((el) => { el.style.height = `${el.dataset.h}%`; });
   root.querySelectorAll('.dc-axis [data-b]').forEach((el) => { el.style.bottom = `${el.dataset.b}%`; });
   bindDossierSheet(page, root);
+  root.querySelectorAll('[data-nb]').forEach((d) => { d.ontoggle = () => { const s = (view.nbOpen ||= new Set()); if (d.open) s.add(d.dataset.nb); else s.delete(d.dataset.nb); }; });
+  const nbAll = root.querySelector('[data-nball]');
+  if (nbAll) nbAll.onclick = () => { view.nbAll = !view.nbAll; dsRedraw(); };
   // Une autre attitude : l'estimation glisse de l'ancienne valeur à la nouvelle.
   const ring = root.querySelector('.ds-ring');
   const from = view.dsRingFrom, to = state.agent.view.extension;
@@ -8399,7 +8663,7 @@ function scLeagueCard(s, d, cls) {
   const best = (d?.comps?.find((c) => c.main)?.best || []).map((x, k) => ({ name: x[0], value: x[3], crest: skName(d, x[1]), me: scIsMe(x[0]), rank: k + 1 }));
   if (!scorers.length && !best.length) return '';
   return scCard(esc(gzShort(s.league.name)), `<div class="sc-bars-grid two">${scRankBars(tr('Buteurs'), scorers)}${scRankBars(tr('Note moyenne'), best, sfRating)}</div>
-    ${best.length ? `<p class="sc-fine">${tr('Note moyenne des matchs d’au moins 45 minutes, d’après les notes du jeu.')}</p>` : ''}`, { cls });
+    ${best.length ? `<p class="sc-fine">${tr('Note moyenne des matchs d’au moins 45 minutes, d’après les notes du jeu.')}</p>` : ''}${state.race?.started ? scMore(tr('Voir la course aux récompenses'), 'ptab', 'race') : ''}`, { cls });
 }
 
 // Le comparateur : lui contre un joueur des grandes compétitions ou des siennes (scores.pstats), la saison côte à côte,
@@ -8461,6 +8725,80 @@ function scRivalTab(d) {
 }
 
 // ----- Rubrique Joueur : l'aperçu, ses matchs, ses capacités, sa carrière, sa notoriété -----
+// ----- La course aux trophées de son championnat (src/world/awardRace.js) : une carte par trophée, sa place au fil des
+// journées, l'équipe type de la saison, les saisons d'avant et le footballeur de l'année du jeu. -----
+const RACE_NAME = { bestPlayer: 'Meilleur joueur', topScorer: 'Meilleur buteur', topAssists: 'Meilleur passeur', bestKeeper: 'Meilleur gardien' };
+const RACE_NEWS = {
+  lead: 'Tu prends la tête de la course « {award} ».', lost: 'Tu perds la tête de la course « {award} ».', level: 'Tu rejoins le premier dans la course « {award} ».', podium: 'Te voilà dans les trois premiers de la course « {award} ».',
+  close: 'Tu reviens tout près du premier dans la course « {award} ».', sprint: 'La saison se termine et tu es toujours dans la course « {award} ».',
+};
+const raceNewsText = (n) => tr(RACE_NEWS[n.kind], { award: tr(RACE_NAME[n.trophy]) });
+const raceIsAvg = (t) => t === 'bestPlayer' || t === 'bestKeeper';
+const raceVal = (t, v) => (raceIsAvg(t) ? Number(v).toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v));
+const raceUnit = (t, v) => (raceIsAvg(t) ? tr('{n} de moyenne', { n: raceVal(t, v) }) : t === 'topScorer' ? trn(v, '{n} but', '{n} buts') : trn(v, '{n} passe D.', '{n} passes D.'));
+// Où il en est, en une phrase ; ce qu'il lui faut, en une autre.
+function raceLines(r, t, won) {
+  const s = r.trophies[t], me = s.me, name = (x) => x?.name || tr('Joueur inconnu');
+  if (r.over) return [won ? tr('Ce trophée est à toi.') : s.top[0] ? tr('{name} l’emporte.', { name: name(s.top[0]) }) : ''];
+  const out = [];
+  if (!me) {
+    if (!raceIsAvg(t)) out.push(t === 'topScorer' ? tr('Pas encore de but en championnat.') : tr('Pas encore de passe décisive en championnat.'));
+    else if (r.rated + r.left < r.need) out.push(tr('Tu as trop peu joué pour l’avoir cette saison.'));
+  } else if (s.first) {
+    const second = s.top[1];
+    if (second) out.push(s.lead ? tr('Tu as {n} d’avance sur {name}.', { n: raceIsAvg(t) ? raceVal(t, s.lead) : raceUnit(t, s.lead), name: name(second) }) : tr('Tu es à égalité avec {name}, mais tu passes devant.', { name: name(second) }));
+  } else if (s.gap) {
+    out.push(tr('Il te manque {n} pour rejoindre {name}.', { n: raceIsAvg(t) ? raceVal(t, s.gap) : raceUnit(t, s.gap), name: name(s.top[0]) }));
+    if (s.chase) out.push(trn(s.chase.matches, 'Avec {avg} à ton prochain match, tu passes devant s’il ne bouge pas.', 'Avec {avg} de moyenne sur tes {n} prochains matchs, tu passes devant s’il ne bouge pas.', { avg: sfRating(s.chase.avg) }));
+  } else out.push(tr('Tu es à égalité avec {name}, qui passe devant.', { name: name(s.top[0]) }));
+  if (raceIsAvg(t) && r.missing > 0 && r.rated + r.left >= r.need) out.push(tr('Pour l’avoir, il faut {need} matchs d’au moins 45 minutes : tu en as {n}.', { need: r.need, n: r.rated }));
+  return out;
+}
+function raceRow(t, x) {
+  return `<div class="sc-rank-row${x.me ? ' me' : ''}"><i class="sc-race-r">${x.rank}</i>${scFace(x.name, x.club, 32)}<span><b>${esc(x.name || tr('Joueur inconnu'))}</b><small>${esc(x.club || '')}</small></span><em>${esc(raceVal(t, x.value))}</em></div>`;
+}
+function raceCard(r, t, cls, won) {
+  const s = r.trophies[t], me = s.me;
+  const place = me ? `<b>${ordinal(me.rank)}</b><span>${s.level ? `${tr('ex æquo')} · ` : ''}${esc(raceUnit(t, me.value))}</span>` : `<b>—</b><span>${tr('Pas classé')}</span>`;
+  return scCard(tr(RACE_NAME[t]), `${scShotBtn()}<div class="sc-race-me${s.first ? ' top' : ''}">${place}</div>
+    <div class="sc-race-say">${raceLines(r, t, won).filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
+    <div class="sc-race-l">${s.top.map((x) => raceRow(t, x)).join('')}${me && !s.top.some((x) => x.me) ? `<div class="far">${raceRow(t, me)}</div>` : ''}</div>`, { cls: `sc-race ${cls}` });
+}
+function scRaceTab(d) {
+  const r = state.race, s = state.snapshot, past = Object.entries(state.awards?.seasons || {}).filter(([k]) => !(r?.over && k === r.season)).sort(([a], [b]) => b.localeCompare(a));
+  const series = {};
+  const cards = [];
+  if (!r) cards.push(scCard(tr('Récompenses'), scEmpty(tr('Pas encore de course'), tr('Elle arrive avec ta prochaine synchro : meilleur joueur, meilleur buteur et meilleur passeur de ton championnat, journée après journée.')), { cls: 'c12' }));
+  else if (!r.started) cards.push(scCard(tr('Récompenses'), scEmpty(tr('La course commence bientôt'), tr('Elle démarre après {n} journées de championnat : avant, les classements ne veulent pas dire grand-chose.', { n: 5 })), { cls: 'c12' }));
+  else {
+    const won = r.over ? state.awards?.seasons?.[r.season]?.won || [] : [];
+    const xi = r.xi && (r.over ? won.includes('xi') : r.xi.in);
+    const left = r.over ? tr('Saison finie') : trn(r.left, '{n} match à jouer', '{n} matchs à jouer');
+    cards.push(`<section class="sc-card c12 sc-race-top">${skLogo(r.league, 40)}<div><h3>${esc(gzShort(r.league))} · ${esc(r.season || '')}</h3><p>${esc(tr('{done} journées sur {total}', { done: r.done, total: r.total }))} · ${esc(left)}</p></div>${r.news ? `<p class="sc-race-new">${esc(raceNewsText(r.news))}</p>` : ''}</section>`);
+    r.order.forEach((t) => cards.push(raceCard(r, t, r.order.length === 3 ? 'c4' : 'c6', won.includes(t))));
+    // Sa place au fil des journées : la 1re en haut.
+    const cur = r.order.includes(view.scRace) ? view.scRace : r.best;
+    const last = r.path.at(-1), now = r.trophies[cur].me?.rank;
+    const path = [...r.path.map((x) => ({ date: x.date, rank: x[cur], label: roundLabel(x.round) })), ...(now && last && last[cur] !== now ? [{ date: s.gameDate, rank: now, label: tr('Aujourd’hui') }] : [])].filter((x) => x.rank);
+    const worst = Math.max(2, ...path.map((x) => x.rank)), ticks = [...new Set([1, Math.round((1 + worst) / 2), worst])].map((x) => -x);
+    const pts = path.map((x) => ({ date: x.date, value: -x.rank, valueText: ordinal(x.rank), label: x.label, sub: fmtDate(x.date, { day: 'numeric', month: 'long', year: 'numeric' }) }));
+    series['sfa-race'] = pts;
+    cards.push(scCard(tr('Ta place, journée après journée'), `<div class="sc-pad">${sfLineChart('sfa-race', pts, { min: -worst - Math.max(0.5, worst * 0.06), max: -1 + Math.max(0.5, worst * 0.06), ticks, tick: (v) => ordinal(-v), fmt: (v) => ordinal(-v), label: tr('Ta place, journée après journée'), empty: tr('La courbe se dessine dès que tu es classé.'), W: 540, H: 200 })}</div>`, { cls: 'c8', end: scPills(r.order.map((t) => [t, tr(RACE_NAME[t])]), cur, 'race') }));
+    cards.push(scCard(tr('Équipe type de la saison'), r.xi ? `<div class="sc-race-me${xi ? ' top' : ''}"><b>${ordinal(r.xi.rank)}</b><span>${tr(RIVAL_LINE[r.xi.line] || 'Joueur')}</span></div>
+      <div class="sc-race-say"><p>${esc(r.over ? (xi ? tr('Tu es dans l’équipe type de la saison.') : tr('Tu n’es pas dans l’équipe type de la saison.')) : xi ? tr('Si la saison finissait ce soir, tu serais dedans.') : trn(r.xi.slots, 'Il y a {n} place à ton poste, donnée à la meilleure note moyenne.', 'Il y a {n} places à ton poste, données aux meilleures notes moyennes.'))}</p></div>` : scEmpty(tr('Pas classé'), tr('Il faut quelques matchs d’au moins 45 minutes.')), { cls: 'c4' }));
+  }
+  // Les trophées des saisons d'avant, gagnés ou non.
+  if (past.length) {
+    const cell = (x, v) => (x?.name ? `<td class="${x.me ? 'me' : ''}"><b>${esc(x.name)}</b><small>${esc([x.club, v].filter(Boolean).join(' · '))}</small></td>` : '<td>—</td>');
+    cards.push(scCard(tr('Les saisons d’avant'), `<table class="sc-t sc-race-past"><thead><tr><th>${tr('Saison')}</th><th>${tr('Meilleur joueur')}</th><th>${tr('Meilleur buteur')}</th><th>${tr('Meilleur passeur')}</th></tr></thead><tbody>${past.map(([k, a]) => `<tr><td><b>${esc(k)}</b><small>${esc(gzShort(a.competition || ''))}</small></td>${cell(a.bestPlayer, a.bestPlayer?.avg != null ? raceVal('bestPlayer', a.bestPlayer.avg) : '')}${cell(a.topScorer, a.topScorer?.goals != null ? trn(a.topScorer.goals, '{n} but', '{n} buts') : '')}${cell(a.topAssists, a.topAssists?.assists != null ? trn(a.topAssists.assists, '{n} passe D.', '{n} passes D.') : '')}</tr>`).join('')}</tbody></table>`, { cls: 'c12' }));
+  }
+  // Le prix du jeu, tous championnats : le jeu ne donne que son podium, une fois voté.
+  const year = (d?.poty || []).find((y) => y.podium?.[0]?.[0]);
+  cards.push(scCard(tr('Footballeur de l’année'), `${year ? `<div class="sc-race-l three">${year.podium.filter((x) => x[0]).map(([n, ref, pts, mine], i) => `<div class="sc-rank-row${mine ? ' me' : ''}"><i class="sc-race-r">${i + 1}</i>${scFace(n, skName(d, ref), 32)}<span><b>${esc(n)}</b><small>${esc(skName(d, ref))}</small></span><em>${esc(tr('{n} pts', { n: pts }))}</em></div>`).join('')}</div>` : ''}
+    <p class="sc-fine">${tr('Le prix du jeu, tous championnats confondus. Le jeu n’annonce que son podium, une fois par an : il n’y a pas de course à suivre en cours de saison.')}</p>`, { cls: 'c12', end: year ? `<small>${esc(String(year.year))}</small>` : '' }));
+  return { html: `<div class="sc-grid-player">${cards.join('')}</div><p class="sc-fine">${tr('D’après les matchs de ta sauvegarde, avec les règles des trophées de fin de saison : note moyenne des matchs d’au moins 45 minutes ; à égalité de buts, les passes décisives départagent.')}</p>`, series };
+}
+
 function scPlayer(d) {
   const s = state.snapshot, p = s.player, prof = p.profile || {};
   const clubs = seasonClubs(s), past = clubs.filter((c) => c.past), several = past.length > 0;
@@ -8477,7 +8815,7 @@ function scPlayer(d) {
   const splitGames = several && firstGameHere > 0 ? { index: firstGameHere, label: `→ ${s.club.name}` } : null;
   const motm = s.fixtures.filter((f) => f.played && f.motm?.name === p.name).length;
   const comps = [...new Set(s.fixtures.map((f) => f.competition).filter(Boolean))];
-  const tabs = [['over', tr('Aperçu')], ['matches', tr('Matchs')], ['skills', tr('Capacités')], ['career', tr('Carrière')], ['fame', tr('Notoriété')], ['rival', tr('Rival')], ['compare', tr('Comparer')]];
+  const tabs = [['over', tr('Aperçu')], ['matches', tr('Matchs')], ['skills', tr('Capacités')], ['career', tr('Carrière')], ['fame', tr('Notoriété')], ['race', tr('Récompenses')], ['rival', tr('Rival')], ['compare', tr('Comparer')]];
   const tab = tabs.some(([k]) => k === view.scPlayerTab) ? view.scPlayerTab : 'over';
   const fl = view.sfFilter || 'all';
   const head = `<header class="sc-head sc-head-player"><p class="sc-crumb"><button data-sk="sec" data-v="scores">${tr('Scores')}</button>${sfi('next')}<b>${tr('Joueur')}</b></p>${d ? `<div class="sc-find">${sfi('search')}<input id="sc-find" type="search" placeholder="${tr('Chercher un joueur')}" autocomplete="off" aria-label="${tr('Chercher un joueur')}"><div class="sc-find-pop hidden" id="sc-find-pop"></div></div>` : ''}<span class="sc-tag sc-tag-season">${sfi('matches')}${esc(tr('saison {season}', { season: s.season || '' }))}</span>${scTabs(tabs, tab, 'ptab')}</header>`;
@@ -8565,6 +8903,10 @@ function scPlayer(d) {
     const race = s.scorerRace;
     body = `${reviewCard()}${scCard(tr('Par compétition'), `<div class="sc-pad"><table class="data"><thead><tr><th></th>${['MJ', 'Tit.', 'Min', 'B', 'PD', 'Note'].map((x) => `<th class="num">${tr(x)}</th>`).join('')}</tr></thead><tbody>${compRows}</tbody></table>
       <p class="sc-fine">${tr('Course au titre de meilleur buteur')}${colon()} ${race.myRank ? trn(race.myGoals, '{rank} avec {n} but', '{rank} avec {n} buts', { rank: ordinal(race.myRank) }) : tr('pas encore classé')} · ${tr('leader')}${colon()} ${trn(race.leaderGoals, '{n} but', '{n} buts')}${race.leaderTeam ? ` (${esc(race.leaderTeam)})` : ''}.</p></div>`)}${nationalCard(s)}${careerCard(s)}`;
+  } else if (tab === 'race') {
+    const race = scRaceTab(d);
+    body = race.html;
+    Object.assign(series, race.series);
   } else if (tab === 'rival') {
     body = scRivalTab(d);
   } else if (tab === 'compare') {
@@ -8705,6 +9047,7 @@ function renderStats(page) {
       case 'mpill': view.scPill = v; render(); break;
       case 'comp': toTop(() => { view.skSec = 'comps'; view.skComp = Number(v); view.skCompTab = null; view.skRound = null; view.scPick = undefined; view.scPill = null; }); break;
       case 'ctab': view.skCompTab = v; view.scY = 0; render(); break;
+      case 'race': view.scRace = v; render(); break;
       case 'ptab': view.scPlayerTab = v; view.scY = 0; render(); break;
       case 'round': view.skRound = Number(v); view.scPick = undefined; render(); break;
       case 'team': toTop(() => { view.skSec = 'teams'; view.skTeam = Number(v); view.skTeamTab = b.dataset.tab || null; }); break;
@@ -8776,6 +9119,7 @@ function csDetail(p) {
 
 function renderPantheon(page) {
   const s = state?.snapshot;
+  if (s && view.ptAlbum) { renderAlbum(page); return; }
   if (!s) { page.innerHTML = empty(tr('Pas encore de page'), tr('Synchronise ta sauvegarde : Panthéon ouvrira sa page.')); return; }
   const p = s.player, prof = p.profile || {}, club = s.club.name;
   const posName = (code) => { const i = POS_CODES.indexOf(code); return i >= 0 ? tr(INF_POS[i]) : code; };
@@ -8879,11 +9223,10 @@ function renderPantheon(page) {
   // ----- Le palmarès : chaque titre avec ses saisons, puis les distinctions individuelles -----
   const titles = {};
   for (const x of seasons) for (const t of x.trophies || []) (titles[t.competition] ||= []).push(x.season);
-  const AWARD_LABEL = { bestPlayer: 'Meilleur joueur de la saison', topScorer: 'Meilleur buteur', topAssists: 'Meilleur passeur', bestKeeper: 'Meilleur gardien', xi: 'Équipe type de la saison' };
   const aw = state.awards || {};
   const rounds = {};
   for (const r of aw.rounds || []) (rounds[`${r.competition} ${r.season}`] ||= []).push(r);
-  const distinctions = [...Object.entries(aw.seasons || {}).flatMap(([season, x]) => (x.won || []).map((k) => [tr(AWARD_LABEL[k]), `${x.competition} ${season}`])),
+  const distinctions = [...Object.entries(aw.seasons || {}).flatMap(([season, x]) => (x.won || []).map((k) => [tr(PT_AWARD[k]), `${x.competition} ${season}`])),
     ...Object.entries(rounds).flatMap(([where, rs]) => [
       ...(rs.some((r) => r.inTeam) ? [[tr('Équipe type de la journée'), `${where} : ${rs.filter((r) => r.inTeam).map((r) => roundLabel(r.round)).join(', ')}`]] : []),
       ...(rs.some((r) => r.best) ? [[tr('Joueur de la journée'), `${where} : ${rs.filter((r) => r.best).map((r) => roundLabel(r.round)).join(', ')}`]] : [])])];
@@ -8894,12 +9237,12 @@ function renderPantheon(page) {
   const endCard = ptEndCard(state.retirement && state.retirement.status !== 'back' ? state.retirement : null, seasons, date);
 
   // ----- Les onglets et le pied de page -----
-  const sections = [['pt-top', 'Profil'], ...(nextChapters.length ? [['pt-bio', 'Biographie']] : []), ['pt-stats', 'Statistiques'], ...(records.length ? [['pt-records', 'Records']] : []), ...(cs ? [['pt-score', 'Score']] : []), ['pt-ach', 'Succès'], ['pt-honours', 'Palmarès'], ['pt-end', 'Fin de carrière']];
+  const sections = [['pt-top', 'Profil'], ...(nextChapters.length ? [['pt-bio', 'Biographie']] : []), ['pt-album', 'Album'], ['pt-stats', 'Statistiques'], ...(records.length ? [['pt-records', 'Records']] : []), ...(cs ? [['pt-score', 'Score']] : []), ['pt-ach', 'Succès'], ['pt-honours', 'Palmarès'], ['pt-end', 'Fin de carrière']];
   const tabs = `<nav class="pt-tabs" aria-label="${tr('Sommaire')}">${sections.map(([id, t], k) => `<button class="${k ? '' : 'on'}" data-ptgo="${id}">${esc(tr(t))}</button>`).join('')}</nav>`;
   const foot = `<footer class="pt-foot"><div class="pt-foot-in"><div class="pt-foot-about"><b>Panthéon</b>${chapters.length ? `<p>${tr('Dernière modification de cette page : {date}.', { date: esc(date(chapters.at(-1).gameDate)) })}</p>` : ''}<p>${tr('Panthéon est l’encyclopédie fictive de LifeLegend : la biographie est écrite par l’IA à partir de ta sauvegarde et de l’histoire que tu lui donnes.')}</p></div>
     <nav><h4>${tr('Sur cette page')}</h4>${sections.map(([id, t]) => `<a data-ptgo="${id}">${esc(tr(t))}</a>`).join('')}</nav>
     <nav><h4>${tr('Sur LifeLegend')}</h4><a data-ptsite="national">La Transversale</a><a data-ptsite="tribune">Kop</a><a data-ptsite="mail">Mails</a><a data-ptsite="stats">Scoreline</a></nav></div></footer>`;
-  page.innerHTML = `<div class="pt">${hero}${tabs}<div class="pt-body">${factsCard}${bioCard}${statsCard}${recordsCard}${scoreCard}${achCard}${honoursCard}${endCard}</div>${foot}<button class="pt-up" id="pt-up" aria-label="${tr('Retour en haut')}" title="${tr('Retour en haut')}">${sfi('up')}</button></div>`;
+  page.innerHTML = `<div class="pt">${hero}${tabs}<div class="pt-body">${factsCard}${bioCard}${alCard()}${statsCard}${recordsCard}${scoreCard}${achCard}${honoursCard}${endCard}</div>${foot}<button class="pt-up" id="pt-up" aria-label="${tr('Retour en haut')}" title="${tr('Retour en haut')}">${sfi('up')}</button></div>`;
 
   ptPaintColors();
   page.querySelectorAll('.pt-ach-bar [data-w], .pt-cs-bar [data-w]').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
@@ -8907,6 +9250,7 @@ function renderPantheon(page) {
   page.querySelector('#pt-up').onclick = toTop;
   page.querySelectorAll('[data-ptgo]').forEach((a) => { a.onclick = () => { ptPinned = a.dataset.ptgo; if (ptPinned === 'pt-top') toTop(); else document.getElementById(ptPinned)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); ptArrived = false; ptScrollSpy(); }; });
   page.querySelectorAll('[data-ptbio]').forEach((a) => { a.onclick = () => openSettings('rg-mebio'); });
+  page.querySelectorAll('[data-alopen]').forEach((b) => { b.onclick = () => openAlbum(b.dataset.alopen); });
   bindPtEnd(page);
   page.querySelectorAll('[data-ptsite]').forEach((a) => { a.onclick = () => go(a.dataset.ptsite); });
   page.querySelectorAll('[data-ptcomp]').forEach((b) => { b.onclick = () => { view.ptComp = b.dataset.ptcomp; renderPantheon(page); }; });
@@ -8930,6 +9274,244 @@ function ptStatementDraft(seasons) {
     tr('Le football m’a tout donné. À bientôt au stade.'),
   ].join('\n\n');
 }
+// ---------- L'album (Panthéon) ----------
+// Une saison, ou toute la carrière, en pages A4 couchées (src/world/album.js calcule tout, sans IA). Les mêmes pages
+// servent à l'écran, en image et en PDF : tout y est mesuré par rapport à la largeur de la feuille (cqw), et le texte
+// d'une page trop pleine rapetisse un peu (alFit). Les feuilles restent blanches dans les deux thèmes, comme du papier.
+let alData = null, alStamp = '', alLoading = false;
+const AL_MOMENT = {
+  debut: 'Premier match en carrière', debut_club: 'Premier match avec {club}', opener: 'Premier match de la saison',
+  first_goal: 'Premier but en carrière', first_goal_club: 'Premier but avec {club}', first_goal_season: 'Premier but de la saison',
+  first_assist: 'Première passe décisive en carrière', hat_trick: 'Triplé', brace: 'Doublé', poker: '{n} buts dans le match', assists_3: '{n} passes décisives dans le match',
+  winner: 'But décisif', derby_goal: 'But dans le derby', motm: 'Homme du match', top_match: 'Grand match', big_win: 'Large victoire', goal: 'Buteur', assist: 'Passeur décisif',
+  fans_month: 'Joueur du mois des supporters', promotion: 'Montée', first_cap: 'Première sélection', nt_goal: 'But en sélection',
+};
+const AL_STEP = { apps: '{n} matchs en carrière', goals: '{n} buts en carrière', assists: '{n} passes décisives en carrière' };
+const PT_AWARD = { bestPlayer: 'Meilleur joueur de la saison', topScorer: 'Meilleur buteur', topAssists: 'Meilleur passeur', bestKeeper: 'Meilleur gardien', xi: 'Équipe type de la saison' };
+
+// Les albums à ouvrir : un par saison jouée, de la plus récente à la plus ancienne.
+function alList(s = state) {
+  const by = new Map();
+  for (const x of Object.values(s?.seasons || {}).sort((a, b) => String(a.lastGameDate).localeCompare(String(b.lastGameDate)))) {
+    if (!x?.season || !x.stats?.apps) continue;
+    const g = by.get(x.season) || { key: String(x.season), clubs: [], apps: 0, goals: 0 };
+    if (!g.clubs.includes(x.club)) g.clubs.push(x.club);
+    g.apps += x.stats.apps; g.goals += x.stats.goals || 0; g.complete = Boolean(x.complete);
+    by.set(x.season, g);
+  }
+  return [...by.values()].reverse();
+}
+const alDone = (s) => alList(s).filter((x) => x.complete).map((x) => x.key);
+const alRetired = () => state?.retirement?.status === 'done';
+// Celui de la carrière n'apprend rien de plus tant qu'il n'y a qu'une saison, sauf à la retraite.
+const alHasCareer = (list) => list.length > 1 || (list.length && alRetired());
+function openAlbum(key) { go('pantheon'); view.ptAlbum = key; viewScrollTo(0); render(); }
+
+// Les couleurs du club sur la feuille : le fond, l'encre dessus, et une teinte lisible sur le blanc.
+// L'encre sur la couleur du club : blanche tant qu'elle se lit bien (un rouge), noire sur une couleur claire (un turquoise).
+const alInk = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => { const x = parseInt(hex.slice(i, i + 2), 16) / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 1.05 / (l + 0.05) >= 3.2 ? '#ffffff' : '#141414';
+};
+function alPaint(root, club) {
+  const c = (club && clubColors(club)?.primary) || '#2b2e38';
+  root.style.setProperty('--al-c', c);
+  root.style.setProperty('--al-on', alInk(c));
+  root.style.setProperty('--al-a', fbAccent(c));
+}
+function alPaintAll() {
+  document.querySelectorAll('[data-alclub]').forEach((el) => alPaint(el, el.dataset.alclub));
+}
+
+const alYears = (keys) => { const a = String(keys[0] || '').split('-')[0], b = String(keys.at(-1) || '').split('-').at(-1); return a === b ? a : `${a}-${b}`; };
+function alCard() {
+  const list = alList();
+  const tile = (key, title, clubs, line, note) => `<button type="button" class="al-tile" data-alopen="${esc(key)}" data-alclub="${esc(clubs.at(-1))}"><span class="al-tile-c"><b>${esc(title)}</b>${crestHtml(clubs.at(-1))}</span><span class="al-tile-t"><b>${esc(clubs.join(' · '))}</b><small>${esc(line)}</small><em>${esc(note)}</em></span></button>`;
+  const line = (x) => `${trn(x.apps, '{n} match', '{n} matchs')} · ${trn(x.goals, '{n} but', '{n} buts')}`;
+  const all = { apps: list.reduce((n, x) => n + x.apps, 0), goals: list.reduce((n, x) => n + x.goals, 0) };
+  const tiles = [...(alHasCareer(list) ? [tile('career', alYears(list.map((x) => x.key).reverse()), [...new Set([...list].reverse().flatMap((x) => x.clubs))].slice(-3), line(all), tr('Toute la carrière'))] : []),
+    ...list.map((x) => tile(x.key, x.key, x.clubs, line(x), x.complete ? tr('Saison terminée') : tr('Saison en cours')))];
+  return `<section class="pt-card" id="pt-album"><h2>${tr('Album')}</h2>${tiles.length ? `<p class="al-lead">${tr('Tes chiffres, tes grands moments, la presse et les supporters, en quelques pages à garder en PDF ou à partager en image.')}</p><div class="al-tiles">${tiles.join('')}</div>` : `<p class="pt-none pt-center">${tr('Ton album commencera à ton premier match.')}</p>`}</section>`;
+}
+
+// ----- Les pages -----
+const alDay = (iso, year = false) => (iso ? fmtDate(iso, { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) }) : '');
+const alScore = (m) => (m.score ? `${m.score[0]}-${m.score[1]}` : '–');
+function alTag(t) {
+  if (t.kind === 'milestone') return tr(AL_STEP[t.stat], { n: t.n });
+  if (t.kind === 'season_award') return tr(PT_AWARD[t.award]);
+  if (t.kind === 'trophy') return tr('Vainqueur : {competition}', { competition: t.competition });
+  return tr(AL_MOMENT[t.kind], { club: t.club || '', n: t.n || '' });
+}
+// Une page intérieure : la bande du club à gauche (le titre, le nom, la saison), le contenu à droite.
+const alInner = (a, title, body, sub = '') => `<aside class="al-band"><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}<div class="al-foot">${crestHtml(a.clubs.at(-1))}<span><b>${esc(a.player)}</b><small>${esc(alYears(a.seasons))}</small></span></div></aside><div class="al-main"><div class="al-fit">${body}</div></div>`;
+const alChunk = (list, max) => { const n = Math.ceil(list.length / max), size = Math.ceil(list.length / n); return Array.from({ length: n || 0 }, (_, i) => list.slice(i * size, (i + 1) * size)); };
+
+function alCover(a) {
+  const career = a.kind === 'career', photo = profileImg(state.profile?.avatar), club = a.clubs.at(-1);
+  const years = alYears(a.seasons).split('-');
+  const when = career ? (a.farewell?.on ? tr('Retraité depuis le {date}', { date: alDay(a.farewell.on, true) }) : tr('Carrière en cours, au {date}', { date: alDay(a.to, true) }))
+    : a.complete ? tr('Saison terminée') : tr('Saison en cours, au {date}', { date: alDay(a.to, true) });
+  const league = career ? '' : a.tables.at(-1)?.league || '';
+  return `<div class="al-cv"><p class="al-cv-k">${career ? tr('Album de carrière') : tr('Album de la saison')}</p>
+    <p class="al-cv-y${years.length > 1 ? '' : ' one'}">${years.map((y) => `<span>${esc(y)}</span>`).join('')}</p>
+    <h1>${esc(a.player)}</h1><p class="al-cv-c">${esc([a.clubs.slice(-3).join(' · '), league].filter(Boolean).join(' · '))}</p><p class="al-cv-w">${esc(when)}</p></div>
+    <div class="al-cv-v">${photo ? `<img class="al-photo" src="${esc(photo)}" alt="">` : `${crestHtml(club, ' al-cv-crest')}<span class="al-cv-face">${faceIn(a.player, '')}</span>`}</div>`;
+}
+
+function alTable(head, rows) {
+  return `<table class="al-table"><thead><tr>${head.map((h, i) => `<th${i ? ' class="n"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td class="n">${c}</td>` : `<td><div data-alcut>${c}</div></td>`)).join('')}</tr>`).join('')}</tbody></table>`;
+}
+const alStat = (t) => [t.apps ?? 0, t.goals ?? 0, t.assists ?? 0, t.minutes != null ? fmtNum(t.minutes) : '—', Number.isFinite(t.avgRating) && t.avgRating > 0 ? fmtNote(t.avgRating) : '—'];
+const alHead = (first) => [first, tr('Matchs'), tr('Buts'), tr('Passes D.'), tr('Minutes'), tr('Note')];
+const alSeasonRow = (r) => [`${crestHtml(r.club)}<span>${esc(r.season)}</span><small>${esc(r.club)}</small>`, ...alStat(r.stats)];
+
+function alFigures(a) {
+  const f = a.figures, career = a.kind === 'career';
+  const nums = [[fmtNum(f.apps), tr('Matchs')], [fmtNum(f.goals), tr('Buts')], [fmtNum(f.assists), tr('Passes décisives')], [fmtNum(f.minutes), tr('Minutes')], [Number.isFinite(f.avgRating) ? fmtNote(f.avgRating) : '—', tr('Note moyenne')]];
+  // Une longue carrière : ses clubs ici, ses saisons sur les pages suivantes.
+  const byClub = career && a.rows.length > 7;
+  const rows = byClub ? a.clubs.slice(-6).map((c) => [`${crestHtml(c)}<span>${esc(c)}</span>`, ...alStat(sumStats(a.rows.filter((r) => r.club === c).map((r) => r.stats)))]) : career ? a.rows.map(alSeasonRow) : a.rows.map((r) => [`<span>${esc(gzShort(r.competition))}</span>`, ...alStat(r.stats)]);
+  const natRows = career ? [] : a.national.map((n) => [`<span>${esc(n.name)}</span>`, ...alStat(n)]);
+  const table = rows.length || natRows.length ? alTable(alHead(byClub ? tr('Club') : career ? tr('Saison') : tr('Compétition')), [...rows, ...natRows]) : '';
+  const place = career ? '' : a.tables.map((t) => `<div class="al-place"><small>${esc(a.tables.length > 1 ? `${t.club} · ${gzShort(t.league)}` : gzShort(t.league || ''))}</small><b>${esc(tr('{pos} sur {n}', { pos: ordinal(t.position), n: t.teams }))}</b><small>${esc(tr('{pts} pts ({w}V {d}N {l}D)', { pts: t.record.pts, w: t.record.w, d: t.record.d, l: t.record.l }))}</small></div>`).join('');
+  const rated = a.form.filter((m) => Number.isFinite(m.rating) && m.rating > 0);
+  const best = rated.reduce((b, m) => (!b || m.rating > b.rating ? m : b), null);
+  // Les buts de chaque saison (deux clubs la même année ne font qu'une barre).
+  const goals = a.seasons.map((s) => [s, a.rows.filter((r) => r.season === s).reduce((n, r) => n + r.stats.goals, 0)]), most = Math.max(1, ...goals.map(([, n]) => n));
+  const form = career ? (goals.length > 2 ? `<h3>${tr('Buts par saison')}</h3><div class="al-bars">${goals.map(([s, n]) => `<i class="on" data-alh="${Math.max(2, (n / most) * 100)}" title="${esc(s)}"><b>${n}</b></i>`).join('')}</div><div class="al-axis">${goals.map(([s]) => `<span>${esc(String(s).split('-').map((y) => y.slice(-2)).join('-'))}</span>`).join('')}</div>` : '') : rated.length > 2 && rated.length <= 70 ? `<h3>${tr('Ses notes, match après match')}</h3><div class="al-bars">${rated.map((m) => `<i class="${m.goals ? 'on' : ''}" data-alh="${Math.max(6, Math.min(100, ((m.rating - 3) / 7) * 100))}" title="${esc(`${m.home} ${alScore(m)} ${m.away} · ${fmtNote(m.rating)}`)}">${m === best ? `<b>${fmtNote(m.rating)}</b>` : ''}</i>`).join('')}</div><p class="al-key"><i></i>${tr('Matchs où le joueur a marqué')}</p>` : '';
+  return `<div class="al-nums">${nums.map(([n, l]) => `<div><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join('')}</div><div class="al-two${place ? '' : ' one'}">${table ? `<div>${table}</div>` : ''}${place ? `<div>${place}</div>` : ''}</div>${form}`;
+}
+
+function alMoment(m) {
+  const g = m.match, d = { kind: m.kind, ...m.detail };
+  const line = g ? `<p class="al-mo-g">${crestHtml(g.home)}<b>${alScore(g)}</b>${crestHtml(g.away)}<span data-alcut>${esc(g.opponent)}</span></p>`
+    : `<p class="al-mo-g"><span>${esc(m.kind === 'fans_month' ? [d.club, d.percent ? tr('{n} % des votes', { n: d.percent }) : ''].filter(Boolean).join(' · ') : m.kind === 'season_award' ? d.competition : d.opponent ? tr('contre {team}', { team: d.opponent }) : d.club || '')}</span></p>`;
+  const own = g ? [g.rating ? `${tr('Note')} ${fmtNote(g.rating)}` : '', g.goals ? trn(g.goals, '{n} but', '{n} buts') : '', g.assists ? trn(g.assists, '{n} passe D.', '{n} passes D.') : '', ...m.also.filter((t) => t.kind !== 'goal' && t.kind !== 'assist').slice(0, 2).map(alTag)].filter(Boolean) : [];
+  return `<li class="al-mo"><small>${esc(m.kind === 'fans_month' ? fmtDate(`${d.month}-15`, { month: 'long', year: 'numeric' }) : alDay(m.date, true))}</small><h3>${esc(alTag(d))}</h3>${line}${own.length ? `<p class="al-mo-o">${esc(own.join(' · '))}</p>` : ''}${m.press ? `<blockquote>${esc(m.press.headline)}</blockquote>` : ''}</li>`;
+}
+
+const alPaper = (p) => (p.local ? state.localPaper?.name || tr('Le journal des supporters') : 'La Transversale');
+function alMatch(a) {
+  const m = a.best.match, p = a.best.press;
+  const side = (name) => `<div>${crestHtml(name)}<b>${esc(name)}</b></div>`;
+  const own = [[m.rating ? fmtNote(m.rating) : '—', tr('Note')], [m.goals, tr('Buts')], [m.assists, tr('Passes D.')], [`${m.minutes}’`, m.starter ? tr('Titulaire') : tr('Remplaçant')]];
+  return `<p class="al-ma-w">${esc(gzShort(m.competition))} · ${esc(alDay(m.date, true))}</p><div class="al-ma">${side(m.home)}<strong>${alScore(m)}${scoreNote(m) ? `<small>${esc(scoreNote(m).trim())}</small>` : ''}</strong>${side(m.away)}</div>
+    <div class="al-ma-o">${own.map(([n, l]) => `<div><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join('')}</div>
+    ${p ? `<article class="al-ma-p"><small>${esc(alPaper(p))}${p.author ? ` · ${esc(p.author)}` : ''}</small><h3>${esc(p.headline)}</h3>${p.excerpt ? `<p>${esc(p.excerpt)}</p>` : ''}</article>` : ''}`;
+}
+
+function alWords(a) {
+  const chant = a.chants.at(-1);
+  const posts = [...a.voices.others.slice(0, chant ? 2 : a.voices.mine.length > 1 ? 2 : 3), ...a.voices.mine.slice(0, chant ? 1 : 2)].sort((x, y) => String(x.date).localeCompare(String(y.date)));
+  const press = a.press.map((p) => `<li><small>${esc(alPaper(p))} · ${esc(alDay(p.date))}</small><h3>${esc(p.headline)}</h3>${p.dek ? `<p>${esc(p.dek)}</p>` : ''}</li>`).join('');
+  const kop = posts.map((v) => `<li class="${v.mine ? 'mine' : ''}"><p>${esc(v.text)}</p><small><b>${esc(v.mine ? a.player : v.name)}</b> @${esc(v.handle || '')} · ${esc(alDay(v.date))}</small></li>`).join('');
+  const song = chant ? `<div class="al-song"><small>${esc(tr('Le chant des supporters de {club}', { club: chant.club }))}</small><h3>${esc(chant.title)}</h3><p>${chant.lines.map(esc).join('<br>')}</p></div>` : '';
+  return `<div class="al-two al-words${press && (kop || song) ? '' : ' one'}">${press ? `<div><h4>${tr('Dans la presse')}</h4><ul class="al-press">${press}</ul></div>` : ''}${kop || song ? `<div><h4>${tr('Sur Kop')}</h4>${song}<ul class="al-kop">${kop}</ul></div>` : ''}</div>`;
+}
+
+function alHonours(a) {
+  const h = a.honours, career = a.kind === 'career';
+  const cups = h.trophies.map((t) => `<li>${skLogo(t.competition, 28)}<span><b>${esc(t.competition)}</b><small>${esc(career ? `${t.season} · ${t.club}` : t.club)}</small></span></li>`).join('');
+  const counts = new Map();
+  for (const x of h.awards) counts.set(tr(PT_AWARD[x.award]), (counts.get(tr(PT_AWARD[x.award])) || 0) + 1);
+  const facts = [...counts, [tr('Homme du match'), h.motm], [tr('Joueur du mois des supporters'), h.months.length], [tr('Équipe type de la journée'), h.rounds.team], [tr('Joueur de la journée'), h.rounds.best]].filter(([, n]) => n);
+  const ach = h.achievements.filter((x) => ACH_LABEL[x.id]);
+  return `${cups ? `<h4>${tr('Trophées')}</h4><ul class="al-cups">${cups}</ul>` : ''}${facts.length ? `<h4>${tr('Distinctions individuelles')}</h4><ul class="al-facts">${facts.map(([t, n]) => `<li><b>${n}</b><span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
+    ${ach.length ? `<h4>${career ? tr('Succès de carrière') : tr('Succès débloqués cette saison')}</h4><ul class="al-ach">${ach.map((x) => `<li><b>${esc(tr(ACH_LABEL[x.id]))}</b><small>${esc([alDay(x.on, career), x.opponent ? tr('contre {team}', { team: x.opponent }) : ''].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>` : ''}`;
+}
+
+function alFarewell(a) {
+  const f = a.farewell, h = f.honour;
+  const honour = h ? `<p class="al-hon"><b>${esc(tr('Hommage de {club}', { club: h.club }))}</b> ${esc(h.kind === 'shirt' ? (h.shirt ? tr('Son numéro {n} retiré', { n: h.shirt }) : tr('Son maillot retiré')) : tr(PT_HONOUR[h.kind]))}</p>` : '';
+  const text = (t) => String(t).split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('');
+  return `<div class="al-two al-bye${f.statement && f.epilogue ? '' : ' one'}">${f.statement ? `<div><h4>${tr('Son communiqué')}</h4><div class="al-say">${text(f.statement)}</div>${honour}</div>` : ''}${f.epilogue ? `<div><h4>${tr('Épilogue · Cinq ans plus tard')}</h4><h3>${esc(f.epilogue.headline)}</h3>${text(f.epilogue.body)}</div>` : ''}</div>`;
+}
+
+function alPages(a) {
+  const career = a.kind === 'career', pages = [['al-cover', alCover(a), tr('Couverture')]];
+  const add = (title, body, sub) => pages.push(['', alInner(a, title, body, sub), title]);
+  // Sans trophée ni succès, ses distinctions tiennent sous les chiffres : pas de page Palmarès presque vide.
+  const h = a.honours, thin = !career && !h.trophies.length && !h.achievements.length;
+  add(career ? tr('La carrière en chiffres') : tr('La saison en chiffres'), alFigures(a) + (thin ? alHonours(a) : ''));
+  if (career && a.rows.length > 7) for (const part of alChunk(a.rows, 14)) add(tr('Saison après saison'), alTable(alHead(tr('Saison')), part.map(alSeasonRow)));
+  for (const part of alChunk(a.moments, 6)) add(tr('Les grands moments'), `<ol class="al-mos">${part.map(alMoment).join('')}</ol>`, part.length > 1 ? `${alDay(part[0].date, career)} – ${alDay(part.at(-1).date, career)}` : '');
+  if (a.best) add(career ? tr('Le match de la carrière') : tr('Le match de la saison'), alMatch(a));
+  if (a.press.length || a.voices.others.length || a.voices.mine.length || a.chants.length) add(tr('Ce qui s’est dit'), alWords(a));
+  if (!thin && (h.trophies.length || h.awards.length || h.months.length || h.motm || h.rounds.team || h.rounds.best || h.achievements.length)) add(tr('Palmarès'), alHonours(a));
+  for (const part of alChunk(a.chapters, 4)) add(tr('L’histoire'), `<div class="al-story">${part.map((c) => `<article><small>${esc(alDay(c.date, true))}</small><h3>${esc(c.title)}</h3><p>${esc(c.text)}</p></article>`).join('')}</div>`);
+  if (a.farewell && (a.farewell.statement || a.farewell.epilogue)) add(tr('La fin de carrière'), alFarewell(a));
+  return pages;
+}
+
+// Les hauteurs des barres et la taille du texte, une fois la page mesurable : le plus grand qui tient dans la feuille,
+// sans couper les noms de clubs et de compétitions tant qu'un texte un peu plus petit suffit.
+function alFit(root) {
+  root.querySelectorAll('[data-alh]').forEach((el) => { el.style.height = `${el.dataset.alh}%`; });
+  root.querySelectorAll('.al-main').forEach((box) => {
+    const inner = box.firstElementChild, room = box.clientHeight - parseFloat(getComputedStyle(box).paddingTop) - parseFloat(getComputedStyle(box).paddingBottom);
+    const cut = [...inner.querySelectorAll('[data-alcut]')];
+    const full = () => inner.scrollHeight > room + 1 || inner.scrollWidth > inner.clientWidth + 1;
+    let k = 1.3, wasCut = false;
+    const isCut = () => cut.some((el) => el.scrollWidth > el.clientWidth);
+    const size = () => box.style.setProperty('--al-k', k.toFixed(2));
+    size();
+    while ((full() && k > 0.62) || (k > 0.94 && isCut())) { wasCut = isCut(); k -= 0.03; size(); }
+    // Un cran de marge : à une fraction de pixel près, le nom serait encore coupé, à l'écran ou dans le PDF.
+    if (wasCut) { k -= 0.03; size(); }
+  });
+}
+const alSheets = (pages) => pages.map(([cls, body]) => `<div class="al-sheet ${cls}">${body}</div>`);
+
+function alFresh(key) {
+  const stamp = [state.careerId, key, state.snapshot?.gameDate, state.editions?.length, state.feed?.length, state.retirement?.status].join('|');
+  if (stamp === alStamp) return true;
+  if (!alLoading) {
+    alLoading = true;
+    live.album(key).then((d) => { alData = d; alStamp = stamp; }, (err) => { alData = null; alStamp = stamp; toast(err.message, true); })
+      .finally(() => { alLoading = false; if (current === 'pantheon') render(); });
+  }
+  return false;
+}
+
+function renderAlbum(page) {
+  const key = view.ptAlbum;
+  if (!alFresh(key)) { page.innerHTML = `<div class="pt al"><div class="al-wait">${tr('Chargement…')}</div></div>`; return; }
+  const a = alData;
+  if (!a) { view.ptAlbum = null; renderPantheon(page); return; }
+  const club = a.clubs.at(-1), pages = alPages(a), sheets = alSheets(pages), list = alList();
+  const options = [...(alHasCareer(list) ? [['career', tr('Toute la carrière')]] : []), ...list.map((x) => [x.key, tr('Saison {season}', { season: x.key })])];
+  page.innerHTML = `<div class="pt al" data-alclub="${esc(club)}"><div class="al-bar"><button type="button" class="btn" data-alback>‹ Panthéon</button>
+    <select class="pt-select" data-alpick aria-label="${tr('Album')}">${options.map(([k, t]) => `<option value="${esc(k)}"${k === key ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+    <button type="button" class="btn primary" data-alpdf>${tr('Enregistrer en PDF')}</button></div>
+    <div class="al-pages">${sheets.map((html, i) => `<section class="al-page">${html}<div class="al-cap"><span>${esc(tr('Page {n} sur {total}', { n: i + 1, total: sheets.length }))} · ${esc(pages[i][2])}</span><button type="button" data-alshot>${hi('photo')}<span>${tr('Partager en image')}</span></button></div></section>`).join('')}</div></div>`;
+  const root = page.firstElementChild;
+  alPaint(root, club);
+  alFit(root);
+  document.fonts?.ready?.then(() => { if (root.isConnected) alFit(root); });
+  root.querySelector('[data-alback]').onclick = () => { view.ptAlbum = null; render(); document.getElementById('pt-album')?.scrollIntoView({ block: 'start' }); };
+  root.querySelector('[data-alpick]').onchange = (e) => { view.ptAlbum = e.target.value; viewScrollTo(0); render(); };
+  root.querySelectorAll('[data-alshot]').forEach((b) => { b.onclick = () => shareShot(b.closest('.al-page').querySelector('.al-sheet')); });
+  root.querySelector('[data-alpdf]').onclick = (e) => saveAlbum(a, pages, e.currentTarget);
+}
+
+// Le PDF : les feuilles à taille réelle, hors de l'écran, seules visibles à l'impression (@media print, style.css).
+async function saveAlbum(a, pages, button) {
+  const box = Object.assign(document.createElement('div'), { className: 'al al-print' });
+  box.innerHTML = alSheets(pages).join('');
+  alPaint(box, a.clubs.at(-1));
+  document.body.append(box);
+  button.disabled = true;
+  try {
+    await Promise.all([document.fonts?.ready, ...[...box.querySelectorAll('img')].map((i) => i.decode().catch(() => {}))]);
+    alFit(box);
+    const name = `${a.player} - ${a.kind === 'career' ? tr('Album de carrière') : `${tr('Album')} ${a.key}`}`;
+    const saved = await live.albumPdf(tr('Enregistrer l’album'), name);
+    if (saved) toast(tr('Album enregistré : {path}', { path: saved.path }), false, { label: tr('Ouvrir'), run: () => live.openAlbumPdf().catch((err) => toast(err.message, true)) });
+  } catch (err) { toast(err.message, true); } finally { box.remove(); button.disabled = false; }
+}
+
 function ptEndCard(r, seasons, date) {
   const head = `<section class="pt-card pt-end" id="pt-end"><h2>${tr('Fin de carrière')}</h2>`;
   const act = (...b) => `<p class="pt-end-act">${b.join('')}</p>`;
@@ -8956,7 +9538,7 @@ function ptEndCard(r, seasons, date) {
     ? act(`<button type="button" class="btn primary" data-ptcomebackok>${tr('Confirmer mon retour')}</button>`, `<button type="button" class="btn" data-ptcomebackno>${tr('Annuler')}</button>`)
     : act(`<button type="button" class="btn" data-ptcomeback>${tr('Reprendre ma carrière')}</button>`);
   return `${head}<p class="pt-end-when">${esc(tr('Retraité depuis le {date}', { date: date(r.farewellOn) }))}</p>${honour}${said}${epi}
-    <p class="pt-end-note">${tr('Cette carrière est close : une synchro n’écrit plus rien pour elle. Si tu la reprends, la synchro suivante racontera ton retour.')}</p>${back}</section>`;
+    ${act(`<button type="button" class="btn primary" data-alopen="career">${tr('Ouvrir l’album de carrière')}</button>`)}<p class="pt-end-note">${tr('Cette carrière est close : une synchro n’écrit plus rien pour elle. Si tu la reprends, la synchro suivante racontera ton retour.')}</p>${back}</section>`;
 }
 function bindPtEnd(page) {
   const run = async (b, call, done) => {
@@ -8976,6 +9558,7 @@ function bindPtEnd(page) {
 function ptPaintColors() {
   const box = document.querySelector('.pt'), c = state?.snapshot && clubColors(state.snapshot.club.name);
   if (box && c) box.style.setProperty('--pt-c', c.primary);
+  alPaintAll();
 }
 // L'onglet de la section à l'écran, et le bouton de retour en haut. Après un clic, l'onglet choisi reste allumé tant
 // qu'on ne fait pas défiler soi-même : une section du bas ne peut pas toujours monter jusqu'aux onglets.
@@ -9682,7 +10265,7 @@ function paintStreamLinks() {
 }
 
 // L'onglet de chaque section qu'ouvrent les autres pages (« Réglages de l'IA », « Ajouter ma clé… », la bio de Panthéon).
-const RG_SECTION_TAB = { 'rg-check': 'save', 'rg-save': 'save', 'rg-key': 'save', 'rg-names': 'save', 'rg-ai': 'ai', 'rg-lang': 'look', 'rg-theme': 'look', 'rg-tone': 'world', 'rg-lifestyle': 'world', 'rg-replays': 'world', 'rg-mebio': 'me','rg-about': 'about', 'rg-update': 'about' };
+const RG_SECTION_TAB = { 'rg-sync': 'save', 'rg-copies': 'save', 'rg-check': 'save', 'rg-save': 'save', 'rg-key': 'save', 'rg-names': 'save', 'rg-ai': 'ai', 'rg-lang': 'look', 'rg-theme': 'look', 'rg-tone': 'world', 'rg-lifestyle': 'world', 'rg-replays': 'world', 'rg-mebio': 'me','rg-about': 'about', 'rg-update': 'about' };
 const rgRow = (id, label, control, note = '') => `<div class="rg-row"${id ? ` id="${id}"` : ''}><div class="rg-label"><h3>${label}</h3>${note ? `<p>${note}</p>` : ''}</div><div class="rg-ctl">${control}</div></div>`;
 // L'interrupteur repris de Galahhad (Uiverse, licence MIT) : la pastille porte une croix, puis une coche quand c'est activé.
 const RG_SW = '<span class="rg-sw" aria-hidden="true"><span class="rg-sw-knob"><svg class="rg-sw-x" viewBox="0 0 365.696 365.696"><path fill="currentColor" d="M243.188 182.86 356.32 69.726c12.5-12.5 12.5-32.766 0-45.247L341.238 9.398c-12.504-12.503-32.77-12.503-45.25 0L182.86 122.528 69.727 9.374c-12.5-12.5-32.766-12.5-45.247 0L9.375 24.457c-12.5 12.504-12.5 32.77 0 45.25l113.152 113.152L9.398 295.99c-12.503 12.503-12.503 32.769 0 45.25L24.48 356.32c12.5 12.5 32.766 12.5 45.247 0l113.132-113.132L295.99 356.32c12.503 12.5 32.769 12.5 45.25 0l15.081-15.082c12.5-12.504 12.5-32.77 0-45.25z"/></svg><svg class="rg-sw-ok" viewBox="0 0 24 24"><path fill="currentColor" d="M9.707 19.121a.997.997 0 0 1-1.414 0l-5.646-5.647a1.5 1.5 0 0 1 0-2.121l.707-.707a1.5 1.5 0 0 1 2.121 0L9 14.171l9.525-9.525a1.5 1.5 0 0 1 2.121 0l.707.707a1.5 1.5 0 0 1 0 2.121z"/></svg></span></span>';
@@ -9770,6 +10353,7 @@ async function renderSettings(page) {
     <div class="settings rg-main">
     ${panel('save', [
     rgSaveCheck(),
+    rgRow('rg-sync', tr('Dernière synchro'), `<div id="sync-info" class="rg-sync">${syncInfoHtml()}</div>`, tr('Quand, ce qui est nouveau, et ce qui a échoué. Elle est aussi résumée en haut de la fenêtre.')),
     rgRow('rg-save', tr('Ta carrière'), `<div id="saves" class="saves"><p class="fineprint">${tr('Recherche des sauvegardes…')}</p></div>
       <button class="btn" id="browse">${tr('Choisir un autre fichier…')}</button>
       <p class="fineprint">${tr('Fichier choisi')}${colon()} <code id="save-path">${esc(settings.savePath || tr('aucun'))}</code></p>
@@ -9781,6 +10365,8 @@ async function renderSettings(page) {
     rgRow('rg-names', tr('Noms des joueurs'), `<p class="fineprint">${tr('Dossier du jeu')}${colon()} <code id="game-dir">${esc(settings.gameDir || tr('détection automatique…'))}</code></p>
       <button class="btn" id="browse-game">${tr('Choisir le dossier du jeu…')}</button>
       <p class="fineprint">${tr('La sauvegarde ne contient que les numéros des autres joueurs. Leurs noms (et les écussons) sont lus dans les fichiers du jeu ou du patch, comme Football Life, seulement s’ils correspondent à ta carrière. Avec plusieurs jeux installés, LifeLegend prend pour chaque carrière celui qui lui correspond.')}</p>`),
+    rgRow('rg-copies', tr('Copies de ta carrière'), `<button class="btn" id="rg-copies-btn" type="button">${tr('Voir les versions d’avant')}</button>`,
+      tr('LifeLegend copie ta carrière avant chaque nouvelle édition et garde les 5 dernières versions. Si quelque chose se passe mal, reviens à l’une d’elles.')),
     rgRow('', tr('Écrire dans la sauvegarde'), rgSwitch('offerredirect', settings.offerRedirect, tr('Réorientation d’offres (expérimental) : autoriser LifeLegend à modifier ma sauvegarde'), tr('Avec l’attitude « Je veux partir », ton agent peut faire passer une vraie offre reçue dans le jeu au nom d’un autre club. LifeLegend écrit alors dans ta sauvegarde, jeu fermé, et en garde une copie. Testé sur peu de carrières : laisse décoché si tu ne veux prendre aucun risque.'))
       + rgSwitch('influencewrites', settings.influenceWrites, tr('Influence : effets réels dans le jeu : autoriser LifeLegend à écrire dans ma sauvegarde les décisions de mon entraîneur et de mon club'), tr('Une formation acceptée par ton entraîneur, un transfert accepté par ton club pendant un mercato : LifeLegend les écrit dans ta sauvegarde quand tu le lui demandes, jeu fermé, et en garde une copie. La formation est vérifiée dans Football Life 2027 ; le transfert reste expérimental. Sans ces deux options, LifeLegend ne modifie ta sauvegarde que quand tu cliques sur un bouton dans Mails (repos, points d’entraînement, mise à l’écart), jeu fermé et avec une copie.'))),
   ])}
@@ -9923,6 +10509,8 @@ async function renderSettings(page) {
     } catch (err) { toast(err.message, true); }
   };
   $('#save-settings').onclick = saveSettings;
+  $('#rg-copies-btn').onclick = () => openCopies();
+  bindSyncInfo();
   page.querySelectorAll('input[name=rg-kind]').forEach((r) => { r.onchange = () => { $('#bio').classList.toggle('hidden', r.value === 'real'); $('#rg-licence-box')?.classList.toggle('hidden', r.value === 'real'); }; });
   bindRgLicence();
   paintStreamLinks();
@@ -10139,6 +10727,7 @@ function softRender() {
 
 // Synchro lancée par LifeLegend quand le jeu a réécrit la sauvegarde.
 function onAutoSync(ev) {
+  if (ev.phase === 'done' || ev.phase === 'error') refreshSyncInfo();
   if (ev.phase === 'new-career') { if (!view.setup) openBioStep(ev.info); return; }
   const box = $('#synclog');
   if (ev.phase === 'start') {
@@ -10173,7 +10762,7 @@ const saveCheckSig = (s) => { const c = s?.saveCheck?.numberClash; return c ? `$
 const lsOpenIds = (s) => (s?.lifestyle?.events || []).filter((e) => e.status === 'open').map((e) => e.id);
 // Un bilan de saison qui vient de se fermer (son choix du 2026-12-15) : la notification le dit, avec un bouton vers Saisons.
 const lsSeasonCount = (s) => (s?.lifestyle?.seasons || []).length;
-const syncSig = (s) => ({ check: saveCheckSig(s), open: lsOpenIds(s), seasons: lsSeasonCount(s), career: s?.careerId || null });
+const syncSig = (s) => ({ check: saveCheckSig(s), open: lsOpenIds(s), seasons: lsSeasonCount(s), albums: alDone(s), race: s?.race?.done ?? null, career: s?.careerId || null });
 function syncToast(msg, isError, before = {}) {
   const now = saveCheckSig(state);
   if (now && now !== before.check) {
@@ -10182,14 +10771,32 @@ function syncToast(msg, isError, before = {}) {
   }
   const same = before.career && state?.careerId === before.career;
   const fresh = same ? lsOpenIds(state).filter((id) => !before.open.includes(id)).length : 0;
+  // Une saison qui vient de se finir : son album est complet (et le bilan de LifeStyle, souvent, au même moment).
+  const album = same && alDone(state).find((k) => !(before.albums || []).includes(k));
+  if (album) {
+    const both = lsSeasonCount(state) > (before.seasons || 0);
+    toast([msg, both ? tr('L’album de la saison {season} est prêt, et ton bilan LifeStyle aussi.', { season: album }) : tr('L’album de la saison {season} est prêt.', { season: album })].filter(Boolean).join(' '), false, { label: tr('Voir'), run: () => openAlbum(album) });
+    return;
+  }
   if (same && lsSeasonCount(state) > (before.seasons || 0)) {
     toast([msg, tr('Ton bilan de saison est prêt.')].filter(Boolean).join(' '), false,
       { label: tr('Voir'), run: () => { Object.assign(view, { lsTab: 'seasons', lsConfirm: null, lsSell: null, lsEdit: null }); go('lifestyle'); viewScrollTo(0); } });
     return;
   }
+  // Il y a du nouveau dans la course aux trophées depuis la synchro d'avant.
+  if (same && !fresh && state.race?.news && state.race.done !== before.race) {
+    toast([msg, raceNewsText(state.race.news)].filter(Boolean).join(' '), false,
+      { label: tr('Voir'), run: () => { Object.assign(view, { skSec: 'joueur', scPlayerTab: 'race', scY: 0 }); go('stats'); viewScrollTo(0); } });
+    return;
+  }
   if (fresh) {
     toast([msg, trn(fresh, '{n} décision t’attend dans LifeStyle : sans réponse avant ta prochaine synchro, la réponse passive s’appliquera.', '{n} décisions t’attendent dans LifeStyle : sans réponse avant ta prochaine synchro, la réponse passive s’appliquera.')].filter(Boolean).join(' '), false,
       { label: tr('Voir'), run: () => { Object.assign(view, { lsTab: 'decisions', lsConfirm: null, lsSell: null, lsEdit: null }); go('lifestyle'); } });
+    return;
+  }
+  // Une partie de l'édition n'a pas pu être écrite : on le dit, le détail est dans Réglages › Sauvegarde.
+  if (msg && !isError && state?.lastSync?.report?.problems?.length) {
+    toast([msg, tr('Une partie n’a pas pu être écrite.')].join(' '), false, { label: tr('Voir'), run: () => openSettings('rg-sync') });
     return;
   }
   if (msg) toast(msg, isError);
@@ -10222,6 +10829,8 @@ async function doSync({ bioAsked = false } = {}) {
       syncToast(tr('Quota de l’IA épuisé pour aujourd’hui : synchro de secours. Scores, Scoreline, posts officiels et mails sont à jour ; les articles sortiront à la prochaine synchro.'), true, checkBefore);
     } else if (state.lastSync?.published === false) {
       syncToast(state.lastSync.agentMail ? tr('Offre de contrat reçue : ton agent t’a écrit dans Mails.') : tr('Synchro terminée : rien de nouveau depuis la dernière fois.'), false, checkBefore);
+      // Rien de nouveau ici, mais une sauvegarde plus récente ailleurs : c'est sans doute là qu'il joue.
+      live.otherSlot().then((s) => otherSlotNotice(s, { again: true })).catch(() => {});
     } else {
       syncToast(tr('Nouvelle édition publiée.'), false, checkBefore);
     }
@@ -10234,11 +10843,12 @@ async function doSync({ bioAsked = false } = {}) {
   } finally {
     box.classList.add('hidden');
     setSyncBusy(false);
+    refreshSyncInfo();
   }
   return ok;
 }
 
-init();
+init().catch((err) => renderCrash(err));
 
 // L'animation d'ouverture (media/intro.mp4, la vidéo « LIFE LEGEND » qu'il a choisie) : plein écran, avec le son, puis
 // un fondu. « Passer », Échap, Entrée ou Espace l'arrêtent. save : ne plus la rejouer (premier lancement).
@@ -10292,10 +10902,13 @@ async function init() {
   // …et quand il change de hauteur (polices chargées, barre repliée).
   new ResizeObserver(chromeHeight).observe(llView());
   document.fonts.ready.then(chromeHeight);
-  state = await live.getState();
+  // La carrière illisible pour l'instant (fichier occupé…) : le reste de la page démarre, et le dit.
+  let bootError = null;
+  try { state = await live.getState(); } catch (err) { bootError = err; }
   try { appPaths = await live.paths(); } catch { /* sans dossier : pas de photo de profil */ }
   live.onSyncLog((msg) => logLine(msg));
   live.onAutoSync(onAutoSync);
+  live.onOtherSlot((slot) => otherSlotNotice(slot));
   live.onProgress(onAiProgress);
   live.onMediaUpdate((s) => {
     state = s;
@@ -10316,7 +10929,9 @@ async function init() {
   });
   // Sans carrière : la fenêtre de configuration (renderSetup), quel que soit le site ouvert.
   if (!settings.savePath && state) current = 'settings';
-  render();
+  if (bootError) renderCrash(bootError); else render();
+  refreshSyncInfo();
+  recoveryNotice();
   // Tout premier lancement : l'animation d'ouverture, avant les étapes de démarrage (si la vidéo est là).
   introAvailable = await probeIntro();
   if (introAvailable && !settings.introSeen && setupActive()) playIntro();

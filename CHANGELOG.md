@@ -1,5 +1,55 @@
 # Journal des changements
 
+## 1.4.5 — 2026-12-22
+
+### Chacun se souvient et a son avis (Dossier › Leur avis)
+- Une page par personne : entraîneur, coéquipiers, rival, supporters, anciens clubs. Elle ne contient que des faits lus
+  dans la sauvegarde (premier match, séries de titulaire ou de banc, buts, carton rouge, duels), sans IA. L'avis de chacun
+  en découle, avec son caractère ; les vieux faits s'effacent peu à peu.
+- Une blessure, une suspension ou un repos ne compte pas comme une mise au banc.
+- Kop, La Transversale, les mails, les messages privés et le Vestiaire suivent ces avis. De temps en temps, quelqu'un
+  ressort un vieux souvenir. Aucun effet sur le jeu lui-même.
+
+### L'album de la saison et de la carrière (Panthéon › Album)
+- Un album par saison : chiffres, notes match après match, grands moments, match de la saison, presse, Kop, palmarès et
+  histoire. Un album de toute la carrière à partir de deux saisons, ou à la retraite. Rien n'est écrit par l'IA pour
+  l'occasion : tout vient des matchs et de ce qui est déjà paru.
+- « Enregistrer en PDF » (A4 couché) et, sous chaque page, « Partager en image ». Un message prévient quand l'album d'une
+  saison finie est prêt.
+- Les meilleurs posts sur le joueur sont mis de côté à chaque synchro, avant que le fil les oublie. Pour les saisons déjà
+  jouées, seuls ceux qui sont encore dans le fil apparaissent.
+
+### La course aux récompenses (Scoreline › Joueur › Récompenses)
+- Meilleur joueur, meilleur buteur et meilleur passeur du championnat du joueur (ou meilleur gardien), à partir de la
+  5e journée : sa place, l'écart avec le premier, la moyenne qu'il lui faut, la courbe de sa place, l'équipe type de la
+  saison et les vainqueurs des saisons d'avant. Mêmes règles que les trophées de fin de saison.
+- S'il est dans la course, la presse et Kop en parlent ; personne n'est annoncé vainqueur avant la dernière journée. Un
+  message prévient après la synchro quand il prend ou perd la tête.
+- Le footballeur de l'année du jeu y est aussi, avec son dernier podium : le jeu ne donne pas de classement en cours
+  d'année.
+- À égalité de buts, l'ordre des buteurs est le même partout, et les ex æquo partagent leur place.
+
+### Carrière mieux protégée
+- Un fichier de carrière abîmé est mis de côté et la dernière copie est remise, avec un message. Avant, la carrière
+  semblait vide et la synchro suivante écrivait par-dessus. LifeLegend garde 5 copies, une avant chaque édition ; pour
+  revenir à l'une d'elles : Réglages › Sauvegarde › « Voir les versions d'avant ».
+- Une page qui ne peut pas s'afficher le dit et propose de réessayer, de revenir à une version d'avant ou de préparer le
+  rapport, au lieu de rester blanche. Un article, un post ou un mail vide est écarté.
+
+### Synchro
+- Une pastille en haut de la fenêtre donne l'heure de la dernière synchro : verte si tout va bien, jaune si une partie a
+  échoué, rouge si la synchro a échoué. Un clic mène au détail (ce qui est nouveau, ce qui a échoué et pourquoi).
+- Quand le joueur sauvegarde dans un autre emplacement du jeu que celui suivi, une carte propose de le suivre.
+
+### IA
+- L'IA connaît le niveau de carrière du joueur (de l'espoir à la légende), la portée de son nom et sa place dans l'équipe,
+  pour que le ton colle à sa stature.
+- Deux messages d'erreur (quota du jour épuisé, fournisseur qui ne répond pas) restaient en français dans toutes les
+  langues : traduits.
+
+### Affichage
+- Dossier : les ronds de la colonne de gauche sont lisibles en thème sombre.
+
 ## 1.4.4 — 2026-12-21
 
 ### Matchs jamais lus dans certaines carrières (GigaPack, FL Mod Studio)

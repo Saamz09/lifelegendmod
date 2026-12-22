@@ -3,6 +3,7 @@
 // puis calcule ce qui a changé depuis la synchro précédente.
 
 const { competitionMatches, leagueTable, scorers, prettyName, nationNames } = require('../save/blReader');
+const { raceRankings } = require('./awards');
 const { abilityLabel, isGoalkeeper } = require('../save/playerProfile');
 const { skillName } = require('../save/training');
 const { matchesOf, compAccount, realTeam, leagueLike, currentPhase } = require('./competitions');
@@ -365,13 +366,15 @@ function buildSnapshot(career, names = null) {
     };
   }
 
-  const top = scorers(matches, leagueId);
+  // À égalité de buts : l'ordre des trophées (src/world/awards.js), le même que la course et la page Buteurs.
+  const order = new Map(raceRankings(competitionMatches(matches, leagueId)).topScorer.map((a, i) => [a.id, i]));
+  const top = scorers(matches, leagueId).sort((a, b) => b.goals - a.goals || (order.get(a.playerId) ?? 1e6) - (order.get(b.playerId) ?? 1e6));
   const myIdx = top.findIndex((s) => s.playerId === player.id);
   const scorerRace = {
     leaderGoals: top[0]?.goals || 0,
     leaderTeam: top[0]?.team || null,
     leaderIsMe: top[0]?.playerId === player.id,
-    myRank: myIdx >= 0 ? myIdx + 1 : null,
+    myRank: myIdx >= 0 ? top.findIndex((s) => s.goals === top[myIdx].goals) + 1 : null, // les ex æquo partagent la place
     myGoals: myIdx >= 0 ? top[myIdx].goals : 0,
     top: top.slice(0, 8).map((x) => ({ name: nameOf(x.playerId), team: x.team, goals: x.goals, mine: x.playerId === player.id })),
   };

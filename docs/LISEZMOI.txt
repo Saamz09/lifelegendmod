@@ -1,4 +1,4 @@
-LifeLegend 1.4.0 — mode d'emploi
+LifeLegend 1.4.5 — mode d'emploi
 =======================================
 
 LifeLegend lit ta sauvegarde Become a Legend de SP Football Life 2027 et en tire un monde qui réagit à chaque match :
@@ -16,6 +16,16 @@ Konami, Football Life, les clubs, les compétitions ni les joueurs.
 
 NOUVEAU DANS CETTE VERSION
 --------------------------
+- Chacun a son avis sur toi (Dossier › Leur avis) : ton entraîneur, tes coéquipiers, ton rival et tes supporters se
+  souviennent de tes vrais matchs, et te parlent en conséquence.
+- L'album de chaque saison, puis de toute ta carrière (Panthéon › Album), à enregistrer en PDF ou à partager en image.
+- La course aux récompenses de ton championnat (Scoreline › Joueur › Récompenses) : meilleur joueur, buteur et passeur.
+- Ta carrière est mieux protégée : 5 copies, et la dernière est remise si le fichier est abîmé (Réglages › Sauvegarde).
+- La dernière synchro est affichée en haut de la fenêtre, et LifeLegend te prévient si tu sauvegardes dans un autre
+  emplacement du jeu.
+
+DEPUIS LA 1.4.0
+---------------
 - LifeStyle : ta vie hors du terrain. Ton argent et tes placements, une boutique aux vraies marques, tes proches, ta
   vie amoureuse, un bilan à chaque fin de saison, et des décisions qui font réagir la presse, Kop et ton club.
 - Influence a sa page, avec un onglet Tactique : le plan de jeu de ton club (7 consignes et 3 curseurs) à demander à
@@ -54,7 +64,7 @@ CE QU'IL TE FAUT
 
 INSTALLER
 ---------
-1. Décompresse le dossier LifeLegend-1.4.0-win-x64 où tu veux (Documents, Bureau, une clé USB…), mais pas dans
+1. Décompresse le dossier LifeLegend-1.4.5-win-x64 où tu veux (Documents, Bureau, une clé USB…), mais pas dans
    « Program Files ». Rien n'est installé dans Windows.
 2. Lance LifeLegend.exe.
 3. Windows peut afficher « Windows a protégé votre ordinateur » : LifeLegend n'est pas signé numériquement.
@@ -128,7 +138,7 @@ LifeLegend.
 
 DÉSINSTALLER
 ------------
-Supprime le dossier LifeLegend-1.4.0-win-x64, et si tu veux effacer tes carrières, le dossier %APPDATA%\LiveTweet.
+Supprime le dossier LifeLegend-1.4.5-win-x64, et si tu veux effacer tes carrières, le dossier %APPDATA%\LiveTweet.
 
 
 SI QUELQUE CHOSE NE VA PAS

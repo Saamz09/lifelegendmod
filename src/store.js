@@ -32,9 +32,24 @@ const DEFAULT_SETTINGS = {
   updateNotify: true, // à l'ouverture, prévenir quand une nouvelle version est publiée sur GitHub (décochable)
   updateSkip: '',    // version pour laquelle il a demandé à ne plus être prévenu
   newsSeen: '',      // dernière version dont il a vu les nouveautés (src/news.js)
+  slotMuted: [],     // emplacements de sauvegarde (chemins) pour lesquels il ne veut plus être prévenu (src/save/slots.js)
   modelLists: {},    // fournisseur -> { at, models } : ses modèles du moment, demandés avec la clé (src/ai/modelList.js)
   keys: {},          // fournisseur -> clé chiffrée (base64)
 };
+
+const MAX_COPIES = 5;
+
+// Un article, un post ou un mail vide (écriture ratée d'une version d'avant) suffisait à rendre toute sa page blanche : il
+// est écarté à la lecture, le reste s'affiche (2026-12-22).
+const isEntry = (x) => Boolean(x) && typeof x === 'object';
+function dropBroken(state) {
+  const keep = (o, key, ok = isEntry) => { if (Array.isArray(o?.[key]) && !o[key].every(ok)) o[key] = o[key].filter(ok); };
+  keep(state, 'editions');
+  for (const e of Array.isArray(state?.editions) ? state.editions : []) { keep(e, 'national'); keep(e, 'local'); }
+  keep(state, 'feed', (p) => isEntry(p) && isEntry(p.author));
+  keep(state, 'mail');
+  return state;
+}
 
 class Store {
   constructor(dir, safeStorage) {
@@ -47,15 +62,42 @@ class Store {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
   }
 
-  writeJson(file, value) {
+  // Un fichier absent, abîmé (coupure de courant, disque plein : il est là mais ne se lit plus) ou occupé ne se traitent
+  // pas pareil : pris pour absent, un fichier abîmé serait remplacé par une carrière vide (2026-12-22).
+  inspect(file) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (err) { return { value: null, missing: err.code === 'ENOENT', error: err }; }
+    try {
+      const value = JSON.parse(text);
+      if (value && typeof value === 'object') return { value };
+    } catch { /* abîmé */ }
+    return { value: null, damaged: true };
+  }
+
+  // Écrit à côté, jusque sur le disque (fsync), puis remplace : une coupure laisse l'ancien fichier entier.
+  writeText(file, text) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(value));
+    const fd = fs.openSync(tmp, 'w');
+    try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, file);
   }
 
+  writeJson(file, value) {
+    this.writeText(file, JSON.stringify(value));
+  }
+
+  // Réglages abîmés : la copie de l'enregistrement d'avant (settings.json.bak). Occupés : les derniers lus.
+  rawSettings() {
+    const file = path.join(this.dir, 'settings.json');
+    const r = this.inspect(file);
+    if (r.value) { this.lastSettings = r.value; return r.value; }
+    if (r.damaged) return this.inspect(`${file}.bak`).value || this.lastSettings || {};
+    return r.missing ? {} : this.lastSettings || {};
+  }
+
   getSettings() {
-    const s = this.readJson(path.join(this.dir, 'settings.json'), {});
+    const s = this.rawSettings();
     return { ...DEFAULT_SETTINGS, ...s, keys: s.keys || {} };
   }
 
@@ -75,7 +117,9 @@ class Store {
         ? this.safeStorage.encryptString(update.apiKey).toString('base64')
         : `plain:${update.apiKey}`;
     }
-    this.writeJson(path.join(this.dir, 'settings.json'), next);
+    const file = path.join(this.dir, 'settings.json');
+    if (this.inspect(file).value) try { fs.copyFileSync(file, `${file}.bak`); } catch { /* la copie est un plus */ }
+    this.writeJson(file, next);
     return this.publicSettings();
   }
 
@@ -91,7 +135,9 @@ class Store {
   }
 
   loadCareer(careerId) {
-    const state = this.readJson(this.careerFile(careerId), null);
+    const r = this.inspect(this.careerFile(careerId));
+    if (!r.value && !r.damaged && !r.missing) throw Object.assign(new Error('Le fichier de ta carrière est occupé par un autre programme. Réessaie dans un instant.'), { code: r.error?.code, retryable: true });
+    const state = dropBroken(r.damaged ? this.repairCareer(careerId) : r.value);
     // La Licence remplie avec sa première version (2026-12-09) : ses réponses converties (src/world/licence.js).
     if (state?.licence?.answers) state.licence.answers = upgradeLicence(state.licence.answers);
     return state;
@@ -102,13 +148,79 @@ class Store {
     let ids = [];
     try { ids = fs.readdirSync(path.join(this.dir, 'careers'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { return []; }
     return ids.map((id) => {
-      const s = this.loadCareer(id);
+      let s = null;
+      try { s = this.loadCareer(id); } catch { return null; } // occupée : absente de la liste cette fois
       return s?.snapshot ? { id, name: s.snapshot.player?.name || s.profile?.displayName || id, club: s.snapshot.club?.name || null, season: s.snapshot.season || null, gameDate: s.snapshot.gameDate || null } : null;
     }).filter(Boolean).sort((a, b) => String(b.gameDate).localeCompare(String(a.gameDate)));
   }
 
   saveCareer(state) {
     this.writeJson(this.careerFile(state.careerId), state);
+  }
+
+  // ----- Les copies de la carrière : careers/<id>/copies/<date du fichier>.json, les 5 dernières. Une copie est faite
+  // avant chaque nouvelle édition (src/world/world.js) : le joueur peut y revenir (Réglages › Sauvegarde), et LifeLegend
+  // s'en sert tout seul si state.json est abîmé.
+  copiesDir(careerId) {
+    return path.join(this.dir, 'careers', careerId, 'copies');
+  }
+
+  copyFiles(careerId) {
+    let names = [];
+    try { names = fs.readdirSync(this.copiesDir(careerId)).filter((f) => /^\d+\.json$/.test(f)); } catch { return []; }
+    return names.sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+  }
+
+  // Copie le fichier tel qu'il est sur le disque ; rien si cette version est déjà copiée ou si le fichier est abîmé.
+  // keep : une copie à ne pas effacer (celle à laquelle il revient).
+  copyCareer(careerId, { keep = null } = {}) {
+    const file = this.careerFile(careerId);
+    if (!this.inspect(file).value) return null;
+    const name = `${Math.round(fs.statSync(file).mtimeMs)}.json`;
+    if (!this.copyFiles(careerId).includes(name)) this.writeText(path.join(this.copiesDir(careerId), name), fs.readFileSync(file));
+    for (const f of this.copyFiles(careerId).filter((x) => x !== keep).slice(MAX_COPIES)) fs.rmSync(path.join(this.copiesDir(careerId), f), { force: true });
+    return name;
+  }
+
+  // Ce que l'interface montre de chaque copie, la plus récente d'abord.
+  listCopies(careerId) {
+    return this.copyFiles(careerId).map((name) => {
+      const s = this.inspect(path.join(this.copiesDir(careerId), name)).value;
+      return s?.snapshot ? { name, savedAt: parseInt(name, 10), gameDate: s.snapshot.gameDate || null, club: s.snapshot.club?.name || null, editions: s.editions?.length || 0 } : null;
+    }).filter(Boolean);
+  }
+
+  // Remet une copie à la place de la carrière. Le fichier garde la date de la copie : la même version n'est pas copiée deux fois.
+  putCopy(careerId, name) {
+    const from = path.join(this.copiesDir(careerId), name), file = this.careerFile(careerId);
+    this.writeText(file, fs.readFileSync(from));
+    const when = new Date(parseInt(name, 10));
+    try { fs.utimesSync(file, when, when); } catch { /* la date est un plus */ }
+  }
+
+  // Retour demandé par le joueur : la version du moment est copiée d'abord, il peut donc revenir en arrière.
+  restoreCopy(careerId, name) {
+    if (!this.copyFiles(careerId).includes(name) || !this.inspect(path.join(this.copiesDir(careerId), name)).value) throw new Error('Cette copie de ta carrière est introuvable.');
+    this.copyCareer(careerId, { keep: name });
+    this.putCopy(careerId, name);
+    return this.loadCareer(careerId);
+  }
+
+  // state.json abîmé : il est mis de côté (jamais effacé), et la copie la plus récente prend sa place. L'interface le dit
+  // une fois (this.recovery). Sans copie : null, comme une carrière jamais synchronisée, mais le fichier abîmé reste là.
+  repairCareer(careerId) {
+    const file = this.careerFile(careerId);
+    const aside = file.replace(/state\.json$/, `state.abime-${Date.now()}.json`);
+    const good = this.listCopies(careerId)[0];
+    if (good) { fs.copyFileSync(file, aside); this.putCopy(careerId, good.name); } else fs.renameSync(file, aside);
+    this.recovery = { careerId, restored: good || null, aside: path.basename(aside) };
+    return good ? this.inspect(file).value : null;
+  }
+
+  takeRecovery() {
+    const r = this.recovery || null;
+    this.recovery = null;
+    return r;
   }
 
   loadAux(careerId, name) {
@@ -123,9 +235,20 @@ class Store {
     this.writeJson(path.join(this.dir, 'active.json'), { careerId });
   }
 
+  // La carrière affichée ; active.json abîmé : celle enregistrée en dernier.
+  activeId() {
+    const r = this.inspect(path.join(this.dir, 'active.json'));
+    if (r.value?.careerId) return r.value.careerId;
+    if (!r.damaged && !r.value) return null;
+    let ids = [];
+    try { ids = fs.readdirSync(path.join(this.dir, 'careers')); } catch { return null; }
+    const at = (id) => { try { return fs.statSync(this.careerFile(id)).mtimeMs; } catch { return 0; } };
+    return ids.filter(at).sort((a, b) => at(b) - at(a))[0] || null;
+  }
+
   activeCareer() {
-    const a = this.readJson(path.join(this.dir, 'active.json'), null);
-    return a ? this.loadCareer(a.careerId) : null;
+    const id = this.activeId();
+    return id ? this.loadCareer(id) : null;
   }
 }
 

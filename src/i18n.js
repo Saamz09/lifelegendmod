@@ -46,6 +46,8 @@ const PATTERNS = [
   [/^Réponse vide de (.+) \(souvent une limite de requêtes\)\. Réessaie\.$/, 'Réponse vide de {provider} (souvent une limite de requêtes). Réessaie.', ['provider']],
   [/^La connexion avec (.+) a été coupée pendant la réponse\.$/, 'La connexion avec {provider} a été coupée pendant la réponse.', ['provider']],
   [/^(.+) ne répond plus depuis (\d+) min\.$/, '{provider} ne répond plus depuis {n} min.', ['provider', 'n']],
+  [/^Quota du jour épuisé chez (.+) : (\d+) modèles essayés\.$/, 'Quota du jour épuisé chez {provider} : {n} modèles essayés.', ['provider', 'n']],
+  [/^(.+) ne répond pas pour le moment : (\d+) modèles essayés, tous surchargés ou limités\.$/, '{provider} ne répond pas pour le moment : {n} modèles essayés, tous surchargés ou limités.', ['provider', 'n']],
   [/^Google n'a renvoyé aucun texte \((.+)\)\.$/s, 'Google n’a renvoyé aucun texte ({reason}).', ['reason']],
   [/^Fournisseur inconnu : (.+)$/, 'Fournisseur inconnu : {provider}', ['provider']],
   [/^Il faut au moins (.+) € pour ce placement\.$/, 'Il faut au moins {n} € pour ce placement.', ['n']],

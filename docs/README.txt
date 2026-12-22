@@ -1,4 +1,4 @@
-LifeLegend 1.4.0 — how to use
+LifeLegend 1.4.5 — how to use
 ====================================
 
 LifeLegend reads your SP Football Life 2027 Become a Legend save and builds a world that reacts to every match: a national
@@ -16,6 +16,16 @@ Life, any club, competition or player.
 
 NEW IN THIS VERSION
 -------------------
+- Everyone has an opinion of you (Career file › Their opinion): your coach, your teammates, your rival and your fans
+  remember your real matches, and talk to you accordingly.
+- An album of each season, then of your whole career (Panthéon › Album), to save as a PDF or share as an image.
+- The awards race of your league (Scoreline › Player › Awards): best player, top scorer and top assister.
+- Your career is better protected: 5 copies, and the latest one is restored if the file is damaged (Settings › Save
+  file).
+- Your last sync is shown at the top of the window, and LifeLegend warns you if you save in another slot of the game.
+
+SINCE 1.4.0
+-----------
 - LifeStyle: your life off the pitch. Your money and investments, a shop with real brands, your loved ones, your love
   life, a review at the end of each season, and decisions that get the press, Kop and your club talking.
 - Influence has its own page, with a Tactics tab: your club's game plan (7 instructions and 3 sliders) to ask your
@@ -54,7 +64,7 @@ WHAT YOU NEED
 
 INSTALL
 -------
-1. Unzip the LifeLegend-1.4.0-win-x64 folder anywhere (Documents, Desktop, a USB stick…), but not in "Program Files".
+1. Unzip the LifeLegend-1.4.5-win-x64 folder anywhere (Documents, Desktop, a USB stick…), but not in "Program Files".
    Nothing is installed in Windows.
 2. Run LifeLegend.exe.
 3. Windows may show "Windows protected your PC": LifeLegend is not digitally signed. Click "More info", then
@@ -125,7 +135,7 @@ stay: they are kept in %APPDATA%\LiveTweet, not in the LifeLegend folder.
 
 UNINSTALL
 ---------
-Delete the LifeLegend-1.4.0-win-x64 folder and, to erase your careers, the %APPDATA%\LiveTweet folder.
+Delete the LifeLegend-1.4.5-win-x64 folder and, to erase your careers, the %APPDATA%\LiveTweet folder.
 
 
 IF SOMETHING GOES WRONG

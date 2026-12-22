@@ -53,6 +53,7 @@ const T = {
     tableAfter: (round) => `Le classement après la ${round}`,
     pts: (n) => `${n} pts`,
     scorers: (acc) => `Meilleurs buteurs ${deName(acc)}`,
+    playerRace: (acc) => `Course au meilleur joueur ${deName(acc)}`,
     ntList: (team, match) => `${team} : la liste${match ? ` pour ${match}` : ''}`,
     huddle: {
       nextMatch: (opp, day, hour, place) => `Prochain match : ${opp}, ${day}${hour != null ? ` à ${hour}h` : ''}${place ? `, ${place}` : ''}. Merci d’être à l’heure.`,
@@ -217,6 +218,7 @@ const T = {
     tableAfter: (round) => `The table after ${round}`,
     pts: (n) => `${n} pts`,
     scorers: (acc) => `Top scorers · ${acc}`,
+    playerRace: (acc) => `Player of the season race · ${acc}`,
     ntList: (team, match) => `${team} squad${match ? ` for ${match}` : ''}`,
     huddle: {
       nextMatch: (opp, day, hour, place) => `Next match: ${opp}, ${day}${hour != null ? ` at ${hour}:00` : ''}${place ? `, ${place}` : ''}. Please be on time.`,
@@ -370,6 +372,7 @@ const T = {
     tableAfter: (round) => `La clasificación tras la ${round}`,
     pts: (n) => `${n} pts`,
     scorers: (acc) => `Máximos goleadores · ${acc}`,
+    playerRace: (acc) => `La carrera por el mejor jugador · ${acc}`,
     ntList: (team, match) => `${team}: la convocatoria${match ? ` para el ${match}` : ''}`,
     huddle: {
       nextMatch: (opp, day, hour, place) => `Próximo partido: ${opp}, ${day}${hour != null ? ` a las ${hour}:00` : ''}${place ? `, ${place}` : ''}. Sed puntuales, por favor.`,
@@ -524,6 +527,7 @@ const T = {
     tableAfter: (round) => `La classifica dopo la ${round}`,
     pts: (n) => `${n} pt`,
     scorers: (acc) => `Classifica marcatori · ${acc}`,
+    playerRace: (acc) => `La corsa al miglior giocatore · ${acc}`,
     ntList: (team, match) => `${team}: i convocati${match ? ` per ${match}` : ''}`,
     huddle: {
       nextMatch: (opp, day, hour, place) => `Prossima partita: ${opp}, ${day}${hour != null ? ` alle ${hour}:00` : ''}${place ? `, ${place}` : ''}. Siate puntuali.`,
@@ -678,6 +682,7 @@ const T = {
     tableAfter: (round) => `A classificação após a ${round}`,
     pts: (n) => `${n} pts`,
     scorers: (acc) => `Artilharia · ${acc}`,
+    playerRace: (acc) => `A corrida pelo craque da temporada · ${acc}`,
     ntList: (team, match) => `${team}: os convocados${match ? ` para ${match}` : ''}`,
     huddle: {
       nextMatch: (opp, day, hour, place) => `Próximo jogo: ${opp}, ${day}${hour != null ? ` às ${hour}:00` : ''}${place ? `, ${place}` : ''}. Sejam pontuais.`,
@@ -832,6 +837,7 @@ const T = {
     tableAfter: (round) => `Die Tabelle nach dem ${round}`,
     pts: (n) => `${n} Pkt.`,
     scorers: (acc) => `Torjägerliste · ${acc}`,
+    playerRace: (acc) => `Rennen um den Spieler der Saison · ${acc}`,
     ntList: (team, match) => `${team}: der Kader${match ? ` für ${match}` : ''}`,
     huddle: {
       nextMatch: (opp, day, hour, place) => `Nächstes Spiel: ${opp}, ${day}${hour != null ? ` um ${hour}:00 Uhr` : ''}${place ? `, ${place}` : ''}. Bitte pünktlich sein.`,
@@ -986,6 +992,7 @@ const T = {
     tableAfter: (round) => `Турнирная таблица · ${round}`,
     pts: (n) => `${n} ${ruPl(n, 'очко', 'очка', 'очков')}`,
     scorers: (acc) => `Лучшие бомбардиры · ${acc}`,
+    playerRace: (acc) => `Гонка за звание игрока сезона · ${acc}`,
     ntList: (team, match) => `Состав сборной ${team}${match ? ` на матч ${match}` : ''}`,
     huddle: {
       nextMatch: (opp, day, hour, place) => `Следующий матч: ${opp}, ${day}${hour != null ? ` в ${hour}:00` : ''}${place ? `, ${place}` : ''}. Не опаздывайте.`,
@@ -1139,6 +1146,7 @@ const T = {
     tableAfter: (round) => `Bảng xếp hạng sau ${round}`,
     pts: (n) => `${n} điểm`,
     scorers: (acc) => `Danh sách ghi bàn · ${acc}`,
+    playerRace: (acc) => `Cuộc đua Cầu thủ xuất sắc nhất mùa giải · ${acc}`,
     ntList: (team, match) => `Danh sách đội tuyển ${team}${match ? ` cho trận ${match}` : ''}`,
     huddle: {
       nextMatch: (opp, day, hour, place) => `Trận tiếp theo: ${opp}, ${day}${hour != null ? ` lúc ${hour}:00` : ''}${place ? `, ${place}` : ''}. Mọi người nhớ đúng giờ.`,
@@ -1285,6 +1293,7 @@ function postTexts(language) {
     // « 24 janvier 2021 », « 24 janvier », « dimanche 24 janvier » selon la langue.
     date: (iso, opts = { day: 'numeric', month: 'long', year: 'numeric' }) => dateOf(iso).toLocaleDateString(loc, opts),
     rating: (x) => Number(x).toLocaleString(loc, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+    average: (x) => Number(x).toLocaleString(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     dayLabel(iso, today, tomorrow) {
       if (iso === today) return t.today;
       if (iso === tomorrow) return t.tomorrow;

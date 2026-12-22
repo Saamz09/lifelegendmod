@@ -6,7 +6,7 @@
 
 const { competitionMatches, leagueTable } = require('../save/blReader');
 const { compAccount, currentPhase } = require('./competitions');
-const { teamOfRound, playerRanking, rankingMinApps, periodEleven } = require('./awards');
+const { teamOfRound, playerRanking, rankingMinApps, periodEleven, raceRankings } = require('./awards');
 const DATA = require('../data/competitionAccounts.json');
 
 const ratingFromRaw = (raw) => raw / 10; // note en dixièmes (blReader : 58 = 5,8)
@@ -139,7 +139,7 @@ function buildScores(career, { nameOf, clubRef, leagueId, playerId, today }) {
       key: c.key, name: c.name, kind: c.kind, mine: c.mine, main: c.main, big: c.big !== null, country: c.country,
       table: c.table ? c.table.map((r) => [r.ref, r.p, r.w, r.d, r.l, r.gf, r.ga, r.pts, r.form.join('')]) : null,
       scorers,
-      best: lg ? playerRanking(lg, { minApps: rankingMinApps(lg) }).filter((a) => nameOf(a.id)).slice(0, 20).map((a) => [nameOf(a.id), a.ref, a.rated, a.avg, a.goals, a.assists, a.line]) : null,
+      best: lg ? raceRankings(lg).bestPlayer.filter((a) => nameOf(a.id)).slice(0, 20).map((a) => [nameOf(a.id), a.ref, a.rated, a.avg, a.goals, a.assists, a.line]) : null,
       // Son championnat : tous les joueurs notés au moins une fois, pour choisir son rival (src/world/rival.js).
       ...(lg && c.main ? { players: playerRanking(lg, { minApps: 1 }).filter((a) => nameOf(a.id)).map((a) => [nameOf(a.id), a.ref, a.apps, a.rated, a.avg, a.goals, a.assists, a.line]) } : {}),
       xi: lg && (monthXi || seasonXi) ? { ...(monthXi ? { month: { month: lastMonth, players: monthXi } } : {}), ...(seasonXi ? { season: { players: seasonXi } } : {}) } : null,

@@ -8,6 +8,17 @@ const { compareVersions } = require('./update');
 
 const NEWS = [
   {
+    version: '1.4.5',
+    items: [
+      { icon: 'chat', title: 'Chacun a son avis sur toi', text: 'Ton entraîneur, tes coéquipiers, ton rival et tes supporters se souviennent de tes vrais matchs : une titularisation, un carton rouge, un grand soir. Leur avis change leur façon de te parler. À lire dans Dossier › Leur avis.' },
+      { icon: 'photo', title: 'L’album de ta saison', text: 'Chaque saison a son album : tes chiffres, tes grands moments, ce que la presse et Kop ont dit de toi. À partir de deux saisons, toute ta carrière a le sien. Dans Panthéon › Album, à enregistrer en PDF ou à partager en image.' },
+      { icon: 'trophy', title: 'La course aux récompenses', text: 'Meilleur joueur, meilleur buteur, meilleur passeur de ton championnat : suis ta place journée après journée dans Scoreline › Joueur › Récompenses. Si tu es dans la course, la presse et Kop en parlent.' },
+      { icon: 'shieldCheck', title: 'Ta carrière mieux protégée', text: 'LifeLegend garde les 5 dernières versions de ta carrière : si le fichier est abîmé, il remet la dernière et te prévient. Et une page qui ne peut pas s’afficher te dit quoi faire, au lieu de rester blanche.' },
+      { icon: 'clock', title: 'Ta synchro d’un coup d’œil', text: 'Une pastille en haut donne l’heure de ta dernière synchro et dit si une partie a échoué. Et si tu sauvegardes dans un autre emplacement du jeu, LifeLegend te propose de le suivre.' },
+      { icon: 'user', title: 'Un ton à ton niveau', text: 'L’IA sait maintenant si tu es un espoir, un titulaire régulier ou une star. Un remplaçant ne devrait plus être raconté comme une vedette.' },
+    ],
+  },
+  {
     version: '1.4.4',
     items: [
       { icon: 'check', title: 'Les matchs qui n’étaient pas lus', text: 'Avec une sauvegarde FL Mod Studio ou GigaPack, LifeLegend ne voyait pas les matchs joués dans certains championnats : ni résultats, ni statistiques, ni nouvelle édition. C’est corrigé : synchronise, et tes matchs apparaissent.' },

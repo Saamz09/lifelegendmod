@@ -7,7 +7,7 @@ const DATA = require('../data/competitionAccounts.json');
 const { competitionMatches, leagueTable } = require('../save/blReader');
 const { realClubHandle } = require('./clubAccounts');
 const { postTexts, deName } = require('./postTexts');
-const { roundEleven, seasonAwards } = require('./awards');
+const { roundEleven, seasonAwards, raceRankings, completeRounds } = require('./awards');
 const { winnerOf, scoreLabel } = require('./matchResult');
 
 const slugHandle = (name) => String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
@@ -200,6 +200,14 @@ function competitionPosts({ career, snapshot, from, nameOf, max = 8, language = 
         const lines = ['gk', 'def', 'mid', 'att'].map((k) => `${L.lines[k]}${colon} ${xi.filter((p) => p.line === k && named(p)).map(named).join(', ')}`);
         if (xi.some(named)) posts.push({ author: author(g.acc), importance: imp - 1, text: `⭐ ${L.teamOfRound(L.round(g.round + 1))}\n\n${lines.join('\n')}${best && named(best) ? `\n\n${L.playerOfRound(named(best), best.club, L.rating(best.rating))}` : ''}` });
         const aw = seasonAwards(league);
+        // La course au meilleur joueur (src/world/awardRace.js) : toutes les 5 journées, et à chacune des 3 dernières.
+        const done = completeRounds(league).length, total = new Set(league.map((m) => m.round)).size;
+        if (!aw && done >= 8 && (done % 5 === 0 || total - done <= 3)) {
+          const list = raceRankings(league).bestPlayer, at = list.findIndex((a) => a.id === snapshot.player?.id);
+          const line = (a, i) => `${i + 1}. ${named(a)} (${a.club}) · ${L.average(a.avg)}`;
+          const top = list.slice(0, 5).map((a, i) => named(a) && line(a, i)).filter(Boolean);
+          if (top.length >= 3) posts.push({ author: author(g.acc), importance: imp - 2, text: `🏅 ${L.playerRace(g.acc.name)} (${done}/${total})\n\n${top.join('\n')}${at >= 5 && at < 15 && named(list[at]) ? `\n…\n${line(list[at], at)}` : ''}` });
+        }
         if (aw) {
           const who = (a, value) => (a && named(a) ? `${named(a)} (${a.club}) · ${value}` : null);
           const rows = [['bestPlayer', who(aw.bestPlayer, aw.bestPlayer && L.rating(aw.bestPlayer.avg))], ['topScorer', who(aw.topScorer, aw.topScorer?.goals)],

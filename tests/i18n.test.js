@@ -68,10 +68,13 @@ function expectedKeys() {
   add(Object.values(t('LC_MEDIA_LIFE')));
   add(Object.values(t('LC_DREAM_TEXT')).flatMap((x) => Object.values(x)));
   add(Object.values(t('SYNC_HELP')).flatMap((x) => x.slice(0, 2)));
+  add([...Object.values(t('SYNC_PROBLEM')), ...Object.values(t('SYNC_TONE_LABEL')), '{n} mail', '{n} mails']);
   add(Object.values(t('TW_EMPTY')).flat());
   add(Object.values(t('ACCOUNT_BIO')));
   add(Object.values(t('PROFILE_MEDIA')).map((x) => x.title));
   for (const name of ['ROLE_LABEL', 'STANCE_LABEL', 'REQUEST_OUTCOME', 'ABILITY_LABELS', 'INF_KIND', 'INF_STATUS', 'INF_REASON', 'INF_POS', 'TRAINING_BARS', 'LS_GAUGE', 'LS_PART', 'LS_CAT', 'LS_ROLE', 'LS_LEDGER', 'LS_TIER', 'LS_BLOCKED', 'LS_PACE', 'MAIL_JOBS', 'LS_KIND', 'LS_HINT', 'SETUP_STEPS', 'HEIR_REL', 'ACH_LABEL', 'ACH_DESC', 'ACH_TIER', 'CAREER_TIER', 'PT_SCORE_PART', 'IB_GROUP', 'IB_CLUB_STATUS', 'IB_COACH_STYLE', 'IB_COACH_DESC', 'IB_COACH_FX', 'IB_WHY_STATUS', 'IB_WHY_TITLE', 'IB_DUEL', 'IB_STRIP', 'REL_SOURCE']) add(Object.values(t(name)));
+  // L'album : ses moments, ses paliers, ses distinctions.
+  for (const name of ['AL_MOMENT', 'AL_STEP', 'PT_AWARD', 'RACE_NAME', 'RACE_NEWS']) add(Object.values(t(name)));
   add(Object.keys(t('ARROW_ICON')));
   add(Object.values(t('GZ_SHORT')).filter((v) => !/^(Ligue [12]|LaLiga( 2)?|Serie [AB]|FA Cup|Libertadores|Championship|Liga Portugal)$/.test(v)));
 
@@ -93,7 +96,7 @@ function expectedKeys() {
   for (const m of read('src/ai/providers.js').matchAll(/label: '([^']+)'/g)) keys.add(m[1]);
 
   // Messages d'erreur écrits en toutes lettres (ceux qui contiennent un nom passent par les motifs de src/i18n.js).
-  const sources = ['main.js', ...['src/world', 'src/save', 'src/ai'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.js')).map((f) => `${d}/${f}`))];
+  const sources = ['main.js', 'src/store.js', ...['src/world', 'src/save', 'src/ai'].flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.js')).map((f) => `${d}/${f}`))];
   for (const f of sources) {
     for (const m of read(f).matchAll(/throw new (?:AI)?Error\((?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g)) keys.add(unq(m[1] ?? m[2]));
   }
@@ -134,4 +137,7 @@ test('les messages d’erreur avec un nom sont traduits par leur motif', () => {
   assert.strictEqual(trError('en', 'Sauvegarde introuvable : C:\\save\\BL00000000'), 'Save file not found: C:\\save\\BL00000000');
   assert.strictEqual(trError('fr', 'Ton post est vide.'), 'Ton post est vide.');
   assert.strictEqual(trError('es', 'message inconnu'), 'message inconnu');
+  // Restés en français dans toutes les langues jusqu'au 2026-12-22, alors que ce sont les plus vus avec une clé gratuite.
+  assert.strictEqual(trError('en', 'Quota du jour épuisé chez Google : 5 modèles essayés.'), 'Today’s quota is used up at Google: 5 models tried.');
+  assert.strictEqual(trError('en', 'Google ne répond pas pour le moment : 5 modèles essayés, tous surchargés ou limités.'), 'Google is not responding right now: 5 models tried, all overloaded or limited.');
 });

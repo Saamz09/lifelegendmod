@@ -12,24 +12,24 @@ português, Deutsch, русский, Tiếng Việt.
 | **La Transversale** | le quotidien du football : ton match et ta carrière, les grands championnats et les coupes d'Europe, le joueur du mois et le footballeur de l'année, et à chaque édition un édito sur la vie d'un championnat |
 | **Kop** | le réseau social : supporters (avec la communauté de ton club), rivaux, journalistes, comptes officiels des clubs et des compétitions, de vrais joueurs et des stars ; tu peux poster, répondre, citer et écrire en privé à n'importe quel joueur du jeu |
 | **Mails** | ta boîte mail : ton agent, ton entraîneur, la presse, ta famille et ton ami d'enfance, les marques |
-| **Dossier de carrière** et **Influence** | ton contrat, tes transferts, les objectifs fixés par ton entraîneur, ta relation avec le club ; convaincre ton entraîneur (système, tactique avec ses consignes et ses curseurs) ou ton club |
+| **Dossier de carrière** et **Influence** | ton contrat, tes transferts, les objectifs fixés par ton entraîneur, ta relation avec le club, l'avis de chacun sur toi d'après tes vrais matchs ; convaincre ton entraîneur (système, tactique avec ses consignes et ses curseurs) ou ton club |
 | **Vestiaire** | le groupe privé de ton club, et celui de ta sélection : chacun y écrit à sa façon |
 | **LifeStyle** | ta vie hors du terrain : ton argent et tes placements, une boutique, tes proches, ta vie amoureuse, des décisions et un bilan à chaque saison |
-| **Scoreline** | les scores, classements et statistiques de tout le monde du jeu, ta page avec ton rival de la saison et un comparateur avec n'importe quel joueur |
-| **Panthéon** | l'encyclopédie : ta page, qui s'écrit chapitre après chapitre |
+| **Scoreline** | les scores, classements et statistiques de tout le monde du jeu, ta page avec ton rival de la saison, la course aux récompenses de ton championnat et un comparateur avec n'importe quel joueur |
+| **Panthéon** | l'encyclopédie : ta page, qui s'écrit chapitre après chapitre, et l'album de chaque saison, à enregistrer en PDF |
 
 Thème clair ou sombre sur tous les sites, couleurs au choix (cinq palettes ou ton nuancier). Les écussons, logos de
 compétitions et visages des joueurs sont lus dans les fichiers de ton jeu à chaque synchro : LifeLegend n'en contient
 aucun. Un souci ? Réglages › À propos › « Préparer le rapport » (un fichier à relire, sans clé ni données
 personnelles ; rien ne part tout seul).
 
-> **Version 1.4.0.** LifeLegend est une fiction : les vrais joueurs, entraîneurs et clubs viennent de ton jeu,
+> **Version 1.4.5.** LifeLegend est une fiction : les vrais joueurs, entraîneurs et clubs viennent de ton jeu,
 > mais tout ce qu'on leur fait dire est écrit par l'IA. Ce ne sont pas leurs propos ; ne les leur attribue pas hors de
 > LifeLegend. Mod de fan non officiel, sans lien avec Konami, les auteurs de Football Life, les clubs ni les joueurs.
 
 ## Installer (joueurs)
 
-Télécharge le dossier portable de la dernière version (`LifeLegend-1.4.0-win-x64.zip`, page **Releases** du dépôt), décompresse-le
+Télécharge le dossier portable de la dernière version (`LifeLegend-1.4.5-win-x64.zip`, page **Releases** du dépôt), décompresse-le
 où tu veux et lance `LifeLegend.exe`. Le mode d'emploi complet est dans [docs/LISEZMOI.txt](docs/LISEZMOI.txt) (copié
 dans le dossier portable). Ce qui change d'une version à l'autre : [CHANGELOG.md](CHANGELOG.md).
 
@@ -105,22 +105,25 @@ Portuguese, German, Russian and Vietnamese (Settings › Appearance).
 - **Kop**: the social network (fans, with your club's community, rivals, journalists, official club and competition
   accounts, real players and stars); post, reply, quote and message any player in the game privately.
 - **Mails**: your inbox (agent, coach, press, family and childhood friend, brands).
-- **Career file** and **Influence**: contract, transfers, objectives set by your coach, relationship with the club;
+- **Career file** and **Influence**: contract, transfers, objectives set by your coach, relationship with the club,
+  what everyone thinks of you based on your real matches;
   convince your coach (system, tactic with its instructions and sliders) or your club.
 - **LifeStyle**: your life off the pitch: money and investments, a shop, loved ones, love life, decisions and a review
   of each season.
 - **Vestiaire**: your club's private group chat, and your national team's.
-- **Scoreline**: scores, tables and stats for the whole game world; your page, your rival of the season and a comparison with any player.
-- **Panthéon**: the encyclopedia page of your career, written chapter by chapter.
+- **Scoreline**: scores, tables and stats for the whole game world; your page, your rival of the
+  season, the awards race of your league and a comparison with any player.
+- **Panthéon**: the encyclopedia page of your career, written chapter by chapter, and an album of each season to save as a
+  PDF.
 
 Light or dark theme on every site, your own colours (five palettes or a colour picker). Crests, competition logos and
 player faces are read from your game files at each sync: LifeLegend ships none of them.
 
-**Version 1.4.0.** LifeLegend is fiction: real players, coaches and clubs come from your game, but everything
+**Version 1.4.5.** LifeLegend is fiction: real players, coaches and clubs come from your game, but everything
 they say here is written by AI and is not their words; never attribute it to them outside LifeLegend. Unofficial fan
 mod, not affiliated with Konami, the makers of Football Life, any club or player.
 
-Players: download the latest build (`LifeLegend-1.4.0-win-x64.zip`, **Releases** page), unzip it anywhere and run
+Players: download the latest build (`LifeLegend-1.4.5-win-x64.zip`, **Releases** page), unzip it anywhere and run
 `LifeLegend.exe`; see [docs/README.txt](docs/README.txt). By default LifeLegend only reads your save. It writes to it only with the game closed and a backup each time: when you click
 "Apply in the game" under an email from your club or coach (suspension, rest or bench, training-point bonus), and with
 two options in Settings › Save file: Influence effects (a formation or tactic agreed with your coach, verified in

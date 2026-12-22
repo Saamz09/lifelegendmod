@@ -1,5 +1,6 @@
 'use strict';
 const { winnerOf, scoreLabel } = require('./matchResult');
+const { NAMES: AWARD_NAMES } = require('./awardRace');
 const { ROMANI, crewOf } = require('./journalists');
 // Plan des posts Kop d'une édition, décidé par le code comme celui de La Transversale : qui écrit, sur quoi et dans
 // quel style ; l'IA n'écrit que les textes. Les consignes seules ne suffisaient pas (synchro du 14/01/2021 : aucun post
@@ -245,7 +246,7 @@ const dayPart = (h) => (!Number.isInteger(h) ? '' : h < 12 ? `${h}h, « ce matin
 
 // Rend [{ handle, name, type, new?, style, angle, tag?, supports? }] : une douzaine de posts.
 // world : le football mondial depuis la dernière édition ({ stories: [{ competition, teams, story }], take }), ou null.
-function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, clubLeague = null, rival = null, derby = null, reunion = null, teammate = null }) {
+function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, clubLeague = null, rival = null, derby = null, reunion = null, teammate = null, recall = null, race = null }) {
   const rand = rng(`${state.careerId}|${s.gameDate}|${state.editions?.length || 0}`);
   const lang = langOf(s.league?.name);
   const langFor = (club) => (club && clubLeague?.get(club) ? langOf(clubLeague.get(club)) : lang);
@@ -400,6 +401,20 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
     add(pro('pundit'), `the duel between him (@${me}) and his rival ${rival.name} (${rival.team}) this season, only from FACTS.rival: who is better right now? Take a side with their numbers. Tag him (@${me}) in the text.`, { tag: me });
     if (rival.moment === 'chosen') add(fresh('rival', rival.team) || regular('rival'), `a fan of ${rival.team} reacts to him (@${me}) naming ${rival.name} his rival himself (FACTS.rival.today): amused, proud or offended, banter with the numbers of FACTS.rival only. Tag him (@${me}) in the text.`, { tag: me });
     else if (['against_us', 'big_game', 'overtaken'].includes(rival.moment)) add(fresh('rival', rival.team) || regular('rival'), `a fan of ${rival.team} says ${rival.name} is better than him (@${me}): banter with the numbers of FACTS.rival only. Tag him (@${me}) in the text.`, { tag: me });
+  }
+  // 10 ter bis. La course aux trophées de son championnat (src/world/awardRace.js, FACTS.award_race) : un consultant fait
+  // le point ; quand il vient d'y avoir du nouveau, un supporter de son club, et un du club du premier si ce n'est pas lui.
+  if (race) {
+    const t = race.news?.trophy || race.best, what = `the race for ${AWARD_NAMES[t]} in ${race.league}`, first = race.trophies[t].top[0];
+    add(pro(rival ? 'journalist' : 'pundit'), `${what} (FACTS.award_race): who deserves it today, him (@${me}) or another? The places and the numbers of FACTS.award_race only; nobody has won it yet. Tag him (@${me}) in the text.`, { tag: me });
+    if (race.news) add(fresh('fan', club), `${what} (FACTS.award_race.today): pride, nerves or disappointment about his place, with one number of FACTS.award_race; he has not won it yet`);
+    if (race.news && first?.name && !first.me && first.club !== club) add(fresh('rival', first.club) || regular('rival'), `a fan of ${first.club} about ${what}: ${first.name} is the one who deserves it, banter with the numbers of FACTS.award_race only. Tag him (@${me}) in the text.`, { tag: me });
+  }
+  // 10 quinquies. Un souvenir qui revient (src/world/notebook.js, FACTS.recall) : raconté par ceux qui l'ont vécu. Les
+  // retrouvailles avec un ancien club ont déjà leur supporter (10 quater).
+  if (recall && !(reunion && recall.voice.former && recall.voice.club === reunion.club)) {
+    const who = recall.voice.type === 'fan' ? regular('fan') || fresh('fan', recall.voice.club) : recall.voice.type === 'rival' ? fresh('rival', recall.voice.club) || regular('rival') : pro('journalist');
+    add(who, `an old memory about him (FACTS.recall), kept by ${recall.facts.who}: ${recall.facts.memory}. Why now: ${recall.facts.why_now}. He tells it as a memory, with its match or its date and how things stand today; nothing beyond FACTS.recall.memory`);
   }
   // 11. Les cotes avant son match (une seule fois, chiffres de FACTS).
   if (next && !res && s.next?.odds) add(brand('betting'), `the odds of ${matchLabel(next)} from FACTS.next_match.odds only; play responsibly`);

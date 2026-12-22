@@ -69,6 +69,22 @@ function periodEleven(matches, { minApps = 1, keep = () => true } = {}) {
 // Seuil du classement en cours de saison : 40 % des journées jouées (au moins 2 matchs).
 const rankingMinApps = (matches) => Math.max(2, Math.ceil(completeRounds(matches).length * 0.4));
 
+// Buteurs et passeurs : à égalité, l'autre chiffre départage, puis le moins de matchs (comme la page Buteurs de Scoreline).
+const byGoals = (a, b) => b.goals - a.goals || b.assists - a.assists || a.apps - b.apps || (b.avg ?? 0) - (a.avg ?? 0);
+const byAssists = (a, b) => b.assists - a.assists || b.goals - a.goals || a.apps - b.apps || (b.avg ?? 0) - (a.avg ?? 0);
+
+// Les classements des trophées en cours de saison (src/world/awardRace.js), avec les règles de la fin : le meilleur joueur
+// doit avoir assez joué (40 % des journées finies) et pouvoir encore atteindre la moitié des journées. La saison finie,
+// ce sont exactement les trophées de seasonAwards.
+function raceRankings(matches, { done = completeRounds(matches).length } = {}) {
+  const left = new Map();
+  for (const m of matches) if (!m.played) for (const t of [m.home, m.away]) left.set(t.ref, (left.get(t.ref) || 0) + 1);
+  const everyone = playerRanking(matches, { minApps: 0 });
+  const min = Math.max(2, Math.ceil(done * 0.4)), need = Math.ceil(new Set(matches.map((m) => m.round)).size / 2);
+  const bestPlayer = everyone.filter((a) => a.rated >= min && a.rated + (left.get(a.ref) || 0) >= need);
+  return { everyone, bestPlayer, bestKeeper: bestPlayer.filter((a) => a.line === 'gk'), topScorer: everyone.filter((a) => a.goals).sort(byGoals), topAssists: everyone.filter((a) => a.assists).sort(byAssists) };
+}
+
 // Trophées d'une saison finie : meilleur joueur et meilleur gardien (note moyenne, au moins la moitié des journées),
 // meilleur buteur et passeur, équipe type de la saison (meilleures moyennes par ligne). null tant qu'elle n'est pas finie.
 function seasonAwards(matches) {
@@ -76,11 +92,11 @@ function seasonAwards(matches) {
   const rounds = new Set(matches.map((m) => m.round)).size;
   const ranked = playerRanking(matches, { minApps: Math.ceil(rounds / 2) });
   const everyone = playerRanking(matches, { minApps: 0 });
-  const top = (key) => [...everyone].sort((a, b) => b[key] - a[key] || (b.avg ?? 0) - (a.avg ?? 0))[0] || null;
+  const top = (order) => [...everyone].sort(order)[0] || null;
   return {
     bestPlayer: ranked[0] || null,
-    topScorer: top('goals'),
-    topAssists: top('assists'),
+    topScorer: top(byGoals),
+    topAssists: top(byAssists),
     bestKeeper: ranked.find((a) => a.line === 'gk') || null,
     xi: bestEleven(ranked.map((a) => ({ ...a, rating: a.avg }))),
   };
@@ -118,4 +134,4 @@ function awardsNews(state, { matches, season, competition, playerId, nameOf }) {
   return out;
 }
 
-module.exports = { teamOfRound, roundEleven, completeRounds, playerRanking, rankingMinApps, periodEleven, seasonAwards, awardsNews, lineOf };
+module.exports = { SHAPE, raceRankings, byGoals, teamOfRound, roundEleven, completeRounds, playerRanking, rankingMinApps, periodEleven, seasonAwards, awardsNews, lineOf };

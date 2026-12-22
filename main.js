@@ -14,6 +14,7 @@ const { answerSponsor } = require('./src/world/sponsors');
 const lifestyle = require('./src/world/lifestyle');
 const { answerEvent } = require('./src/world/lifestyleEvents');
 const invest = require('./src/world/lifestyleInvest');
+const { albumFor } = require('./src/world/album');
 const { dmContacts, findDm } = require('./src/world/dms');
 const { setBio } = require('./src/world/pantheon');
 const retirement = require('./src/world/retirement');
@@ -25,7 +26,9 @@ const { buildReport } = require('./src/report');
 const { playerFaces } = require('./src/world/playerFaces');
 const { dominantColors } = require('./src/world/clubColors');
 const { RELEASES_API, releaseInfo } = require('./src/update');
+const { pickNewerSlot } = require('./src/save/slots');
 const { whatsNew } = require('./src/news');
+const syncStatus = require('./src/syncStatus');
 const { listModels } = require('./src/ai/modelList');
 
 // La mod s'appelait LiveTweet : son dossier de données garde ce nom (carrières, réglages, clés, mémoire du
@@ -57,6 +60,16 @@ function createWindow() {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Le moteur de la page s'est arrêté (mémoire, pilote graphique) : la fenêtre resterait vide. On la recharge, une fois par
+  // minute au plus.
+  let reloadedAt = 0;
+  win.webContents.on('render-process-gone', (_e, d) => {
+    if (d.reason === 'clean-exit') return;
+    logError('fenêtre', new Error(`page arrêtée (${d.reason}, code ${d.exitCode})`));
+    if (Date.now() - reloadedAt < 60000) return;
+    reloadedAt = Date.now();
+    win.webContents.reload();
+  });
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('file:')) { e.preventDefault(); shell.openExternal(url); }
   });
@@ -65,7 +78,8 @@ function createWindow() {
 // Sauvegardes Become a Legend trouvées dans Documents\KONAMI (PES 2021, Football Life jusqu'à 2026) et
 // Documents\SPGAME (Football Life 2027 : SPGAME\Football Life\2027\save).
 const SAVE_ROOTS = [['KONAMI', /PES 2021|eFootball PES/i], ['SPGAME', /football ?life/i]];
-function detectSaves() {
+// Les emplacements de carrière (BL00000000, BL00000001…) avec la date de leur dernier enregistrement, sans les ouvrir.
+function saveSlots() {
   const found = [];
   const gameDirs = [];
   for (const [name, game] of SAVE_ROOTS) {
@@ -81,15 +95,51 @@ function detectSaves() {
       try { slots = fs.readdirSync(path.join(g, p, 'save')).filter((f) => /^BL\d{8}$/.test(f)); } catch { continue; }
       for (const slot of slots) {
         const file = path.join(g, p, 'save', slot);
-        try {
-          found.push({ path: file, modified: fs.statSync(file).mtimeMs, ...peekSave(file) });
-        } catch (err) {
-          found.push({ path: file, error: err.message, locked: err.code === 'SAVE_KEY' });
-        }
+        try { found.push({ path: file, modified: fs.statSync(file).mtimeMs }); } catch { found.push({ path: file, modified: 0 }); }
       }
     }
   }
-  return found.sort((a, b) => (b.modified || 0) - (a.modified || 0));
+  return found.sort((a, b) => b.modified - a.modified);
+}
+function detectSaves() {
+  return saveSlots().map((s) => {
+    try { return { ...s, ...peekSave(s.path) }; } catch (err) { return { path: s.path, error: err.message, locked: err.code === 'SAVE_KEY' }; }
+  });
+}
+
+// LifeLegend suit un seul emplacement. S'il joue dans un autre (vécu le 2026-12-21 : la même carrière dans deux
+// emplacements), les synchros ne trouvent rien de nouveau, sans que rien ne le dise. On cherche donc un emplacement
+// enregistré après celui qu'on suit : ceux des dossiers du jeu, et ceux du dossier de la sauvegarde choisie à la main.
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+function newerSlot() {
+  const s = store.getSettings();
+  if (!s.savePath) return null;
+  const at = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+  const dir = path.dirname(s.savePath);
+  let near = [];
+  try { near = fs.readdirSync(dir).filter((f) => /^BL\d{8}$/.test(f)).map((f) => ({ path: path.join(dir, f), modified: at(path.join(dir, f)) })); } catch { /* dossier disparu */ }
+  return pickNewerSlot([...near, ...saveSlots()], { followed: s.savePath, followedAt: at(s.savePath), muted: s.slotMuted || [], same: samePath });
+}
+// Le même, avec qui est dedans ; null tant que le jeu l'écrit encore.
+function otherSlot() {
+  const c = newerSlot();
+  if (!c) return null;
+  try { return { ...c, ...peekSave(c.path), followed: store.getSettings().savePath }; } catch { return null; }
+}
+let slotSeen = '';
+function watchSlots() {
+  setInterval(() => {
+    if (syncing || !win) return;
+    try {
+      const c = newerSlot();
+      const key = c ? `${c.path}|${c.modified}` : '';
+      // Le jeu écrit en plusieurs fois : on attend 8 s sans changement avant d'ouvrir le fichier.
+      if (!c || key === slotSeen || Date.now() - c.modified < 8000) return;
+      slotSeen = key;
+      const full = otherSlot();
+      if (full) { logActivity(`autre emplacement enregistré : ${c.path}`); win.webContents.send('save:other', full); }
+    } catch (err) { logError('emplacements', err); }
+  }, 10000);
 }
 
 // Clés de sauvegarde ajoutées par le joueur (Football Life 2027…) : des fichiers de 64 octets dans data/keys, jamais
@@ -127,6 +177,12 @@ const progress = (event) => win?.webContents.send('ai:progress', event);
 let syncLog = [];
 const syncLine = (msg) => { syncLog.push(`${new Date().toISOString().slice(11, 19)} ${msg}`); if (syncLog.length > 400) syncLog = syncLog.slice(-400); win?.webContents.send('sync:log', msg); };
 
+// « Dernière synchro » (src/syncStatus.js) : réussie ou non, elle est notée ; l'interface la montre.
+const statusFile = () => path.join(store.dir, syncStatus.FILE);
+function noteSync(next) {
+  try { store.writeJson(statusFile(), next(store.readJson(statusFile(), null))); } catch (err) { logError('dernière synchro', err); }
+}
+
 // Une seule synchro à la fois : un clic pendant une synchro automatique attend la même.
 let syncing = null;
 function runSync() {
@@ -135,7 +191,8 @@ function runSync() {
     syncLog = [];
     syncing = world.sync({ store, settings: store.getSettings(), log: syncLine, progress })
       .then((state) => { logActivity(`synchro : terminée (${state.lastSync?.published ? 'édition publiée' : state.lastSync?.agentMail ? 'mail de l’agent' : 'rien de nouveau'}, ${state.lastSync?.gameDate})${state.lastSync?.durations ? ` · ${state.lastSync.durations}` : ''}`); return state; },
-        (err) => { logActivity(`synchro : erreur (${err.message})`); throw err; })
+        (err) => { logActivity(`synchro : erreur (${err.message})`); noteSync((prev) => syncStatus.failed(prev, err, syncHint(err), Date.now())); throw err; })
+      .then((state) => { noteSync(() => syncStatus.synced(state, Date.now())); return state; })
       .finally(() => { syncing = null; });
   }
   return syncing;
@@ -171,7 +228,10 @@ async function autoSync(attempt) {
     peekSave(watched); // fichier complet et lisible ?
   } catch (err) {
     logActivity(`sauvegarde pas encore lisible (essai ${attempt + 1}) : ${err.message}`);
-    if (attempt < 3) pending = setTimeout(() => autoSync(attempt + 1), 10000);
+    if (attempt < 3) { pending = setTimeout(() => autoSync(attempt + 1), 10000); return; }
+    // Toujours illisible au bout de 4 essais : on le dit, au lieu d'abandonner en silence.
+    noteSync((prev) => syncStatus.failed(prev, err, syncHint(err), Date.now()));
+    win.webContents.send('sync:auto', { phase: 'error', error: withHint(err, trError(lang0(), err.message || String(err))) });
     return;
   }
   const s = store.getSettings();
@@ -323,7 +383,36 @@ app.whenReady().then(() => {
     const r = await dialog.showOpenDialog(win, { title: tr(lang0(), 'Choisir le dossier de tes vidéos (captures)'), defaultPath: defaultClipsDir(), properties: ['openDirectory'] });
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   });
-  handle('state:get', () => world.loadState(store));
+  handle('state:get', () => {
+    const state = world.loadState(store);
+    // Une première copie de la carrière, pour celles d'avant les copies (src/store.js).
+    if (state && !store.copyFiles(state.careerId).length) try { store.copyCareer(state.careerId); } catch (err) { logError('copie', err); }
+    return state;
+  });
+  // Fichier de carrière abîmé, réparé à l'ouverture : dit une fois à l'interface.
+  handle('career:recovered', () => {
+    const r = store.takeRecovery();
+    if (r) logError('carrière', new Error(`fichier abîmé mis de côté (${r.aside}), ${r.restored ? `copie ${r.restored.name} remise` : 'aucune copie'}`));
+    return r;
+  });
+  handle('copies:list', () => { const id = store.activeId(); return id ? store.listCopies(id) : []; });
+  handle('copies:restore', (name) => {
+    if (syncing) throw new Error('Une synchro est en cours : attends la fin, puis réessaie.');
+    const id = store.activeId();
+    if (!id) throw new Error('Cette copie de ta carrière est introuvable.');
+    store.restoreCopy(id, String(name));
+    logActivity(`carrière revenue à la copie ${name}`);
+    return world.loadState(store);
+  });
+  // Ce qui n'a pas pu s'afficher : noté dans errors.log, que « Signaler un problème » reprend.
+  handle('ui:error', ({ where, message, stack } = {}) => { logError(`page ${String(where || '?').slice(0, 40)}`, { stack: String(stack || message || '?').slice(0, 4000) }); });
+  handle('save:other', () => otherSlot());
+  handle('sync:status', () => {
+    const s = store.readJson(statusFile(), null);
+    if (!s) return null;
+    const say = (m) => (m ? trError(lang0(), m) : '');
+    return { ...s, ...(s.error ? { error: say(s.error) } : {}), ...(s.problems ? { problems: s.problems.map((p) => ({ ...p, detail: say(p.detail) })) } : {}) };
+  });
   handle('scores:get', () => world.loadScores({ store }));
   handle('mentions:list', () => world.mentionDirectory(store.activeCareer()));
   handle('sync', () => runSync(), { hint: true });
@@ -504,6 +593,24 @@ app.whenReady().then(() => {
     fs.writeFileSync(r.filePath, lastShot.toPNG());
     return { path: r.filePath };
   });
+  // L'album (src/world/album.js) : ses pages, puis le PDF. La page a déjà mis les feuilles à imprimer dans le document ;
+  // le fichier s'écrit là où il le choisit, rien n'est envoyé.
+  let lastAlbum = null;
+  handle('album:get', (key) => { const state = store.activeCareer(); return state ? albumFor(state, String(key || '')) : null; });
+  handle('album:pdf', async ({ title, name } = {}) => {
+    const file = String(name || 'LifeLegend').replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'LifeLegend';
+    const r = await dialog.showSaveDialog(win, { title: title || 'LifeLegend', defaultPath: path.join(app.getPath('documents'), `${file}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const pdf = await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, landscape: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+    try { fs.writeFileSync(r.filePath, pdf); } catch (err) {
+      // Le PDF d'avant est encore ouvert dans un lecteur : Windows refuse de le remplacer.
+      if (['EBUSY', 'EPERM', 'EACCES'].includes(err.code)) throw new Error(tr(lang0(), 'Impossible d’enregistrer ici : ferme le PDF s’il est ouvert, ou choisis un autre dossier.'));
+      throw err;
+    }
+    lastAlbum = r.filePath;
+    return { path: r.filePath };
+  });
+  handle('album:open', async () => { if (lastAlbum) { const err = await shell.openPath(lastAlbum); if (err) shell.showItemInFolder(lastAlbum); } });
   // Mises à jour : la dernière version publiée sur la page GitHub de LifeLegend, à chaque ouverture (réglage
   // updateNotify, coché par défaut) ou quand il clique sur « Vérifier les mises à jour ». Rien d'autre n'est envoyé
   // (ni identifiant, ni réglage, ni donnée de carrière).
@@ -538,6 +645,7 @@ app.whenReady().then(() => {
   createWindow();
   setupAutoSync();
   startMediaWatch();
+  watchSlots();
 });
 
 app.on('window-all-closed', () => { stopStream(); app.quit(); });
