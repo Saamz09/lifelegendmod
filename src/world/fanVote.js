@@ -53,4 +53,4 @@ function fanVote(state, s, { language = 'fr', handle = null } = {}) {
   };
 }
 
-module.exports = { fanVote, monthBefore };
+module.exports = { fanVote, monthBefore, percentsOf };

@@ -7,6 +7,7 @@
 const { competitionMatches, leagueTable } = require('../save/blReader');
 const { compAccount, currentPhase } = require('./competitions');
 const { teamOfRound, playerRanking, rankingMinApps, periodEleven, raceRankings } = require('./awards');
+const { cupRounds } = require('./cupRound');
 const DATA = require('../data/competitionAccounts.json');
 
 const ratingFromRaw = (raw) => raw / 10; // note en dixièmes (blReader : 58 = 5,8)
@@ -83,9 +84,24 @@ function buildScores(career, { nameOf, clubRef, leagueId, playerId, today }) {
   const all = comps.flatMap((c, ci) => c.ms.map((m) => [m, ci]))
     .sort(([a], [b]) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (validHour(a.hour) ?? 99) - (validHour(b.hour) ?? 99)));
   const used = new Set();
+  // Une coupe se lit par tours, du premier à la finale : le jeu les numérote 46 à 53, et chaque phase préliminaire est
+  // une compétition à part (toutes au « tour 53 »). Ici : 1, 2, 3… par date, et le nom du tour quand il est sûr.
+  const cups = cupRounds(career.matches);
+  for (const c of comps) {
+    if (c.kind !== 'cup') continue;
+    const steps = [];
+    for (const m of [...c.ms].sort((a, b) => a.date.localeCompare(b.date))) {
+      const key = cups.get(m)?.key || null;
+      let step = steps.find((s) => s.round === m.round && s.key === key && (key || m.round < 46 || (s.comp === m.competitionId) || m.date <= addDays(s.from, 5)));
+      if (!step) steps.push(step = { round: m.round, key, comp: m.competitionId, from: m.date, ms: [] });
+      step.ms.push(m);
+    }
+    c.step = new Map(steps.flatMap((s, i) => s.ms.map((m) => [m, i + 1])));
+    c.rounds = Object.fromEntries(steps.map((s, i) => [i + 1, s.key]).filter(([, k]) => k));
+  }
   const matches = all.map(([m, ci]) => {
     used.add(m.home.ref); used.add(m.away.ref);
-    return [m.date, validHour(m.hour), ci, m.round + 1, m.home.ref, m.away.ref, ...(m.played ? [m.score[0], m.score[1], ...(m.aet || m.pens ? [m.aet ? 1 : 0, ...(m.pens || [])] : [])] : [])];
+    return [m.date, validHour(m.hour), ci, comps[ci].step?.get(m) ?? m.round + 1, m.home.ref, m.away.ref, ...(m.played ? [m.score[0], m.score[1], ...(m.aet || m.pens ? [m.aet ? 1 : 0, ...(m.pens || [])] : [])] : [])];
   });
 
   // Matchs joués : buteurs, passeurs et homme du match ; compositions pour les matchs récents et ceux du club.
@@ -136,7 +152,7 @@ function buildScores(career, { nameOf, clubRef, leagueId, playerId, today }) {
     const monthXi = monthMs.length ? xi(monthMs, Math.max(2, Math.ceil(new Set(monthMs.map((m) => m.round)).size / 2))) : null;
     const seasonXi = lg ? xi(lg, rankingMinApps(lg)) : null;
     return {
-      key: c.key, name: c.name, kind: c.kind, mine: c.mine, main: c.main, big: c.big !== null, country: c.country,
+      key: c.key, name: c.name, kind: c.kind, mine: c.mine, main: c.main, big: c.big !== null, country: c.country, ...(c.rounds ? { rounds: c.rounds } : {}),
       table: c.table ? c.table.map((r) => [r.ref, r.p, r.w, r.d, r.l, r.gf, r.ga, r.pts, r.form.join('')]) : null,
       scorers,
       best: lg ? raceRankings(lg).bestPlayer.filter((a) => nameOf(a.id)).slice(0, 20).map((a) => [nameOf(a.id), a.ref, a.rated, a.avg, a.goals, a.assists, a.line]) : null,

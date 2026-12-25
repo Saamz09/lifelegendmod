@@ -6,7 +6,7 @@
 
 const os = require('os');
 
-const SETTINGS = ['provider', 'model', 'language', 'theme', 'autoSync', 'factCheck', 'tribuneThreads', 'coreOnly', 'transversaleBrief', 'replays', 'offerRedirect', 'influenceWrites', 'fanVulgarity'];
+const SETTINGS = ['provider', 'model', 'language', 'theme', 'autoSync', 'factCheck', 'tribuneThreads', 'kopMatchday', 'coreOnly', 'transversaleBrief', 'replays', 'offerRedirect', 'influenceWrites', 'fanVulgarity'];
 const PATHS = ['savePath', 'gameDir', 'clipsDir'];
 const LOG_TAIL = 30000;
 

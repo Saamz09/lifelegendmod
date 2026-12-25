@@ -24,6 +24,7 @@ function draftItems(out) {
     (out[section] || []).forEach((entry, i) => {
       const item = { item: `${section}.${i}` };
       if (section === 'posts') item.author = `@${entry.handle}`;
+      if (section === 'posts' && entry.live) item.live = entry.live; // écrit pendant le match : jugé sur le score de ce moment
       if (section === 'huddle' || section === 'huddle_national') item.author = entry.from;
       if (section === 'emails') item.from = entry.from;
       for (const f of fields) if (typeof entry[f] === 'string') item[f] = entry[f];

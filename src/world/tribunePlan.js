@@ -246,7 +246,7 @@ const dayPart = (h) => (!Number.isInteger(h) ? '' : h < 12 ? `${h}h, « ce matin
 
 // Rend [{ handle, name, type, new?, style, angle, tag?, supports? }] : une douzaine de posts.
 // world : le football mondial depuis la dernière édition ({ stories: [{ competition, teams, story }], take }), ou null.
-function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, clubLeague = null, rival = null, derby = null, reunion = null, teammate = null, recall = null, race = null }) {
+function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, clubLeague = null, rival = null, derby = null, reunion = null, teammate = null, recall = null, race = null, live = [] }) {
   const rand = rng(`${state.careerId}|${s.gameDate}|${state.editions?.length || 0}`);
   const lang = langOf(s.league?.name);
   const langFor = (club) => (club && clubLeague?.get(club) ? langOf(clubLeague.get(club)) : lang);
@@ -335,7 +335,11 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
 
   // 3-5. Le match (avant, après, ou rien) : un habitué, un nouveau du coin, un supporter adverse.
   if (res) {
-    add(regular('fan') || fresh('fan', club), `reaction to ${result}`);
+    // Pendant le match (src/world/liveMatch.js) : du onze de départ au coup de sifflet final, qui remplace la réaction au
+    // résultat. Un habitué et un nouveau à tour de rôle.
+    live.forEach((x, i) => add(x.who === 'rival' ? fresh('rival', opp(res)) || regular('rival') : x.who === 'pundit' || x.who === 'meme' ? pro(x.who) || fresh('fan', club)
+      : (i % 2 ? null : regular('fan')) || fresh('fan', club), x.angle, { live: x.live }));
+    if (!live.length) add(regular('fan') || fresh('fan', club), `reaction to ${result}`);
     add(fresh('fan', club), `the best and the worst of his club in ${result}`, { community: true });
     add(fresh('rival', opp(res)) || regular('rival'), `banter from a fan of ${opp(res)} after ${result}`);
     // Leurs mots devant la presse (sa demande du 2026-12-12) : le coach en conférence, un coéquipier en zone mixte.

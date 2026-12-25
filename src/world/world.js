@@ -6,12 +6,14 @@ const fs = require('fs');
 const path = require('path');
 const { readCareer, competitionMatches, nationNames } = require('../save/blReader');
 const { detectGameFolders, loadGameDb, matchRate } = require('../save/gameDb');
-const { buildSnapshot, diffSnapshots, hasNews, sameMatch, competitionNames } = require('./snapshot');
+const { buildSnapshot, diffSnapshots, hasNews, sameMatch, matchId, competitionNames } = require('./snapshot');
 const { complete: completeRaw, transcribe, parseJson, isDailyQuota } = require('../ai/providers');
 const { updateRival, rivalFacts, rivalInNews, leagueRoster } = require('./rival');
 const { derbyFacts } = require('./derby');
 const { reunionFacts, formerClubs } = require('./reunion');
 const { fanVote } = require('./fanVote');
+const { matchFilm, filmLines, minuteLabel } = require('./matchFilm');
+const { livePosts, liveSlots, liveForAi, liveOfPost, spoils, invents, quietNow, orderLive, endOf, mark: liveMark } = require('./liveMatch');
 const { chantDue, keepChant } = require('./chant');
 const { interviewDue, markInterview } = require('./interview');
 const { clubAuthor: clubAuthorOf } = require('./clubPosts');
@@ -29,6 +31,7 @@ async function complete(settings, apiKey, opts) {
 }
 const prompts = require('../ai/prompts');
 const { factCheck } = require('../ai/factcheck');
+const { WORDS: CUP_WORDS } = require('./cupRound');
 const { buildScores } = require('./scores');
 const { worldFootball, worldStories, worldDebate, worldDebates, worldBrief, potmSummary, worldTotw } = require('./worldFootball');
 const { processMedia, savedReplaysFacts } = require('./media');
@@ -132,7 +135,16 @@ function newCareerState(snapshot) {
 }
 
 // Retire les champs techniques d'un match ; la note brute n'est jamais envoyée (seulement le mot).
-const strip = ({ homeRef, awayRef, id, competitionId, ...rest }) => {
+const timelineForAi = (goals) => goals.map(({ period, ...g }) => (Number.isInteger(period) && minuteLabel(g.minute, Math.min(period, 3)).includes('+') ? { ...g, minute: minuteLabel(g.minute, Math.min(period, 3)).replace('′', '') } : g));
+// Le tour d'un match de coupe en toutes lettres : l'IA recevait le code du jeu (« round: 53 ») et devinait le tour
+// (rapport d'un joueur, 2026-12-25). Un numéro au-dessus de 46 est un de ces codes, gardé d'une ancienne synchro.
+const cupForAi = ({ round, cupRound, ...m }) => ({
+  ...m,
+  ...(cupRound ? { cup_round: CUP_WORDS[cupRound.key] || 'its name is not known: do not name this round', ...(cupRound.leg ? { leg: `${cupRound.leg} of 2` } : {}) } : round && round <= 46 ? { round } : {}),
+});
+const strip = ({ homeRef, awayRef, id, competitionId, ...match }) => {
+  const rest = cupForAi(match);
+  if (rest.goalTimeline) rest.goalTimeline = timelineForAi(rest.goalTimeline);
   if (rest.me) {
     const { ratingRaw, ...me } = rest.me;
     rest.me = me;
@@ -223,6 +235,7 @@ function nationalTeamFacts(n) {
     last_match: n.last && strip(n.last),
     next_match: n.next && strip(n.next),
     recent_results: n.fixtures.filter((f) => f.played).slice(-4).map(lite),
+    ...(n.cupRuns?.length ? { cup_runs: n.cupRuns } : {}),
   };
 }
 
@@ -238,8 +251,8 @@ function competitionsFacts(s) {
     const results = (c.mine ? c.results : c.results.filter(recent)).slice(0, c.mine ? 12 : 6);
     return {
       competition: c.name, his_club_plays_it: c.mine, kind: c.kind,
-      last_results: results.length ? { stage: c.stage, date: results.at(-1).date, matches: results.map(line), more: Math.max(0, c.results.length - results.length) } : null,
-      next: c.next.length ? { stage: c.nextStage, date: c.next[0].date, matches: c.next.slice(0, c.mine ? 10 : 4).map(line) } : null,
+      last_results: results.length ? { stage: c.stage || CUP_WORDS[c.cupStage] || null, date: results.at(-1).date, matches: results.map(line), more: Math.max(0, c.results.length - results.length) } : null,
+      next: c.next.length ? { stage: c.nextStage || CUP_WORDS[c.cupNext] || null, date: c.next[0].date, matches: c.next.slice(0, c.mine ? 10 : 4).map(line) } : null,
       leaders: c.table ? c.table.slice(0, 4).map((r) => `${r.pos}. ${r.team} ${r.pts} pts (${r.p} matchs)`) : null,
     };
   });
@@ -304,6 +317,7 @@ function factsFor(s, profile = {}, state = null) {
     league_next_round: s.nextRound.map(strip),
     other_leagues: s.competitions ? undefined : s.otherLeagues,
     competitions: s.competitions ? competitionsFacts(s) : undefined,
+    cup_runs: s.cupRuns?.length ? s.cupRuns : undefined, // où en est son club dans chaque coupe (src/world/cupRound.js)
     national_team: nationalTeamFacts(s.nationalTeam),
     club_accounts: clubAccountsFacts(s),
     competition_accounts: state?.competitionAccounts || [],
@@ -902,6 +916,7 @@ function threadReplies(state, root, list, { people, gameDate, defaultTo = null, 
     // Un identifiant de post pris pour un pseudo, ou un message déjà dit dans le fil (le post recopié, une réponse en
     // double, même à un mot près) : écartés.
     if (idLikeHandle(r.handle) || oddScript(r.text)) continue;
+    if (root.live && (quietNow(r.type, root.live) || spoils(r.text, root.live, state.films?.[root.live.m]))) continue; // sous un post du match, personne ne connaît la suite
     if (nearDuplicate(r.text, [root.text, ...(root.replies || []).map((x) => x.text), ...out.map((x) => x.text)])) continue;
     const author = realPersonAuthor(toAuthor(r), people);
     if (speaksAsUser(state, author) || isCompetitionAuthor(state, author)) continue;
@@ -940,6 +955,41 @@ function editionQuote(state, p, added) {
   return null;
 }
 
+// Le film de chaque match joué de son club cette saison : { identifiant du match → film }.
+function filmsOf(matches, snapshot, nameOf) {
+  const raw = new Map(matches.filter((m) => m.played && (m.home.ref === snapshot.club.ref || m.away.ref === snapshot.club.ref)).map((m) => [matchId(m), m]));
+  const out = {};
+  for (const f of snapshot.fixtures) {
+    const film = f.played && raw.has(f.id) ? matchFilm(raw.get(f.id), { goals: f.goalTimeline || null, nameOf, me: snapshot.player.name }) : null;
+    if (film) out[f.id] = film;
+  }
+  return out;
+}
+// Le match que Kop suit : le dernier résultat de cette synchro, joué il y a trois semaines au plus (on synchronise souvent
+// juste avant le match suivant) ; jamais à la première.
+function liveMatchOf(state, changes, snapshot) {
+  if (changes.firstSync) return null;
+  const result = changes.newResults.at(-1), film = result && state.films?.[result.id];
+  return film && result.date >= daysBefore(snapshot.gameDate, 21) ? { film, result } : null;
+}
+// Ce que l'IA doit savoir d'un post du match : son moment et le score d'alors.
+function liveNote(item) {
+  const l = item.live;
+  if (!l || l.k === 'after') return undefined;
+  return { moment: l.label || { lineup: 'one hour before kick-off', kickoff: 'kick-off', half: 'half-time', extra: 'before extra time', end: 'the final whistle' }[l.k] || l.k, score_now: l.score ? l.score.join('-') : undefined };
+}
+// Les posts écrits pour un moment du match : marqués pour la vérification des faits, vidés s'ils connaissent la suite.
+function keepLiveHonest(posts, plan, film) {
+  let late = 0;
+  for (const p of Array.isArray(posts) ? posts : []) {
+    const slot = p && plan.find((x) => x.live && x.handle.toLowerCase() === String(p.handle || '').replace(/^@/, '').toLowerCase());
+    if (!slot) continue;
+    if (spoils(p.text, slot.live, film) || invents(p.text)) { p.text = ''; late++; continue; }
+    p.live = liveNote({ live: slot.live });
+  }
+  return late;
+}
+
 // Posts d'une édition : citations et petites discussions entre comptes sous les posts (règle 30), puis les
 // réponses qui relancent des discussions récentes (thread_replies).
 function addEditionPosts(state, out, { people, gameDate, now, plan = [] }) {
@@ -962,7 +1012,7 @@ function addEditionPosts(state, out, { people, gameDate, now, plan = [] }) {
     const q = editionQuote(state, p, added);
     const ratio = q && q.target === q.root && q.root.ratio;
     const likes = ratio ? Math.round(((q.root.likes || 0) + 300) * roast * (1 + Math.random() * 2)) : postLikes(author, state);
-    const item = { id: newId(), author, text: String(p.text).trim(), gameDate, createdAt: now, aboutPost: q ? q.root.id : null, ...(q && q.target !== q.root ? { aboutReply: q.target.id } : {}), replies: [], likes, reposts: Math.round(likes * (0.05 + Math.random() * 0.15)) };
+    const item = { id: newId(), author, text: String(p.text).trim(), gameDate: slot?.live ? slot.live.m.slice(0, 10) : gameDate, createdAt: now, ...(slot?.live ? { live: liveOfPost(slot.live) } : {}), aboutPost: q ? q.root.id : null, ...(q && q.target !== q.root ? { aboutReply: q.target.id } : {}), replies: [], likes, reposts: Math.round(likes * (0.05 + Math.random() * 0.15)) };
     // Un créneau de la communauté des supporters (src/world/community.js) : le post y paraît.
     if (slot?.community && state.localPaper?.name) item.community = state.localPaper.name;
     item.replies = threadReplies(state, item, Array.isArray(p.replies) ? p.replies.slice(0, 5) : [], { people, gameDate });
@@ -1014,7 +1064,7 @@ async function writeDiscussions({ state, settings, apiKey, facts, fresh, people,
   const brief = (p, isNew) => {
     const q = quotedIn(state, p);
     return {
-      post_id: p.id, new: isNew || undefined, handle: p.author.handle, name: p.author.name, type: p.author.type, text: kopText(p, 280),
+      post_id: p.id, new: isNew || undefined, handle: p.author.handle, name: p.author.name, type: p.author.type, text: kopText(p, 280), live: liveNote(p),
       quoting: q ? { handle: q.target.author.handle, text: kopText(q.target, 160) } : undefined,
       replies: (p.replies || []).slice(-6).map((r) => ({ handle: r.author.handle, text: kopText(r, 160), reply_to: r.replyTo || undefined })),
     };
@@ -1801,6 +1851,9 @@ async function syncInner({ store, settings, log, t }) {
   const timelineOf = (id) => state.timelines[id] || Object.entries(state.timelines).find(([k]) => sameMatch(k, id))?.[1];
   for (const f of snapshot.fixtures) if (!f.goalTimeline && timelineOf(f.id)) f.goalTimeline = timelineOf(f.id);
   for (const r of changes.newResults) if (!r.goalTimeline && timelineOf(r.id)) r.goalTimeline = timelineOf(r.id);
+  // Le film de chaque match de son club cette saison (src/world/matchFilm.js), pour Scoreline et Kop. Gardé à part des
+  // matchs : il ne part jamais entier à l'IA.
+  try { state.films = filmsOf(career.matches, snapshot, nameOf); } catch (err) { log(`Le film du match : ${err.message}`); }
   // Moment où Kop apprend le résultat de son match du jour : les posts d'avant sont datés avant le coup d'envoi,
   // ceux d'après, après le coup de sifflet final (horloge des posts de l'interface).
   const today = changes.newResults.filter((r) => r.date === snapshot.gameDate);
@@ -1953,13 +2006,28 @@ async function syncInner({ store, settings, log, t }) {
   const follows = new Set(Object.keys(state.follows || {}).map((h) => h.toLowerCase()));
   const seenByHim = (p) => p.importance >= 85 || follows.has(String(p.author.handle).toLowerCase());
   // Compte officiel de son club (score final, ses buts, recrues, prolongation) et clubs qui recrutent : faits par l'app.
-  const fromClubs = clubPosts({ snapshot, changes, transfers, handle: state.profile.handle, language: settings.language });
+  // Kop pendant le match (src/world/liveMatch.js) : le dernier match de son club, s'il vient d'être joué. Les comptes des
+  // clubs le suivent, le score final et l'homme du match prennent leur place dans la suite.
+  const liveFrom = Date.now() - 50;
+  const live = liveMatchOf(state, changes, snapshot);
+  const huge = settings.kopMatchday === 'huge';
+  let fromClubs = clubPosts({ snapshot, changes, transfers, handle: state.profile.handle, language: settings.language });
+  if (live) {
+    const end = endOf(live.film), id = live.result.id;
+    if (live.film.timed) fromClubs = fromClubs.filter((p) => p.key !== `me|${id}`); // son but a déjà son post, à sa minute
+    for (const [k, moment, at] of [['ft', 'end', end], ['me', 'after', end + 2], ['motm', 'after', end + 4]]) {
+      const p = fromClubs.find((x) => x.key === `${k}|${id}`);
+      if (p) p.live = liveMark(live.result, at, moment, k === 'ft' ? { score: live.result.score } : {});
+    }
+    fromClubs.push(...livePosts({ ...live, snapshot, handle: state.profile.handle, language: settings.language, huge }).reverse());
+  }
   fromClubs.reverse().forEach((p, i) => {
     const likes = postLikes(p.author, state, p.weight);
-    const item = { id: newId(), author: p.author, text: p.text, gameDate: snapshot.gameDate, createdAt: Date.now() - 50 + i, replies: [], likes, reposts: repostsFor(likes), official: true };
+    const item = { id: newId(), author: p.author, text: p.text, ...(p.poll ? { poll: p.poll } : {}), gameDate: p.live ? live.result.date : snapshot.gameDate, createdAt: liveFrom + i, replies: [], likes, reposts: repostsFor(likes), official: true, ...(p.live ? { live: p.live } : {}) };
     state.feed.push(item);
     officialNow.push({ item, importance: p.importance });
   });
+  if (live) state.feed = orderLive(state.feed, live.result.id, liveFrom);
   if (fromClubs.length) log(`Kop : ${fromClubs.length} post(s) des comptes officiels des clubs.`);
   // Le joueur du mois de son club, élu par les supporters (src/world/fanVote.js) : le sondage du compte du club, déjà
   // dépouillé ; s'il gagne, un chapitre du Panthéon.
@@ -2281,7 +2349,11 @@ async function syncInner({ store, settings, log, t }) {
     resolved_promises: settled.map((p) => ({ post_id: p.postId, text: p.text, promise: p.label, outcome: p.status, detail: p.detail, source: p.source })),
     // Posts des comptes officiels des compétitions publiés à l'instant (les plus importants) : les supporters y répondent.
     official_posts: officialNow.filter((o) => o.importance >= 55).sort((a, b) => b.importance - a.importance).slice(0, 4)
-      .map(({ item }) => ({ post_id: item.id, account: `@${item.author.handle}`, competition: item.author.name, text: item.text })) };
+      .map(({ item }) => ({ post_id: item.id, account: `@${item.author.handle}`, competition: item.author.name, text: item.text, live: liveNote(item) })),
+    // Le film du dernier match : ce qui s'est passé, dans l'ordre et à la minute (src/world/matchFilm.js).
+    newResults: changes.newResults.map((r) => cupForAi(r.goalTimeline ? { ...r, goalTimeline: timelineForAi(r.goalTimeline) } : r)),
+    ...(changes.ntResults?.length ? { ntResults: changes.ntResults.map(cupForAi) } : {}),
+    match_film: live ? { match: `${live.result.home} – ${live.result.away}`, date: live.result.date, events: filmLines(live.film, live.result) } : undefined };
   if (seasonNews.trophies.length) log(`Trophée : ${seasonNews.trophies.map((t) => t.competition).join(', ')} !`);
   if (seasonNews.milestones.length) log(`Palier : ${seasonNews.milestones.join(', ')}.`);
   // La Transversale (rédaction, longueurs variées, conférences de presse) et l'édition (blog, Kop, mails) s'écrivent en
@@ -2328,7 +2400,7 @@ async function syncInner({ store, settings, log, t }) {
   // Le championnat de chaque club du monde (scores du jeu) : les nouveaux comptes prennent les prénoms de son pays.
   let clubLeague = null;
   try { clubLeague = clubLeagues(scoresNow()); } catch { /* sans scores : les prénoms du championnat du joueur */ }
-  const plan = tribunePlan({ state, snapshot, changes, handle: state.profile.handle, world: kopWorld, clubLeague, rival: rivalInNews(state.rival, state.editions.length, 3) ? state.rival : null, derby: facts.derby || null, reunion: facts.reunion || null, teammate: mateAngle, recall, race: raceInNews(state.race, state.editions.length, 4) ? state.race : null }).map((p) => ({ ...p, style: styleIn(p.style, settings.language) }));
+  const plan = tribunePlan({ state, snapshot, changes, handle: state.profile.handle, world: kopWorld, clubLeague, rival: rivalInNews(state.rival, state.editions.length, 3) ? state.rival : null, derby: facts.derby || null, reunion: facts.reunion || null, teammate: mateAngle, recall, race: raceInNews(state.race, state.editions.length, 4) ? state.race : null, live: live ? liveSlots({ ...live, snapshot, handle: state.profile.handle, huge }) : [] }).map((p) => ({ ...p, style: styleIn(p.style, settings.language) }));
   // Rumeur mercato (src/world/rumors.js) : un créneau de plus, tenu par l'insider de son niveau de fiabilité.
   const rumorHandle = rumor && INSIDERS[rumor.tier].handle.toLowerCase();
   if (rumor) plan.push(rumorSlot(rumor, { known: Object.keys(state.accounts || {}).some((h) => h.toLowerCase() === rumorHandle), language: settings.language }));
@@ -2350,7 +2422,7 @@ async function syncInner({ store, settings, log, t }) {
     }),
     complete(settings, apiKey, {
       system: prompts.editionSystem(settings, { transversale: true, pantheon: chapterEvents.length > 0, huddle: Boolean(huddle), huddleNational: Boolean(ntHuddle), chant: Boolean(chant), interview: Boolean(interview), lifestyle: lifeEvents.length > 0, farewell: Boolean(farewell), longPost, family: Boolean(familyBrief), profiling: Boolean(toProfile) }),
-      user: prompts.editionUser({ facts, changes: aiChanges, memory, settings: withTone(settings, state), kind, plan }),
+      user: prompts.editionUser({ facts, changes: aiChanges, memory, settings: withTone(settings, state), kind, plan: plan.map((p) => (p.live ? { ...p, live: liveForAi(p.live) } : p)) }),
       maxTokens: 16000,
       log,
       onProgress: progressOf(editionTrack, 'edition'),
@@ -2386,6 +2458,11 @@ async function syncInner({ store, settings, log, t }) {
   }
   const out = parseJson(editionDone.value);
   if (national) out.national = national;
+  // Un post écrit « pendant » le match ne connaît pas la suite : sinon il est écarté (src/world/liveMatch.js).
+  if (live) {
+    const late = keepLiveHonest(out.posts, plan, live.film);
+    if (late) log(`Kop : ${late} post(s) du match écarté(s) : la suite y était déjà connue, ou un fait inventé.`);
+  }
   // Ce que le journal a annoncé (joueur du mois, équipes types) n'est plus annoncé ; les joueurs du mois restent pour sa page Récompenses.
   if (national && worldMarks) state.paperAwards = { ...worldMarks, potm: [...(state.paperAwards?.potm || []), ...(world?.awards?.player_of_the_month ? [potmSummary(world.awards.player_of_the_month)] : [])].slice(-24) };
   // Le chapitre du Panthéon passe aussi par la vérification des faits (une section comme les autres).
@@ -2441,6 +2518,7 @@ async function syncInner({ store, settings, log, t }) {
     createdAt: now,
     gameDate: snapshot.gameDate,
     round: snapshot.last?.round || null,
+    ...(snapshot.last?.cupRound?.key ? { cup: snapshot.last.cupRound.key } : {}),
     // Un article sans texte (l'IA a parfois rendu « body » vide : billets du 03/11 et du 14/01) n'est pas publié.
     national: (out.national || []).map((a) => ({ ...article(a), ...(a.kind ? { kind: a.kind } : {}), ...(a.focus ? { focus: a.focus } : {}), ...(a.competition ? { competition: a.competition } : {}), ...(Array.isArray(a.teams) ? { teams: a.teams } : {}), ...(a.rival ? { rival: a.rival } : {}) })).filter(hasBody),
     // Un post long au plus pour la communauté, et seulement quand il est dû (après un match ou une grosse nouvelle).
@@ -2476,10 +2554,10 @@ async function syncInner({ store, settings, log, t }) {
     if (!officialIds.has(r.post_id) || !r.text) continue;
     const target = state.feed.find((p) => p.id === r.post_id);
     const author = realPersonAuthor(toAuthor(r), people);
-    if (!target || target.replies.length >= 4 || isUser(state, author) || isCompetitionAuthor(state, author) || oddScript(r.text)) continue;
+    if (!target || target.replies.length >= 4 || isUser(state, author) || isCompetitionAuthor(state, author) || oddScript(r.text) || quietNow(r.type, target.live) || spoils(r.text, target.live, state.films?.[target.live?.m])) continue;
     if (!target.author.isMe && target.author.handle.toLowerCase() === author.handle.toLowerCase()) continue; // l'auteur ne se répond pas à lui-même
     rememberAccount(state, author, r.bio);
-    target.replies.push({ id: newId(), author, text: String(r.text).slice(0, 400), likes: replyLikes(author, target.likes, state), gameDate: snapshot.gameDate });
+    target.replies.push({ id: newId(), author, text: String(r.text).slice(0, 400), likes: replyLikes(author, target.likes, state), gameDate: target.live ? target.gameDate : snapshot.gameDate });
   }
   // Discussions sous les posts (règle 30) : une requête à part, pour de vrais échanges entre comptes.
   if (settings.tribuneThreads !== false) {
@@ -2497,6 +2575,8 @@ async function syncInner({ store, settings, log, t }) {
     }
     clock.lap('discussions sur Kop');
   }
+  // Les posts du match, ceux des clubs et ceux des supporters, dans l'ordre du match.
+  if (live) state.feed = orderLive(state.feed, live.result.id, liveFrom);
   // Pas de courrier à la toute première édition : le joueur a le temps de remplir « Ma vie ».
   if (!changes.firstSync) {
     // L'agent n'écrit que quand son point est dû, et une fois par jour de jeu (deux synchros le même jour, ou deux

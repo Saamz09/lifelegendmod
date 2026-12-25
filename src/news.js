@@ -8,6 +8,15 @@ const { compareVersions } = require('./update');
 
 const NEWS = [
   {
+    version: '1.4.6',
+    items: [
+      { icon: 'film', title: 'Le film du match', text: 'Dans Scoreline, chaque match de ton club a sa frise : les buts, les changements, les cartons rouges. Et sur Kop, ton club publie le match en direct : clique sur la carte du score pour le revivre. Synchronise après chaque match, car le jeu ne garde les minutes des buts que pour le dernier.' },
+      { icon: 'trophy', title: 'Le bon tour de coupe', text: 'L’IA pouvait se tromper de tour : un club qualifié pour la finale était annoncé en demi-finale. LifeLegend lit maintenant le vrai tour dans ta sauvegarde, et La Transversale et Scoreline l’affichent par son nom.' },
+      { icon: 'back', title: 'Ta carrière d’avant LifeLegend', text: 'Tu jouais déjà avant d’installer LifeLegend ? Synchronise : il retrouve dans ta sauvegarde tes anciens clubs, tes matchs, buts et passes par club, tes titres et ta sélection. À voir dans Panthéon et dans Dossier.' },
+      { icon: 'mic', title: 'La conférence dans sa propre fenêtre', text: 'La conférence d’avant-match et l’interview d’après-match peuvent s’ouvrir dans une fenêtre à part, à déplacer et à étirer. Pratique pour OBS si tu streames. Dans Réglages › Apparence › Conférence de presse.' },
+    ],
+  },
+  {
     version: '1.4.5',
     items: [
       { icon: 'chat', title: 'Chacun a son avis sur toi', text: 'Ton entraîneur, tes coéquipiers, ton rival et tes supporters se souviennent de tes vrais matchs : une titularisation, un carton rouge, un grand soir. Leur avis change leur façon de te parler. À lire dans Dossier › Leur avis.' },

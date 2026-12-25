@@ -2,6 +2,8 @@
 // Mémoire des saisons. La sauvegarde ne garde que la saison en cours : LifeLegend archive un
 // résumé de chaque saison (et de chaque club, en cas de transfert) à chaque synchro.
 
+const { pastCareer, pastFacts, seasonsIn } = require('./pastCareer');
+
 const PALIERS = {
   apps: [50, 100, 150, 200, 250, 300, 400, 500],
   goals: [10, 25, 50, 75, 100, 150, 200, 250, 300],
@@ -41,6 +43,18 @@ function matchLog(s) {
   }));
 }
 
+// Toute sa carrière : les saisons archivées, plus ce que la sauvegarde garde d'avant LifeLegend (src/world/pastCareer.js).
+function careerTotals(state) {
+  const t = totals(Object.values(state.seasons || {})), past = state.pastCareer?.totals;
+  if (past?.apps || past?.trophies) {
+    for (const k of ['apps', 'goals', 'assists', 'trophies']) t[k] += past[k];
+    t.seasons += state.pastCareer.clubs.reduce((n, c) => n + seasonsIn(c), 0);
+    t.minutes = null; // la sauvegarde ne garde pas les minutes des saisons finies
+  }
+  return t;
+}
+const coversCareer = (state) => trackedFromStart(state) || Boolean(state.pastCareer?.whole);
+
 function totals(seasons) {
   const t = { seasons: 0, apps: 0, goals: 0, assists: 0, minutes: 0, trophies: 0 };
   for (const s of seasons) {
@@ -62,18 +76,21 @@ function trackedFromStart(state) {
 // Met l'archive à jour avec l'instantané ; renvoie les nouveautés à signaler aux journalistes.
 function archiveSeason(state, snapshot) {
   state.seasons ||= {};
-  const before = totals(Object.values(state.seasons));
+  const before = totals(Object.values(state.seasons)), firstTime = !before.seasons;
   const previous = state.seasons[seasonKey(snapshot)];
   // Une saison remplacée par la suivante dans la sauvegarde est close.
   for (const s of Object.values(state.seasons)) if (s.season !== snapshot.season) s.complete = true;
   const current = summarize(snapshot);
   state.seasons[seasonKey(snapshot)] = current;
-  const after = totals(Object.values(state.seasons));
+  state.pastCareer = pastCareer(state);
+  const after = careerTotals(state);
+  for (const k of ['apps', 'goals', 'assists']) before[k] += state.pastCareer?.totals[k] || 0;
 
   const news = { milestones: [], trophies: [] };
   const known = new Set((previous?.trophies || []).map((t) => t.competition));
   news.trophies = current.trophies.filter((t) => !known.has(t.competition));
-  if (trackedFromStart(state)) {
+  // À la première synchro d'une carrière déjà commencée, un palier franchi plus tôt n'est pas une nouvelle.
+  if (trackedFromStart(state) || (coversCareer(state) && !firstTime)) {
     for (const [k, steps] of Object.entries(PALIERS)) {
       for (const n of steps) {
         if (before[k] < n && after[k] >= n) news.milestones.push(`${n}e ${LIBELLES[k]} en carrière`);
@@ -89,11 +106,11 @@ function careerFacts(state) {
     .sort((a, b) => String(a.season).localeCompare(String(b.season)))
     .map(({ byCompetition, log, ...s }) => s);
   return {
-    before_tracking: state.snapshot?.player?.history || null,
+    before_tracking: state.snapshot?.player?.history || state.pastCareer ? { ...state.snapshot?.player?.history, ...pastFacts(state.pastCareer) } : null,
     seasons,
-    totals: totals(seasons),
-    totals_cover_whole_career: trackedFromStart(state),
+    totals: careerTotals(state),
+    totals_cover_whole_career: coversCareer(state),
   };
 }
 
-module.exports = { archiveSeason, careerFacts, totals, trackedFromStart, matchLog };
+module.exports = { archiveSeason, careerFacts, totals, careerTotals, coversCareer, trackedFromStart, matchLog };

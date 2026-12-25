@@ -1,5 +1,40 @@
 # Journal des changements
 
+## 1.4.6 — 2026-12-25
+
+### Le film du match
+- Scoreline : chaque match du club du joueur a sa frise (compos, buts à leur minute, passeurs, changements, cartons
+  rouges, score à la pause). Elle ne contient que ce que la sauvegarde donne : sans la minute d'un but, seuls le buteur et
+  le passeur sont affichés. Le jeu ne garde les minutes que pour le dernier match : synchroniser après chaque match.
+- Kop : le club du joueur publie la compo, le coup d'envoi, chaque but, la mi-temps, ses changements, la fin du match et le
+  vote du meilleur joueur ; les supporters réagissent sans connaître la suite. Une carte donne le score du dernier match, et
+  « Revivre le match » montre ces posts dans l'ordre.
+- Réglages › Intelligence artificielle › « Kop les jours de match » : Normal, ou Énorme (le compte du club adverse et plus de
+  réactions ; l'édition est un peu plus longue à écrire).
+
+### Coupes : le vrai tour
+- Le jeu code les tours de coupe (51 pour les quarts, 52 pour les demies, 53 pour la finale). LifeLegend envoyait ce chiffre à
+  l'IA, qui devinait : un club qualifié pour la finale pouvait être annoncé en demi-finale. Le nom du tour, les matchs
+  aller-retour et le parcours du club dans chaque coupe sont maintenant lus dans la sauvegarde. Un tour dont le nom n'est
+  pas sûr (tour préliminaire, supercoupe) n'est pas nommé.
+- La Transversale et Scoreline affichent « Demi-finales » ou « Finale », au lieu de « 53e journée » ou « Tour 53 ».
+- Un match dont l'adversaire n'est pas encore connu n'est plus annoncé comme le prochain.
+
+### La carrière d'avant LifeLegend
+- Les totaux que le jeu garde pour chaque ancien club (matchs, buts, passes, note moyenne), les titres, la sélection et les
+  récompenses de la dernière saison finie sont lus dans la sauvegarde et rangés sous « Sans LifeLegend » : Panthéon,
+  Dossier, Scoreline et l'album. Le score de carrière, les succès et l'IA en tiennent compte.
+- Le jeu efface les anciens matchs : leur liste et le détail saison par saison ne peuvent pas revenir.
+- Le meilleur joueur d'un continent n'est plus pris pour le footballeur de l'année.
+
+### Conférence de presse dans sa propre fenêtre
+- La conférence d'avant-match et l'interview d'après-match peuvent s'ouvrir dans une fenêtre à part (Réglages › Apparence ›
+  Conférence de presse) : on la déplace, on l'étire, et OBS peut la capturer seule. Sa place et sa taille sont retenues pour
+  chacune des deux, avec un nom de fenêtre différent. Un exemple permet de la régler sans attendre un match.
+
+### Championnats
+- Hongrie : NB I et NB II sont deux championnats séparés. Ils étaient réunis sous le nom « NB ».
+
 ## 1.4.5 — 2026-12-22
 
 ### Chacun se souvient et a son avis (Dossier › Leur avis)

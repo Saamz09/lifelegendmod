@@ -34,6 +34,8 @@ test('footballeur de l’année : lu dans la sauvegarde, le plus récent d’abo
     { year: 2025, podium: [{ id: 110718, teamRef: 1785906, points: 441 }, { id: 133543, teamRef: 2834446, points: 144 }, { id: 110815, teamRef: 1769514, points: 104 }] },
   ]);
   assert.deepStrictEqual(readPlayerOfYear(save({ 1: { year: 2025, podium: [[110718, 1785906, 441]] } })).map((y) => y.year), [2025], 'l’année pas encore décernée est ignorée');
+  const me = [[2147483655, 11, 153]];
+  assert.deepStrictEqual(readPlayerOfYear(save({ 0: { year: 2027, podium: [[133543, 11, 864]] }, 2: { year: 2027, podium: me }, 3: { year: 2027, podium: me } })).map((y) => y.podium[0].id), [133543], 'les podiums par continent ne sont pas celui du monde');
   const broken = save({});
   broken.writeUInt32LE(7, TABLE);
   assert.deepStrictEqual(readPlayerOfYear(broken), [], 'une autre sauvegarde (emplacements non numérotés) ne donne rien');

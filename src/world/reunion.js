@@ -1,5 +1,6 @@
 'use strict';
 const { winnerOf, scoreLabel } = require('./matchResult');
+const { yearsLabel } = require('./pastCareer');
 // Les retrouvailles avec un ancien club (idée proposée le 2026-11-13, retenue pour la 1.1.0) : quand son club affronte
 // un club où il a joué (dans les 7 jours, ou depuis 4 jours au plus), le monde le raconte : La Transversale (« le
 // retour »), Kop (un supporter de l'ancien club, un ancien coéquipier encore là-bas), le Vestiaire. Aucune IA : ses anciens
@@ -18,6 +19,13 @@ function formerClubs(state, s) {
     m.matches += e.stats?.apps || 0; m.goals += e.stats?.goals || 0; m.assists += e.stats?.assists || 0;
     if (e.lastGameDate && (!m.last || e.lastGameDate > m.last)) m.last = e.lastGameDate;
     map.set(e.club, m);
+  }
+  // Ses clubs d'avant LifeLegend : les chiffres du relevé de la sauvegarde (src/world/pastCareer.js).
+  for (const c of state?.pastCareer?.clubs || []) {
+    if (c.club === cur) continue;
+    const m = map.get(c.club) || { club: c.club, ref: c.ref, seasons: [], matches: 0, goals: 0, assists: 0, last: null };
+    m.seasons.unshift(yearsLabel(c)); m.matches += c.apps; m.goals += c.goals; m.assists += c.assists;
+    map.set(c.club, m);
   }
   const before = s?.player?.history?.previousClub;
   if (before && before !== cur && !map.has(before)) map.set(before, { club: before, ref: null, seasons: [], matches: 0, goals: 0, assists: 0, last: null, before_career: true });

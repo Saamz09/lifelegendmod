@@ -3,7 +3,7 @@
 // Star, Superstar, Légende), calculés sans IA à chaque synchro sur les saisons archivées, les récompenses, la sélection
 // et les succès de carrière. Panthéon le montre avec le détail de chaque part (state.careerScore).
 
-const { totals } = require('./seasons');
+const { careerTotals } = require('./seasons');
 const { ACHIEVEMENTS } = require('./achievements');
 
 const TIERS = [[0, 'prospect'], [100, 'pro'], [250, 'established'], [400, 'star'], [600, 'superstar'], [800, 'legend']];
@@ -15,19 +15,20 @@ const tierAt = (score) => TIERS.reduce((t, row, i) => (score >= row[0] ? i : t),
 
 function careerScore(state, s) {
   const seasons = Object.values(state.seasons || {});
-  const tot = totals(seasons);
-  const rated = seasons.filter((x) => x.stats?.apps && Number.isFinite(x.stats.avgRating));
+  const tot = careerTotals(state), past = state.pastCareer;
+  const rated = [...seasons, ...(past?.clubs || []).map((c) => ({ stats: c }))].filter((x) => x.stats?.apps && Number.isFinite(x.stats.avgRating));
   const ratedApps = rated.reduce((n, x) => n + x.stats.apps, 0);
   const avg = ratedApps ? rated.reduce((n, x) => n + x.stats.avgRating * x.stats.apps, 0) / ratedApps : null;
-  const trophies = seasons.flatMap((x) => x.trophies || []);
+  const trophies = [...seasons.flatMap((x) => x.trophies || []), ...(past?.clubs || []).flatMap((c) => c.titles)];
   const leagues = trophies.filter((t) => t.kind === 'league').length, cups = trophies.length - leagues;
   const aw = state.awards || {};
-  const seasonAwards = Object.values(aw.seasons || {}).reduce((n, x) => n + (x.won?.length || 0), 0);
+  const seasonAwards = [...Object.values(aw.seasons || {}), ...(past?.awards || []).filter((a) => a.kind === 'league')].reduce((n, x) => n + (x.won?.length || 0), 0);
   const rounds = (aw.rounds || []).filter((r) => r.inTeam || r.best).length;
   const fans = (state.fanAwards || []).length;
   const motm = (state.achievements?.motm || []).length;
   const unlocked = state.achievements?.unlocked || {};
-  const nt = s?.nationalTeam?.stats || {};
+  // En sélection : toute sa carrière quand la sauvegarde la donne, sinon la saison en cours.
+  const allCaps = s?.player?.record?.national, nt = allCaps || s?.nationalTeam?.stats || {};
   const tiers = { bronze: 0, silver: 0, gold: 0 };
   for (const [id, , tier] of ACHIEVEMENTS) if (unlocked[id]) tiers[tier]++;
   const raw = {
@@ -36,7 +37,7 @@ function careerScore(state, s) {
     rating: [avg !== null && ratedApps >= MIN_RATED_APPS ? (avg - 5.5) * 100 : 0, { avg: avg === null ? null : Math.round(avg * 100) / 100, apps: ratedApps }],
     trophies: [leagues * 60 + cups * 35, { leagues, cups }],
     honours: [seasonAwards * 25 + rounds * 4 + fans * 10 + motm * 3, { seasonAwards, rounds, fans, motm }],
-    national: [(nt.apps || 0) * 2 + (nt.goals || 0) * 3 + (unlocked.first_cap ? 20 : 0), { caps: nt.apps || 0, goals: nt.goals || 0, capped: Boolean(unlocked.first_cap) }],
+    national: [(nt.apps || 0) * 2 + (nt.goals || 0) * 3 + (unlocked.first_cap ? 20 : 0), { caps: nt.apps || 0, goals: nt.goals || 0, capped: Boolean(unlocked.first_cap), ...(allCaps ? { career: true } : {}) }],
     achievements: [tiers.bronze * 3 + tiers.silver * 6 + tiers.gold * 12, { ...tiers, total: tiers.bronze + tiers.silver + tiers.gold }],
   };
   const parts = PARTS.map(([k, max]) => ({ k, max, points: Math.round(Math.max(0, Math.min(max, raw[k][0]))), detail: raw[k][1] }));

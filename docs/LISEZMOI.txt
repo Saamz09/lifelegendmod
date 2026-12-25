@@ -1,4 +1,4 @@
-LifeLegend 1.4.5 — mode d'emploi
+LifeLegend 1.4.6 — mode d'emploi
 =======================================
 
 LifeLegend lit ta sauvegarde Become a Legend de SP Football Life 2027 et en tire un monde qui réagit à chaque match :
@@ -16,6 +16,17 @@ Konami, Football Life, les clubs, les compétitions ni les joueurs.
 
 NOUVEAU DANS CETTE VERSION
 --------------------------
+- Le film du match : dans Scoreline, la frise de chaque match de ton club ; sur Kop, ton club publie le match en direct,
+  et « Revivre le match » montre tout dans l'ordre. Synchronise après chaque match : le jeu ne garde les minutes des
+  buts que pour le dernier.
+- Le bon tour de coupe : LifeLegend lit le vrai tour dans ta sauvegarde. Avant, l'IA pouvait annoncer en demi-finale un
+  club qualifié pour la finale.
+- Ta carrière d'avant LifeLegend : tes anciens clubs, tes matchs, buts et passes par club, tes titres et ta sélection
+  (Panthéon et Dossier).
+- La conférence de presse peut s'ouvrir dans sa propre fenêtre, pratique pour OBS (Réglages › Apparence).
+
+DEPUIS LA 1.4.5
+---------------
 - Chacun a son avis sur toi (Dossier › Leur avis) : ton entraîneur, tes coéquipiers, ton rival et tes supporters se
   souviennent de tes vrais matchs, et te parlent en conséquence.
 - L'album de chaque saison, puis de toute ta carrière (Panthéon › Album), à enregistrer en PDF ou à partager en image.
@@ -64,7 +75,7 @@ CE QU'IL TE FAUT
 
 INSTALLER
 ---------
-1. Décompresse le dossier LifeLegend-1.4.5-win-x64 où tu veux (Documents, Bureau, une clé USB…), mais pas dans
+1. Décompresse le dossier LifeLegend-1.4.6-win-x64 où tu veux (Documents, Bureau, une clé USB…), mais pas dans
    « Program Files ». Rien n'est installé dans Windows.
 2. Lance LifeLegend.exe.
 3. Windows peut afficher « Windows a protégé votre ordinateur » : LifeLegend n'est pas signé numériquement.
@@ -97,7 +108,7 @@ ENSUITE
   Active aussi la sauvegarde automatique du jeu pour ne plus rien avoir à faire.
 - Sur Kop, tu peux poster quand tu veux : les réponses arrivent tout de suite.
 - Avant et après certains matchs, les journalistes t'attendent en conférence de presse : une fenêtre s'ouvre sur
-  La Transversale.
+  La Transversale. Pour l'avoir à part (pour OBS par exemple) : Réglages › Apparence › Conférence de presse.
 - Ce que tu demandes à ton entraîneur ou à ton club passe par Influence ; leurs réponses arrivent dans Mails.
 
 
@@ -113,9 +124,8 @@ TA SAUVEGARDE ET TES DONNÉES
     le jeu » (Influence › Décisions) ; un transfert accepté par ton club (expérimental) ;
   - avec l'option « Réorientation d'offres » (expérimentale, décochée par défaut) : une vraie offre reçue dans le jeu,
     passée au nom d'un autre club par ton agent.
-- Une sauvegarde agrandie par des modules du jeu (FL Mod Studio, GigaPack…) est lue normalement. LifeLegend n'y écrit
-  que la tactique, la mise à l'écart, les points d'entraînement et le repos ; jamais la formation, les transferts ni
-  les offres, même avec ces options cochées.
+- Une sauvegarde agrandie par des modules du jeu (FL Mod Studio, GigaPack…) est lue normalement. LifeLegend y écrit
+  la même chose que dans une sauvegarde normale, sauf la réorientation des offres, même avec cette option cochée.
 - Tes réglages et tes carrières sont dans %APPDATA%\LiveTweet\data (colle ce chemin dans l'Explorateur).
 - Ta clé d'IA est chiffrée avec ton compte Windows et n'est envoyée qu'au fournisseur choisi. Ta clé de sauvegarde reste
   sur ce PC et n'est envoyée nulle part.
@@ -138,7 +148,7 @@ LifeLegend.
 
 DÉSINSTALLER
 ------------
-Supprime le dossier LifeLegend-1.4.5-win-x64, et si tu veux effacer tes carrières, le dossier %APPDATA%\LiveTweet.
+Supprime le dossier LifeLegend-1.4.6-win-x64, et si tu veux effacer tes carrières, le dossier %APPDATA%\LiveTweet.
 
 
 SI QUELQUE CHOSE NE VA PAS

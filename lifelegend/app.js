@@ -85,6 +85,9 @@ const colon = () => (lang() === 'fr' ? ' :' : ':');
 // Première lettre en minuscule au milieu d'une phrase (pas en allemand : les noms y gardent leur majuscule).
 const lcFirst = (s) => (lang() === 'de' || !s ? s : s.charAt(0).toLowerCase() + s.slice(1));
 const roundLabel = (n) => tr('{n}e journée', { n });
+// Le tour d’une coupe, lu dans la sauvegarde (src/world/cupRound.js) ; vide quand son nom n’est pas sûr.
+const CUP_ROUNDS = { final: 'Finale', semi: 'Demi-finales', quarter: 'Quarts de finale', r16: 'Huitièmes de finale', r32: 'Seizièmes de finale', r64: 'Trente-deuxièmes de finale', third: 'Match pour la 3e place' };
+const cupLabel = (key) => (CUP_ROUNDS[key] ? tr(CUP_ROUNDS[key]) : '');
 // Lettres de la forme (V, N, D dans les données) : W/D/L en anglais, etc.
 const formLetter = (k) => (lang() === 'fr' ? k : tr(`forme ${k}`));
 // Note sur 10 avec une décimale, à la façon de la langue (6,5 ou 6.5).
@@ -276,6 +279,7 @@ function toast(msg, isError = false, action = null) {
   t.className = `toast${isError ? ' error' : ''}`;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.add('hidden'), action ? 15000 : isError ? 9000 : 3500);
+  if (isError) pressSays(msg);
 }
 
 // Erreur de synchro : le message, une phrase qui dit quoi faire et le bouton qui y mène, selon le genre signalé par
@@ -382,6 +386,7 @@ function applyTheme(theme = settings?.theme, colors = settings?.colors) {
   const t = theme || 'auto';
   document.documentElement.dataset.theme = t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
   applyColors(colors);
+  dressPress();
 }
 
 function go(site) {
@@ -1819,7 +1824,7 @@ async function otherSlotNotice(slot, { again = false } = {}) {
 }
 
 function renderPage() {
-  if (pressBox && (current !== 'national' || !pressNow())) closePressModal();
+  followPress();
   if (infBox && current !== 'influence') closeInfModal();
   trackNewPosts();
   facesFollowCareer();
@@ -2094,7 +2099,7 @@ function gzHeader(s, e, idx, eds) {
     </div></div></div>
     <div class="gz-searchbar" id="gz-editionbar" inert><div><div class="gz-wrap gz-edition">
       <span>${esc(fmtDate(e.gameDate))}</span>
-      <span>${tr('Édition nationale · N° {n}', { n: idx + 1 })}${e.round ? ` · ${roundLabel(e.round)}` : ''}</span>
+      <span>${tr('Édition nationale · N° {n}', { n: idx + 1 })}${e.round && e.round <= 46 ? ` · ${roundLabel(e.round)}` : cupLabel(e.cup) ? ` · ${cupLabel(e.cup)}` : ''}</span>
       ${unchecked ? '' : fc}
       ${inside ? `<a data-gzhome>${tr('Retour à la une')}</a>` : `<span>${tr('Archives')} ${editionPicker(eds)}</span>`}
       <a data-gzgo="gz-newsletter">${settings?.transversaleBrief ? tr('Le brief ✓') : tr('Le brief du matin')}</a>
@@ -2392,7 +2397,7 @@ function gzWorldScores(d, ci) {
   const showNext = view.gzRound === 'next' ? next.length > 0 : !past.length;
   const list = (showNext ? next : [...past].reverse()).map((i) => gzWorldMatch(d, i));
   const shown = view.gzScoresAll ? list : list.slice(0, 8);
-  const stage = c.kind === 'league' ? roundLabel(d.matches[showNext ? nextI : lastI][3]) : '';
+  const stage = c.kind === 'league' ? roundLabel(d.matches[showNext ? nextI : lastI][3]) : cupLabel(c.rounds?.[d.matches[showNext ? nextI : lastI]?.[3]]);
   const seg = past.length && next.length ? `<div class="gz-seg"><button data-gzround="past" aria-pressed="${!showNext}">${tr('Résultats')}</button><button data-gzround="next" aria-pressed="${showNext}">${tr('À venir')}</button></div>` : '';
   const more = list.length > 8 ? `<a class="gz-more" data-gzmore>${view.gzScoresAll ? tr('Voir moins') : tr('Voir plus')} ${GZ_CHEVRON}</a>` : '';
   return `<section class="gz-wrap gz-sec" id="gz-scores"><div class="gz-band">
@@ -2669,7 +2674,7 @@ function gzScores(s, comps) {
   const mine = (m) => gzIsMine(m, s.club.ref);
   const ordered = [...list.filter(mine), ...list.filter((m) => !mine(m))];
   const shown = view.gzScoresAll ? ordered : ordered.slice(0, 8);
-  const stage = stageOf(showNext ? c.nextStage : c.stage);
+  const stage = stageOf(showNext ? c.nextStage : c.stage) || cupLabel(showNext ? c.cupNext : c.cupStage);
   const seg = c.results.length && c.next.length ? `<div class="gz-seg"><button data-gzround="past" aria-pressed="${!showNext}">${tr('Résultats')}</button><button data-gzround="next" aria-pressed="${showNext}">${tr('À venir')}</button></div>` : '';
   const more = ordered.length > 8 ? `<a class="gz-more" data-gzmore>${view.gzScoresAll ? tr('Voir moins') : tr('Voir plus')} ${GZ_CHEVRON}</a>` : '';
   return `<section class="gz-wrap gz-sec" id="gz-scores"><div class="gz-band">
@@ -3049,8 +3054,10 @@ function renderNationalArticle(page) {
 const PRESS_ACTIVE = ['pending', 'open'];
 let pressLoading = false;
 let pressBox = null;
+let pressWin = null;  // sa propre fenêtre, quand il l'a détachée
+let pressDemo = null; // un exemple, pour placer la fenêtre dans ses scènes OBS sans attendre un match
 // L'après-match d'abord (state.press), sinon l'avant-match annoncé par le coach (state.prePress, kind 'pre').
-const pressNow = () => [state?.press, state?.prePress].find((p) => p && PRESS_ACTIVE.includes(p.status)) || null;
+const pressNow = () => pressDemo || [state?.press, state?.prePress].find((p) => p && PRESS_ACTIVE.includes(p.status)) || null;
 const pressPre = (p) => p?.kind === 'pre';
 
 // Mode streamer (src/stream.js) : ce que montre la conférence part vers les sources OBS, au plus un envoi toutes les
@@ -3065,7 +3072,7 @@ function pushStream(s) {
   streamTimer = setTimeout(() => { streamTimer = null; live.streamUpdate(streamNext).catch(() => {}); }, 120);
 }
 function pressStream(p, at, q) {
-  const s = state.snapshot, pre = pressPre(p);
+  const s = state?.snapshot || {}, pre = pressPre(p);
   const m = (s.fixtures || []).find((x) => x.id === p.matchId);
   const club = s.club?.name || '';
   const mine = q && !q.to;
@@ -3088,10 +3095,16 @@ function closePressModal() {
   stopDictation(true);
   pressBox.remove();
   pressBox = null;
+  if (pressDemo) { Object.assign(view, pressDemo.before.view); Object.assign(drafts, pressDemo.before.drafts); pressDemo = null; }
+  const w = pressWin;
+  pressWin = null;
+  if (w) { w.close(); return; }
   ['#page', '.ll-rail', '.ll-top'].forEach((q) => { const el = document.querySelector(q); if (el) el.inert = false; });
 }
 function openPressModal() {
-  if (pressBox || !pressNow()) return;
+  if (pressBox) { pressWin?.focus(); return; }
+  if (!pressNow()) return;
+  if ((pressDemo || pressPrefs().on) && openPressWindow()) { paintPressModal(); return; }
   pressBox = document.createElement('div');
   pressBox.className = 'gz-modal-back';
   document.body.appendChild(pressBox);
@@ -3106,11 +3119,135 @@ function autoPressModal() {
   openPressModal();
 }
 
+// ---------- La conférence dans sa propre fenêtre (sa demande du 2026-12-23) ----------
+// Il la déplace, l'étire et la capture seule dans OBS. C'est la même conférence, posée dans une fenêtre vide que l'app
+// remplit ; le texte grandit avec la fenêtre. Sa place, sa taille, son texte et son fond sont retenus (src/pressWindow.js).
+const pressPrefs = () => ({ on: false, clean: false, theme: 'auto', text: 1, ...settings?.pressWindow });
+async function keepPressPrefs(u) {
+  settings = { ...settings, pressWindow: { ...settings.pressWindow, ...u } };
+  dressPress();
+  fitPress();
+  try { settings = await live.pressPrefs(u); } catch (err) { toast(err.message, true); }
+}
+// Tailles prêtes, en pixels d'OBS : la zone libre de ses cadres 1920 × 1080, la même sans le bas (ses micros passent devant),
+// le bas d'une scène verticale.
+const PRESS_SIZES = [['frame', 'Plein cadre', { pre: [1200, 662], post: [1294, 724] }], ['top', 'Haut du cadre', { pre: [1200, 450], post: [1294, 490] }], ['tall', 'Vertical', [1000, 560]]];
+// Le nom de chaque fenêtre : OBS les distingue par lui.
+const pressTitle = (pre) => `LifeLegend · ${pre ? tr('Conférence d’avant-match') : tr('Interview d’après-match')}`;
+let pressWinId = 0;
+function openPressWindow() {
+  let w = null;
+  pressWinId += 1;
+  try { w = window.open('about:blank', `ll-press-${pressPre(pressNow()) ? 'pre' : 'post'}-${pressWinId}`); } catch { /* la fenêtre d'avant sert */ }
+  if (!w) return false;
+  const d = w.document;
+  d.title = pressTitle(pressPre(pressNow()));
+  d.documentElement.lang = lang();
+  pressWin = w;
+  const css = d.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = new URL('style.css', location.href).href;
+  d.body.style.visibility = 'hidden'; // jusqu'à ce que ses styles soient là
+  css.onload = () => { if (pressWin !== w) return; d.body.style.removeProperty('visibility'); fitPress(); };
+  d.head.append(css);
+  pressBox = d.createElement('div');
+  pressBox.className = 'cf-box';
+  d.body.append(pressBox);
+  w.addEventListener('resize', () => { if (pressWin === w) fitPress(); });
+  dressPress();
+  return true;
+}
+// Fermée par sa croix : comme « Revenir plus tard ».
+live.onPressClosed?.((id) => { if (pressWin && id === pressWinId) closePressModal(); });
+// Détachée, elle reste ouverte pendant qu'il lit les autres sites ; elle part si sa conférence n'est plus d'actualité.
+function followPress() {
+  if (!pressBox) return;
+  const p = pressNow();
+  if (!p || (pressWin ? p.id !== view.pressFor : current !== 'national')) { closePressModal(); return; }
+  const d = pressWin?.document;
+  if (d && d.documentElement.lang !== lang()) { d.documentElement.lang = lang(); d.title = pressTitle(pressPre(p)); paintPressModal(); }
+}
+// Le thème, les couleurs et l'affichage de la fenêtre détachée.
+function dressPress() {
+  if (!pressWin) return;
+  const root = pressWin.document.documentElement, p = pressPrefs();
+  root.dataset.theme = p.theme === 'auto' ? document.documentElement.dataset.theme : p.theme;
+  [...root.style].forEach((k) => root.style.removeProperty(k));
+  themeColorVars(settings?.colors, root.dataset.theme).forEach(([k, v]) => root.style.setProperty(k, v));
+  pressWin.document.body.classList.add('cf-body');
+  pressWin.document.body.classList.toggle('cf-clean', p.clean);
+}
+// Le texte : aussi grand que la fenêtre le permet, sans que rien ne dépasse ; une longue réponse le fait rétrécir un peu.
+function fitPress() {
+  if (!pressWin || !pressBox?.firstElementChild) return;
+  const root = pressBox.firstElementChild, answer = root.querySelector('.gz-answer');
+  const most = Math.max(0.6, Math.min(2.6, pressWin.innerWidth / 640) * pressPrefs().text);
+  const over = (el) => el && el.scrollHeight > el.clientHeight + 1;
+  for (let k = most; ; k -= 0.05) {
+    root.style.setProperty('zoom', String(Math.max(0.5, k)));
+    if (k <= 0.5 || (!over(root) && (k <= 0.8 || !over(answer)))) break;
+  }
+  if (answer && pressWin.document.activeElement === answer) answer.scrollTop = answer.scrollHeight;
+  const size = pressWin.document.querySelector('.cf-size'), px = pressWin.devicePixelRatio || 1;
+  if (size) size.textContent = `${Math.round(pressWin.innerWidth * px)} × ${Math.round(pressWin.innerHeight * px)}`;
+}
+// Ses boutons, visibles seulement quand la souris est sur la fenêtre : OBS ne les montre pas.
+function pressBar() {
+  const p = pressPrefs(), dark = pressWin.document.documentElement.dataset.theme === 'dark';
+  return `<div class="cf-bar"><span class="cf-size"></span>
+    ${PRESS_SIZES.map(([id, label]) => `<button type="button" data-cfsize="${id}">${tr(label)}</button>`).join('')}
+    <button type="button" data-cftext="-0.1" title="${tr('Texte plus petit')}" aria-label="${tr('Texte plus petit')}">A−</button><button type="button" data-cftext="0.1" title="${tr('Texte plus grand')}" aria-label="${tr('Texte plus grand')}">A+</button>
+    <button type="button" data-cftheme="${dark ? 'light' : 'dark'}">${dark ? tr('Fond clair') : tr('Fond sombre')}</button>
+    <button type="button" data-cfclean aria-pressed="${p.clean}" title="${tr('Les boutons ne se montrent que quand la souris est sur la fenêtre.')}">${tr('Cacher les boutons')}</button>
+    <button type="button" data-cfdock>${tr('Remettre dans LifeLegend')}</button></div>`;
+}
+function bindPressBar() {
+  const bar = pressBox.querySelector('.cf-bar'), pre = pressPre(pressNow());
+  bar.querySelectorAll('[data-cfsize]').forEach((b) => { b.onclick = () => { const s = PRESS_SIZES.find(([id]) => id === b.dataset.cfsize)[2], [width, height] = Array.isArray(s) ? s : s[pre ? 'pre' : 'post']; live.pressSize({ width, height }).catch(() => {}); }; });
+  bar.querySelectorAll('[data-cftext]').forEach((b) => { b.onclick = () => keepPressPrefs({ text: Math.min(1.8, Math.max(0.6, Math.round((pressPrefs().text + Number(b.dataset.cftext)) * 10) / 10)) }); });
+  const redo = (sel, u) => { bar.querySelector(sel).onclick = () => { keepPressPrefs(u()); paintPressModal(); }; };
+  redo('[data-cftheme]', () => ({ theme: bar.querySelector('[data-cftheme]').dataset.cftheme }));
+  redo('[data-cfclean]', () => ({ clean: !pressPrefs().clean }));
+  bar.querySelector('[data-cfdock]').onclick = () => {
+    const demo = pressDemo;
+    closePressModal();
+    keepPressPrefs({ on: false });
+    if (!demo) { if (current !== 'national') go('national'); openPressModal(); }
+  };
+}
+// Les erreurs s'affichent aussi dans la fenêtre détachée : c'est elle qu'il regarde.
+function pressSays(msg) {
+  if (!pressWin) return;
+  const d = pressWin.document;
+  d.querySelector('.cf-toast')?.remove();
+  const t = Object.assign(d.createElement('div'), { className: 'cf-toast', textContent: msg });
+  d.body.append(t);
+  setTimeout(() => t.remove(), 9000);
+}
+// Un exemple de conférence, sans IA et sans rien enregistrer : il cale la fenêtre dans ses scènes avant un vrai match.
+function openPressDemo(kind) {
+  closePressModal();
+  const s = state?.snapshot, pre = kind === 'pre', club = s?.club?.name || 'CS Sedan Ardennes';
+  const helper = pre ? s?.coach?.name || 'Marc Lefort' : 'Hugo Martel';
+  pressDemo = {
+    id: `demo-${kind}`, demo: true, kind: pre ? 'pre' : undefined, status: 'open', match: `${club} – FC Girondins de Bordeaux`, matchId: null, gameDate: s?.gameDate || '2026-08-15',
+    questions: [
+      { journalist: 'Claire Dumas', outlet: paperNow(), question: pre ? tr('Comment abordez-vous ce match ?') : tr('Votre but à la 78e minute change tout. Qu’avez-vous ressenti ?') },
+      { journalist: 'Claire Dumas', outlet: paperNow(), question: tr('Dans quel état d’esprit est l’équipe ?'), to: pre ? 'coach' : 'teammate', speaker: helper, answer: tr('Le groupe vit bien, et tout le monde a envie de gagner.') },
+    ],
+    before: { view: { pressFor: view.pressFor, pressStep: view.pressStep, pressIn: view.pressIn }, drafts: { press: drafts.press, noComment: drafts.noComment } },
+  };
+  Object.assign(view, { pressFor: pressDemo.id, pressStep: 0, pressIn: true });
+  drafts.press = {};
+  drafts.noComment = {};
+  openPressModal();
+}
+
 function paintPressModal() {
   if (!pressBox) return;
   const p = pressNow();
   if (!p) { closePressModal(); return; }
-  const s = state.snapshot;
+  const s = state?.snapshot || {}; // l'exemple s'ouvre aussi sans carrière
   if (view.pressFor !== p.id) { Object.assign(view, { pressFor: p.id, pressStep: 0, pressIn: false }); drafts.press = {}; drafts.noComment = {}; }
   const pre = pressPre(p), mate = pre ? p.coach : p.teammate;
   const total = p.questions?.length || 0;
@@ -3119,22 +3256,22 @@ function paintPressModal() {
   pushStream(pressStream(p, at, q));
   const m = (s.fixtures || []).find((f) => f.id === p.matchId);
   const side = (team) => `<span class="gz-sb-team">${gzCrest(team, ' gz-crest--sb')}<em>${esc(team)}</em></span>`;
-  const head = `<button class="gz-modal-x" data-press-close aria-label="${tr('Revenir plus tard')}" title="${tr('Revenir plus tard')}">${hi('xmark')}</button>
+  const head = `${pressWin ? '' : `<button class="gz-modal-x gz-modal-out" data-press-out aria-label="${tr('Détacher dans une fenêtre')}" title="${tr('Détacher dans une fenêtre')}">${hi('arrowsOut')}</button><button class="gz-modal-x" data-press-close aria-label="${tr('Revenir plus tard')}" title="${tr('Revenir plus tard')}">${hi('xmark')}</button>`}
     <span class="gz-modal-label">${pre ? tr('Conférence de presse · avant-match') : tr('Conférence de presse · après-match')}</span>`;
   let body;
   if (q) {
-    body = `${head}<p class="gz-modal-match">${esc(p.match)}</p>
+    body = `<div class="gz-press-ask">${head}<p class="gz-modal-match">${esc(p.match)}</p>
       <div class="gz-modal-progress"><span>${tr('Question {n} sur {total}', { n: at + 1, total })}</span><div class="gz-modal-bar">${p.questions.map((_, k) => `<i class="${k <= at ? 'on' : ''}"></i>`).join('')}</div></div>
       <p class="gz-modal-who"><span class="gz-avatar">${gzInitials(q.journalist)}</span><b>${esc(q.journalist)}</b>${q.outlet ? `<span>${esc(q.outlet)}</span>` : ''}</p>
-      <h2 id="gz-modal-title">${esc(q.question)}</h2>
-      ${q.to ? `<div class="gz-modal-reply"><span class="gz-avatar">${gzInitials(q.speaker)}</span><div><b>${esc(q.speaker)}</b><span>${esc(q.to === 'coach' ? tr('Ton entraîneur') : tr('Ton coéquipier'))}</span><p>« ${esc(q.answer)} »</p></div></div>` : `<textarea class="gz-answer" data-i="${at}" placeholder="${tr('Ta réponse…')}"${drafts.noComment[at] ? ' disabled' : ''}>${esc(drafts.press[at] || '')}</textarea>
+      <h2 id="gz-modal-title">${esc(q.question)}</h2></div>
+      <div class="gz-press-say">${q.to ? `<div class="gz-modal-reply"><span class="gz-avatar">${gzInitials(q.speaker)}</span><div><b>${esc(q.speaker)}</b><span>${esc(q.to === 'coach' ? tr('Ton entraîneur') : tr('Ton coéquipier'))}</span><p>« ${esc(q.answer)} »</p></div></div>` : `<textarea class="gz-answer" data-i="${at}" placeholder="${tr('Ta réponse…')}"${drafts.noComment[at] ? ' disabled' : ''}>${esc(drafts.press[at] || '')}</textarea>
       <div class="gz-answer-tools">${micHtml(at, drafts.noComment[at])}<label class="gz-check"><input type="checkbox" data-nc="${at}"${drafts.noComment[at] ? ' checked' : ''}> ${tr('Pas de commentaire')}</label>
         ${settings?.provider === 'google' ? `<span class="gz-mic-note">${tr('Ta voix part chez Google pour être transcrite. Relis avant d’envoyer.')}</span>` : ''}</div>`}
       <div class="gz-modal-foot">
         ${at > 0 ? `<button class="gz-modal-btn gz-modal-btn--ghost" data-pstep="-1">← ${tr('Question précédente')}</button>` : ''}
         ${at < total - 1 ? `<button class="gz-modal-btn" data-pstep="1">${tr('Question suivante')} →</button>` : `<button class="gz-modal-btn" id="press-submit">${tr('Terminer la conférence')}</button>`}
       </div>
-      <p class="gz-modal-note">${tr('Tes mots seront cités tels quels dans La Transversale, et repris par les journalistes dans les prochaines éditions.')}</p>`;
+      <p class="gz-modal-note">${tr('Tes mots seront cités tels quels dans La Transversale, et repris par les journalistes dans les prochaines éditions.')}</p></div>`;
   } else if (view.pressIn) {
     body = `${head}<h2 id="gz-modal-title">${tr('Les journalistes s’installent…')}</h2><p class="gz-modal-note">${tr('Préparation des questions.')}</p>`;
   } else {
@@ -3144,9 +3281,12 @@ function paintPressModal() {
       <p class="gz-modal-note">${tr('Salle de presse')} · ${esc(fmtDate(p.gameDate, { day: 'numeric', month: 'long', year: 'numeric' }))} · ${tr('tes mots seront cités tels quels')}</p>
       <div class="gz-modal-foot"><button class="gz-modal-btn" id="press-go">${p.questions ? tr('Reprendre') : tr('Y aller')}</button><button class="gz-modal-btn gz-modal-btn--ghost" data-press-close>${tr('Revenir plus tard')}</button><button class="gz-modal-skip" id="press-skip">${tr('Ne pas venir')}</button></div>`;
   }
-  pressBox.innerHTML = `<div class="gz gz-modal" role="dialog" aria-modal="true" aria-labelledby="gz-modal-title">${body}</div>`;
+  pressBox.innerHTML = `<div class="gz gz-modal" role="dialog" aria-modal="${!pressWin}" aria-labelledby="gz-modal-title">${body}</div>${pressWin ? pressBar() : ''}`;
   const root = pressBox.firstElementChild;
   gzTheme(root, s);
+  if (pressWin) { bindPressBar(); fitPress(); }
+  const out = root.querySelector('[data-press-out]');
+  if (out) out.onclick = () => { closePressModal(); keepPressPrefs({ on: true }); openPressModal(); };
   root.querySelectorAll('[data-press-close]').forEach((b) => { b.onclick = closePressModal; });
   const go = root.querySelector('#press-go'), skip = root.querySelector('#press-skip');
   if (go) {
@@ -3172,7 +3312,7 @@ function paintPressModal() {
   bindPressSubmit(root, p);
   if (q.to) return; // la réponse du coach ou du coéquipier : rien à écrire
   const answer = root.querySelector('.gz-answer');
-  answer.oninput = () => { drafts.press[at] = answer.value; pushStream(pressStream(p, at, q)); };
+  answer.oninput = () => { drafts.press[at] = answer.value; pushStream(pressStream(p, at, q)); fitPress(); };
   if (!answer.disabled) { answer.focus(); answer.setSelectionRange(answer.value.length, answer.value.length); }
   root.querySelector('input[data-nc]').onchange = (ev) => { drafts.noComment[at] = ev.target.checked; stopDictation(true); paintPressModal(); };
   root.querySelectorAll('[data-mic]').forEach((b) => {
@@ -3186,7 +3326,10 @@ function paintPressModal() {
 function bindPressSubmit(root, p) {
   const submit = root.querySelector('#press-submit');
   if (submit) {
+    submit.disabled = Boolean(view.pressBusy);
+    if (view.pressBusy) submit.textContent = tr('Les journalistes rédigent…');
     submit.onclick = async () => {
+      if (p.demo) { closePressModal(); toast(tr('C’était un exemple : rien n’est enregistré.')); return; }
       const answers = p.questions.map((x, i) => (x.to || drafts.noComment[i] ? '' : (drafts.press[i] || '').trim()));
       view.pressBusy = true;
       submit.disabled = true;
@@ -3200,13 +3343,12 @@ function bindPressSubmit(root, p) {
         // Le compte rendu vient de paraître : on l'ouvre.
         const last = state.editions.length - 1, count = state.editions[last]?.national?.length || 0;
         view.natArticle = count ? { edition: last, i: count - 1 } : null;
-        render();
+        if (current === 'national') render(); else go('national'); // détachée, il était peut-être sur un autre site
         gzScrollTo(0);
         toast(tr('Ta conférence de presse est dans La Transversale.'));
       } catch (err) {
         view.pressBusy = false;
-        submit.disabled = false;
-        submit.textContent = tr('Terminer la conférence');
+        paintPressModal(); // ses réponses sont dans drafts : rien n'est perdu
         toast(err.message, true);
       }
     };
@@ -3241,7 +3383,7 @@ async function dictationWav(blob) {
   return new Uint8Array(out.buffer);
 }
 function paintMic() {
-  const btn = document.querySelector(`[data-mic="${dictation?.index}"]`);
+  const btn = (pressBox || document).querySelector(`[data-mic="${dictation?.index}"]`);
   if (!btn) return false;
   btn.classList.toggle('on', dictation.phase === 'recording');
   btn.disabled = dictation.phase === 'sending';
@@ -3507,18 +3649,29 @@ const badgeHtml = (a) => {
 let postClock = { at: new Map(), now: 0, day: null };
 function dayWindows(day, posts) {
   const own = (state.snapshot?.fixtures || []).find((m) => m.date === day);
-  const seen = state.resultSeen?.[day];
+  const live = posts.filter((p) => p.live), rest = live.length ? posts.filter((p) => !p.live) : posts;
+  const seen = state.resultSeen?.[day] || (live.length ? Math.min(...live.map((p) => p.createdAt || 0)) : 0);
   // Pas de match, résultat connu avant cette règle, ou moment sans aucun post écrit après (jour passé) : journée entière.
-  const usable = seen && (day === state.snapshot?.gameDate || posts.some((p) => (p.createdAt || 0) >= seen));
-  if (!own || (own.played && !usable)) return [[posts, 450, 1410]];
-  const kick = (Number.isInteger(own.hour) && own.hour >= 9 && own.hour <= 22 ? own.hour : 20) * 60;
-  const before = posts.filter((p) => !own.played || (p.createdAt || 0) < seen);
-  return [[before, 420, kick - 25], [posts.filter((p) => !before.includes(p)), Math.min(kick + 115, 1380), 1436]];
+  const usable = seen && (live.length || day === state.snapshot?.gameDate || posts.some((p) => (p.createdAt || 0) >= seen));
+  if (!own || (own.played && !usable)) return [[rest, 450, 1410]];
+  const kick = kickMinute(own);
+  const before = rest.filter((p) => !own.played || (p.createdAt || 0) < seen);
+  // Après le match : à partir du coup de sifflet final, prolongation comprise quand Kop a suivi le match.
+  const over = Math.min(Math.max(kick + 115, ...live.map((p) => kick + p.live.at + 2)), live.length ? 1430 : 1380);
+  return [[before, 420, kick - (live.length ? 65 : 25)], [rest.filter((p) => !before.includes(p)), over, Math.max(1436, Math.min(1439, over + 6))]];
 }
+const kickMinute = (m) => (Number.isInteger(m?.hour) && m.hour >= 9 && m.hour <= 22 ? m.hour : 20) * 60;
 function buildPostClock() {
   const at = new Map();
   const byDay = new Map();
   for (const p of state.feed) { if (!byDay.has(p.gameDate)) byDay.set(p.gameDate, []); byDay.get(p.gameDate).push(p); }
+  // Les posts écrits pendant un match : l'heure du coup d'envoi et la minute ; leurs réponses arrivent dans la foulée.
+  for (const p of state.feed) if (p.live) {
+    const kick = kickMinute((state.snapshot?.fixtures || []).find((m) => m.id === p.live.m));
+    let t = Math.min(1438, kick + p.live.at);
+    at.set(p.id, t);
+    for (const r of p.replies || []) { t = Math.min(1439, t + 1 + (hashOf(r.id) % 3)); at.set(r.id, r.gameDate && r.gameDate !== p.gameDate ? 480 + (hashOf(r.id) % 600) : t); }
+  }
   for (const [day, all] of byDay) for (const [posts, from, to] of dayWindows(day, all)) {
     let prev = 0;
     posts.forEach((p, i) => {
@@ -3654,6 +3807,59 @@ function postMenuHtml(p, ids) {
     <button class="tw-danger" data-twdelete ${ids}>${hi('trash')}<span>${tr('Supprimer')}</span></button></div>` : ''}</div>`;
 }
 
+// Kop pendant le match (src/world/liveMatch.js) : la minute du post, ou son moment.
+const LIVE_LABEL = { lineup: 'Compos', kickoff: 'Coup d’envoi', half: 'Mi-temps', extra: 'Prolongations', end: 'Fin du match' };
+const liveTag = (p) => { const l = p.live && (p.live.label || (LIVE_LABEL[p.live.k] && tr(LIVE_LABEL[p.live.k]))); return l ? `<span class="tw-live">${esc(l)}</span>` : ''; };
+// « Revivre le match » : les posts d'un match, du onze de départ au vote des supporters.
+const matchPosts = (id) => state.feed.filter((p) => p.live?.m === id);
+const fixtureOf = (id) => (state.snapshot?.fixtures || []).find((m) => m.id === id) || null;
+// La frise d'un match : au-dessus de la ligne, l'équipe qui reçoit ; en dessous, l'autre.
+const FILM_ICON = { goal: '⚽', sub: '🔁', red: '🟥' };
+function filmTitle(x) {
+  const n = (v) => v || tr('Joueur inconnu');
+  if (x.k === 'sub') return `${x.label} ${[...x.in.map((v) => `↑ ${n(v)}`), ...x.out.map((v) => `↓ ${n(v)}`)].join(', ')}`;
+  return `${x.label} ${n(x.name)}${x.score && x.k === 'goal' ? ` (${x.score.join('-')})` : ''}`;
+}
+function filmTrack(film) {
+  const list = film.moments.filter((x) => FILM_ICON[x.k]);
+  if (!list.length) return '';
+  const END = [45, 90, 105, 120], pct = (min) => (Math.min(min, film.length) / film.length) * 100;
+  // 45+2′ reste avant la pause.
+  const place = (x) => pct(x.label.includes('+') ? END.find((e) => x.label.startsWith(`${e}+`)) : x.minute);
+  const side = (s) => {
+    const l = list.filter((x) => x.side === s).map((x) => ({ x, at: place(x) }));
+    l.forEach((e, i) => { if (i) e.at = Math.max(e.at, l[i - 1].at + 4.2); });
+    for (let i = l.length - 1, top = 100; i >= 0; i--) { l[i].at = Math.min(l[i].at, top); top = l[i].at - 4.2; }
+    return l.map(({ x, at }) => `<span class="film-ev ${s}${x.k === 'goal' ? ' goal' : ''}${x.me ? ' me' : ''}" data-x="${at.toFixed(1)}" title="${esc(filmTitle(x))}">${FILM_ICON[x.k]}</span>`).join('');
+  };
+  const marks = film.length === 120 ? [0, 45, 90, 120] : [0, 45, 90];
+  return `<div class="film-track" aria-hidden="true"><div class="film-line">${marks.map((n) => `<i data-x="${pct(n).toFixed(1)}"><small>${n}′</small></i>`).join('')}</div>${side('home')}${side('away')}</div>`;
+}
+const paintFilm = (root) => root.querySelectorAll('.film-track [data-x]').forEach((e) => { e.style.left = `${e.dataset.x}%`; });
+
+function matchHead(m) {
+  const film = state.films?.[m.id];
+  return `<div class="tw-match-head"><p>${esc(m.competition || '')} · ${esc(fmtDate(m.date, { day: 'numeric', month: 'long' }))}</p>
+    <div class="tw-match-score"><span><b>${esc(m.home)}</b>${crestHtml(m.home, ' tw-match-crest')}</span><strong>${m.score.join(' – ')}</strong><span>${crestHtml(m.away, ' tw-match-crest')}<b>${esc(m.away)}</b></span></div>
+    ${endNote(m, '') ? `<p>${esc(endNote(m, ''))}</p>` : ''}${film ? filmTrack(film) : ''}</div>`;
+}
+// La carte en tête de « Pour toi », jusqu'au match suivant (trois semaines au plus).
+function matchCard() {
+  const id = [...state.feed].reverse().find((p) => p.live)?.live.m, m = id && fixtureOf(id);
+  if (!m?.score || m.date < isoDaysBefore(state.snapshot.gameDate, 21)) return '';
+  const n = matchPosts(id).length;
+  return `<div class="tw-matchline"><button class="tw-matchcard" data-twmatch="${esc(id)}">${crestHtml(m.home, ' tw-match-crest')}<span><b>${esc(m.home)} ${m.score.join('-')} ${esc(m.away)}</b><small>${tr('Revivre le match')} · ${trn(n, '{n} post', '{n} posts', { n: fmtNum(n) })}</small></span>${crestHtml(m.away, ' tw-match-crest')}</button></div>`;
+}
+// Du premier au dernier post, avec les temps du match en intertitres.
+function matchPageHtml(m, posts) {
+  const film = state.films?.[m.id], at = (k) => film?.moments.find((x) => x.k === k)?.at ?? Infinity;
+  const [half, extra, end] = [at('half'), at('extra'), at('end')];
+  const part = (p) => (!film ? '' : p.live.at < 0 ? tr('Avant le match') : p.live.k === 'end' || p.live.k === 'after' || p.live.at >= end ? tr('Après le match') : p.live.at >= extra ? tr('Prolongations')
+    : p.live.at < half ? tr('Première mi-temps') : p.live.k === 'half' ? tr('Mi-temps') : tr('Seconde mi-temps'));
+  let last = '';
+  return `${matchHead(m)}<ul class="tw-feed">${posts.map((p) => { const t = part(p), head = t && t !== last ? `<li class="tw-match-part">${esc(t)}</li>` : ''; last = t; return `${head}<li class="tw-li">${postHtml(p)}</li>`; }).join('')}</ul>`;
+}
+
 function postHtml(p, { reply = false, parent = null, open = false } = {}) {
   const badge = !p.author.isMe && tr(TYPE_LABEL[p.author.type]);
   const quoted = quotedOf(p);
@@ -3668,7 +3874,7 @@ function postHtml(p, { reply = false, parent = null, open = false } = {}) {
     <div class="tw-post-av"><button class="tw-av-link" data-twprofile="${esc(p.author.isMe ? '' : p.author.handle)}" aria-label="${tr('Profil de {name}', { name: esc(p.author.name) })}">${avatar(p.author)}</button></div>
     <div class="tw-post-body">
       <div class="tw-post-head">
-        <div class="tw-post-meta"><span class="tw-name" role="link" tabindex="0" data-twprofile="${esc(p.author.isMe ? '' : p.author.handle)}">${esc(p.author.name)}</span>${badgeHtml(p.author)}${badge ? `<span class="pill">${esc(badge)}</span>` : ''}<span class="tw-user">@${esc(p.author.handle)}</span>${timeLabel(p, parent) ? `·<span class="tw-user tw-time" title="${esc(fullStamp(p, parent))}">${esc(timeLabel(p, parent))}</span>` : ''}</div>
+        <div class="tw-post-meta"><span class="tw-name" role="link" tabindex="0" data-twprofile="${esc(p.author.isMe ? '' : p.author.handle)}">${esc(p.author.name)}</span>${badgeHtml(p.author)}${badge ? `<span class="pill">${esc(badge)}</span>` : ''}<span class="tw-user">@${esc(p.author.handle)}</span>${liveTag(p)}${timeLabel(p, parent) ? `·<span class="tw-user tw-time" title="${esc(fullStamp(p, parent))}">${esc(timeLabel(p, parent))}</span>` : ''}</div>
         ${postMenuHtml(p, ids)}
       </div>
       ${parent && (p.replyTo || !reply) ? `<p class="tw-replying">${tr('En réponse à')} <span>@${esc(p.replyTo || parent.author.handle)}</span></p>` : ''}
@@ -5021,7 +5227,12 @@ function renderTribune(page) {
   const prof = state.profile;
   const me = { name: prof.displayName, handle: prof.handle, type: 'me' };
   if (!TW_TITLE[view.twFilter]) view.twFilter = 'all';
-  const home = ['all', 'following', 'official', 'fans'].includes(view.twFilter);
+  // « Revivre le match » : une page à part, d'où l'on ouvre un post ou un profil avant d'y revenir.
+  const relive = view.twMatch && !view.twPost && !view.twAuthor && !view.twQuery ? fixtureOf(view.twMatch) : null;
+  const relived = relive?.score ? matchPosts(relive.id) : [];
+  if (view.twMatch && relive !== null && !relived.length) view.twMatch = null;
+  const matchPage = relived.length > 0;
+  const home = !matchPage && ['all', 'following', 'official', 'fans'].includes(view.twFilter);
   const profile = ['mine', 'myreplies', 'mylikes'].includes(view.twFilter);
   buildPostClock();
   const openPost = view.twPost ? state.feed.find((p) => p.id === view.twPost) : null;
@@ -5047,7 +5258,7 @@ function renderTribune(page) {
   const comm = commPage && view.twCommunity ? commList.find((c) => c.name === view.twCommunity) || null : null;
   if (commPage && view.twCommunity && !comm) view.twCommunity = null;
   const followingPage = author && view.twFollowing && view.twFollowing.toLowerCase() === author.handle.toLowerCase() && followingOf(author);
-  const title = openPost ? tr('Post') : dmAccount ? dmAccount.name : author ? author.name : ownPage ? prof.displayName : comm ? comm.name : tr(TW_TITLE[view.twFilter]);
+  const title = openPost ? tr('Post') : matchPage ? tr('Revivre le match') : dmAccount ? dmAccount.name : author ? author.name : ownPage ? prof.displayName : comm ? comm.name : tr(TW_TITLE[view.twFilter]);
   const authorPosts = author ? state.feed.filter((p) => !p.author.isMe && p.author.handle.toLowerCase() === author.handle.toLowerCase()).length : 0;
   // Onglet par défaut : ses posts, ou ses réponses s'il n'a fait que répondre.
   const authorReplied = author && !authorPosts && state.feed.some((p) => (p.replies || []).some((r) => !r.author.isMe && r.author.handle.toLowerCase() === author.handle.toLowerCase()));
@@ -5061,7 +5272,7 @@ function renderTribune(page) {
   const heldWho = [...new Map([...held].reverse().map((p) => [p.author.handle.toLowerCase(), p.author])).values()].slice(0, 3);
   const newBar = held.length ? `<button class="tw-newbar" id="tw-newbar">${trn(held.length, 'Afficher {n} nouveau post', 'Afficher {n} nouveaux posts', { n: fmtNum(held.length) })}</button>` : '';
   const newPill = held.length ? `<button class="tw-newpill" id="tw-newpill" aria-label="${tr('Afficher les nouveaux posts')}">${hi('arrowUp')}<span class="tw-newpill-av">${heldWho.map(avatar).join('')}</span><span>${trn(heldWho.length, 'a posté', 'ont posté')}</span></button>` : '';
-  const mainBody = openPost ? postDetailHtml(openPost) : notifPage ? notificationsHtml() : dmPage ? dmPageHtml() : view.twFilter === 'explore' && !author && !view.twQuery
+  const mainBody = openPost ? postDetailHtml(openPost) : matchPage ? matchPageHtml(relive, relived) : notifPage ? notificationsHtml() : dmPage ? dmPageHtml() : view.twFilter === 'explore' && !author && !view.twQuery
     ? `<div class="tw-explore">
         <div class="tw-panel-title"><h2>${tr('Tendances')}</h2></div>${trends.length ? trends.map(twTrendHtml).join('') : `<p class="tw-note">${tr('Pas encore de tendance : il faut quelques posts sur le même sujet.')}</p>`}
         <div class="tw-panel-title"><h2>${tr('Comptes')}</h2></div>${accounts.map(twWhoHtml).join('')}</div>`
@@ -5070,7 +5281,7 @@ function renderTribune(page) {
       ${followingPage ? followingPageHtml(author) : author ? `${accountHeaderHtml(author)}<div class="tw-tabs tw-tabs-line">${TW_ACCOUNT_TABS.map(([k, l]) => `<button class="tw-tab${view.twAuthorTabEff === k ? ' active' : ''}" data-twauthortab="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>` : ''}
       ${ownPage ? `${profileHeaderHtml()}<div class="tw-tabs tw-tabs-line">${TW_PROFILE_TABS.map(([k, l]) => `<button class="tw-tab${view.twFilter === k ? ' active' : ''}" data-twfilter="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>` : ''}
       ${view.twQuery && !author && !followingPage ? searchAccountsHtml() : ''}
-      ${followingPage ? '' : `${newBar}<ul class="tw-feed" id="tw-feed">${tribuneFeedHtml()}</ul>`}`;
+      ${view.twFilter === 'all' && !author && !view.twQuery ? matchCard() : ''}${followingPage ? '' : `${newBar}<ul class="tw-feed" id="tw-feed">${tribuneFeedHtml()}</ul>`}`;
   page.innerHTML = `
     <div class="tw tw-flat">
       <header class="tw-nav"><div class="tw-nav-in">
@@ -5085,7 +5296,7 @@ function renderTribune(page) {
           <span class="tw-account-more">${hi('ellipsis')}</span></div>
       </div></header>
       <main class="tw-main">
-        <div class="tw-header${home && !openPost && !author && !view.twQuery ? ' tw-header-home' : ''}"><div class="tw-header-in">${openPost || author || view.twQuery || dmAccount || comm ? `<button class="tw-iconbtn tw-back" data-twback aria-label="${tr('Revenir au fil')}">${hi('back')}</button>` : ''}<div class="tw-header-title"${dmAccount ? ` role="link" tabindex="0" data-twprofile="${esc(dmAccount.handle)}"` : ''}><h2>${esc(title)}</h2>${sub ? `<p class="tw-header-sub">${sub}</p>` : ''}</div></div>
+        <div class="tw-header${home && !openPost && !author && !view.twQuery ? ' tw-header-home' : ''}"><div class="tw-header-in">${openPost || matchPage || author || view.twQuery || dmAccount || comm ? `<button class="tw-iconbtn tw-back" data-twback aria-label="${tr('Revenir au fil')}">${hi('back')}</button>` : ''}<div class="tw-header-title"${dmAccount ? ` role="link" tabindex="0" data-twprofile="${esc(dmAccount.handle)}"` : ''}><h2>${esc(title)}</h2>${sub ? `<p class="tw-header-sub">${sub}</p>` : ''}</div></div>
           ${notifPage ? `<div class="tw-tabs">${TW_NOTIF_TABS.map(([k, l]) => `<button class="tw-tab${(view.twNotifTab || 'all') === k ? ' active' : ''}" data-twnotiftab="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>` : ''}
           ${home && !openPost && !author && !view.twQuery ? `<div class="tw-tabs">${TW_TABS.map(([k, l]) => `<button class="tw-tab${view.twFilter === k ? ' active' : ''}" data-twfilter="${k}"><span class="tw-tab-in">${tr(l)}<span class="tw-tab-bar"></span></span></button>`).join('')}</div>` : ''}${newPill}</div>
         ${mainBody}
@@ -5109,8 +5320,12 @@ function renderTribune(page) {
   const twSide = page.querySelector('.tw-aside-in');
   twSide.scrollTop = view.twSideY || 0;
   twSide.onscroll = () => { view.twSideY = twSide.scrollTop; };
+  paintFilm(page);
+  page.querySelectorAll('[data-twmatch]').forEach((b) => { b.onclick = () => { view.twMatch = b.dataset.twmatch; render(); twScrollTo(0); }; });
   const goTo = (k) => {
-    if (k === view.twFilter && TW_HOME.has(k) && !view.twAuthor && !view.twPost && !view.twQuery && held.length) { revealNewPosts(); return; }
+    const wasMatch = view.twMatch;
+    view.twMatch = null;
+    if (!wasMatch && k === view.twFilter && TW_HOME.has(k) && !view.twAuthor && !view.twPost && !view.twQuery && held.length) { revealNewPosts(); return; }
     view.twMore = false; view.twMenu = null;
     if (view.twPost) view.twReplyTo = null;
     view.twFilter = k; view.twAuthor = null; view.twQuery = ''; view.twPost = null; view.twFollowing = null; view.twStack = []; view.twDm = null; view.twDmNew = false; view.twDmBack = null; view.twCommunity = null;
@@ -5121,6 +5336,7 @@ function renderTribune(page) {
   // Retour : d'abord de la page du post vers là d'où on venait, sinon vers le fil.
   page.querySelectorAll('[data-twback]').forEach((b) => {
     b.onclick = () => {
+      if (matchPage) { view.twMatch = null; render(); twScrollTo(0); return; }
       // D'une communauté vers la liste des communautés.
       if (commOpen()) { view.twCommunity = null; render(); twScrollTo(0); return; }
       if (view.twFilter === 'messages' && view.twDm) {
@@ -5159,7 +5375,7 @@ function renderTribune(page) {
   $('#tw-compose').onclick = (ev) => {
     ev.stopPropagation();
     if (view.twPost) view.twReplyTo = null;
-    view.twFilter = 'all'; view.twAuthor = null; view.twQuery = ''; view.twPost = null; view.twMore = false;
+    view.twFilter = 'all'; view.twAuthor = null; view.twQuery = ''; view.twPost = null; view.twMore = false; view.twMatch = null;
     render();
     twScrollTo(0);
     $('#composer')?.focus();
@@ -6141,6 +6357,8 @@ function dossierPage() {
     <span class="ib-eyebrow">${tr('Ton parcours')}</span>
     ${seasons.map((x) => `<div class="ds-season">${crestHtml(x.club, ' ds-crest')}<div><b>${esc(x.club)}</b><span>${esc(x.season)}${x.position ? ` · ${ordinal(x.position)}` : ''}${x.league ? ` · ${esc(x.league)}` : ''}${!x.complete && x.club === club ? ` <span class="pill">${tr('EN COURS')}</span>` : ''}</span></div>
       <dl>${[['MJ', x.stats.apps], ['B', x.stats.goals], ['PD', x.stats.assists]].map(([k, n]) => `<div><dt>${tr(k)}</dt><dd>${n}</dd></div>`).join('')}<div><dt>${tr('Note')}</dt><dd>${ratingChip(x.stats.avgRating)}</dd></div></dl></div>`).join('')}
+    ${[...(state.pastCareer?.clubs || [])].reverse().slice(0, 4).map((c) => `<div class="ds-season">${crestHtml(c.club, ' ds-crest')}<div><b>${esc(c.club)}</b><span>${esc(pastYears(c))} · ${tr('Sans LifeLegend')}</span></div>
+      <dl>${[['MJ', c.apps], ['B', c.goals], ['PD', c.assists]].map(([k, n]) => `<div><dt>${tr(k)}</dt><dd>${n}</dd></div>`).join('')}<div><dt>${tr('Note')}</dt><dd>${ratingChip(c.avgRating)}</dd></div></dl></div>`).join('')}
     ${games ? `<div class="ds-form"><small>${tr('Tes derniers matchs')}</small><div>${games}</div></div>` : ''}
     ${debut('club', 'Débuts en club')}${debut('national_team', 'Débuts en sélection')}
   </section>`;
@@ -7736,7 +7954,7 @@ const monthYear = (ym) => { if (!ym) return '—'; const [y, m] = ym.split('-').
 
 // Parcours (lu dans la sauvegarde) et saisons archivées par LifeLegend.
 function careerCard(s) {
-  const h = s.player.history;
+  const h = s.player.history, past = state.pastCareer?.clubs || [];
   const seasons = Object.values(state.seasons || {}).sort((a, b) => String(a.season).localeCompare(String(b.season)));
   const debut = (kind) => h?.debuts?.find((d) => d.kind === kind);
   const debutLine = (d) => (d ? `${esc(monthYear(d.date))} · ${esc(d.team)} – ${esc(d.opponent)} (${esc(d.competition || '')})` : '—');
@@ -7748,10 +7966,11 @@ function careerCard(s) {
       <div class="row"><span>${tr('Débuts en club')}</span><b>${debutLine(debut('club'))}</b></div>
       <div class="row"><span>${tr('Débuts en sélection')}</span><b>${debutLine(debut('national_team'))}</b></div>
     </div>` : ''}
-    ${seasons.length ? `<table class="data"><thead><tr>${['Saison', 'Club', 'Clas.', 'MJ', 'B', 'PD', 'Note', 'Trophées'].map((x) => `<th>${tr(x)}</th>`).join('')}</tr></thead><tbody>
+    ${seasons.length || past.length ? `<table class="data"><thead><tr>${['Saison', 'Club', 'Clas.', 'MJ', 'B', 'PD', 'Note', 'Trophées'].map((x) => `<th>${tr(x)}</th>`).join('')}</tr></thead><tbody>
+      ${past.map((c) => `<tr><td>${esc(pastYears(c))}</td><td>${esc(c.club)}</td><td class="num">—</td><td class="num">${c.apps}</td><td class="num">${c.goals}</td><td class="num">${c.assists}</td><td class="num">${ratingChip(c.avgRating)}</td><td>${c.titles.map((t) => `🏆 ${esc(t.competition)}`).join('<br>') || '—'}</td></tr>`).join('')}
       ${seasons.map((x) => `<tr><td>${esc(x.season)}${!x.complete && x.club === s.club.name ? ` <span class="pill">${tr('EN COURS')}</span>` : ''}</td><td>${esc(x.club)}</td><td class="num">${ordinal(x.position)}</td><td class="num">${x.stats.apps}</td><td class="num">${x.stats.goals}</td><td class="num">${x.stats.assists}</td><td class="num">${ratingChip(x.stats.avgRating)}</td><td>${x.trophies.map((t) => `🏆 ${esc(t.competition)}`).join('<br>') || '—'}</td></tr>`).join('')}
     </tbody></table>` : ''}
-    <p class="fineprint">${tr('Les saisons sont archivées par LifeLegend à chaque synchro, à partir de ta première synchro (la sauvegarde ne garde que la saison en cours).')}</p>
+    <p class="fineprint">${past.length ? `${tr('Sans LifeLegend')}${colon()} ${past.map((c) => esc(`${c.club} (${pastYears(c)})`)).join(', ')}. ${tr('Lu dans ta sauvegarde : le jeu garde ces totaux par club, pas le détail de chaque saison.')}` : tr('Les saisons sont archivées par LifeLegend à chaque synchro, à partir de ta première synchro (la sauvegarde ne garde que la saison en cours).')}</p>
   </section>`;
 }
 
@@ -8186,6 +8405,8 @@ const scPlayedDuels = (st) => (st ? scDuel(tr('Note moyenne'), st[0].avg, st[1].
 function scGoals(d, i) {
   const m = d.matches[i];
   const f = state.snapshot.fixtures?.find((x) => x.date === m[0] && x.homeRef === m[4] && x.awayRef === m[5]);
+  const film = f && state.films?.[f.id];
+  if (film?.timed) return film.moments.filter((x) => x.k === 'goal').map((x) => ({ side: x.side === 'home' ? 0 : 1, name: x.name, assist: x.assist, minute: x.label.replace('′', '') }));
   if (f?.goalTimeline?.length) return f.goalTimeline.map((g) => ({ side: g.side === 'home' ? 0 : 1, name: g.scorer, assist: g.assist, minute: g.minute })).sort((a, b) => a.minute - b.minute);
   return (d.details?.[i]?.ev || []).filter((e) => e[2]).map((e) => ({ side: e[0], name: e[1], count: e[2] }));
 }
@@ -8339,7 +8560,7 @@ function scComp(d) {
   const round = rounds.includes(view.skRound) ? view.skRound : lastRound;
   const k = rounds.indexOf(round);
   const head = `<header class="sc-head sc-head-comp">${skLogo(c.name, 56)}<div><h1>${esc(c.name)}</h1><p>${esc([c.country && tr(c.country), state.snapshot.season, c.kind === 'league' ? trn(teams.length, '{n} équipe', '{n} équipes') : trn(played.length, '{n} match joué sur {total}', '{n} matchs joués sur {total}', { total: ms.length })].filter(Boolean).join(' · '))}</p></div>${c.mine ? `<span class="sc-tag">${tr('Ta compétition')}</span>` : ''}${scTabs(tabs, tab, 'ctab')}</header>`;
-  const roundNav = `<div class="sc-roundnav"><button data-sk="round" data-v="${rounds[Math.max(0, k - 1)]}"${k <= 0 ? ' disabled' : ''} aria-label="${tr('Journée précédente')}">${sfi('prev')}</button><b>${c.kind === 'league' ? roundLabel(round) : tr('Tour {n}', { n: round })}</b><button data-sk="round" data-v="${rounds[Math.min(rounds.length - 1, k + 1)]}"${k >= rounds.length - 1 ? ' disabled' : ''} aria-label="${tr('Journée suivante')}">${sfi('next')}</button></div>`;
+  const roundNav = `<div class="sc-roundnav"><button data-sk="round" data-v="${rounds[Math.max(0, k - 1)]}"${k <= 0 ? ' disabled' : ''} aria-label="${tr('Journée précédente')}">${sfi('prev')}</button><b>${c.kind === 'league' ? roundLabel(round) : cupLabel(c.rounds?.[round]) || tr('Tour {n}', { n: k + 1 })}</b><button data-sk="round" data-v="${rounds[Math.min(rounds.length - 1, k + 1)]}"${k >= rounds.length - 1 ? ' disabled' : ''} aria-label="${tr('Journée suivante')}">${sfi('next')}</button></div>`;
   let body;
   if (tab === 'over') {
     const pills = [['all', tr('Tous')], ['done', tr('Résultats')], ['up', tr('À venir')]];
@@ -8404,10 +8625,41 @@ function scTopStats(d, i) {
     ${row(tr('Meilleure note'), sfRating(st[0].best), sfRating(st[1].best))}${row(tr('Passes D.'), st[0].assists, st[1].assists)}${row(tr('Titulaires à 7 ou plus'), st[0].seven, st[1].seven)}${row(tr('Entrés en jeu'), st[0].subs, st[1].subs)}`);
 }
 // Les buts et les passes, puis les entrées en jeu, de chaque côté. La minute seulement quand la sauvegarde la donne.
+const scEvLine = (side, who, main, sub, mid) => { const body = `<div class="sc-ev-in">${who ? scFace(who, null, 26) : ''}<span>${main}${sub ? `<small>${sub}</small>` : ''}</span></div>`; return `<div class="sc-ev"><div>${side === 0 ? body : ''}</div><span>${mid}</span><div>${side === 1 ? body : ''}</div></div>`; };
+// Le film d'un match de son club (src/world/matchFilm.js) : la frise, puis chaque évènement à sa minute, les pauses avec
+// le score. Sans la minute des buts (le jeu ne la garde que pour le dernier match), les buteurs d'abord.
+function scFilm(d, i, f, film) {
+  const m = d.matches[i], who = (n) => esc(n || tr('Joueur inconnu'));
+  const pill = (label, score) => `<div class="sc-ev-end film-pause"><span>${label}${score ? ` · ${score}` : ''}</span></div>`;
+  const rows = film.moments.map((x) => {
+    const s = x.side === 'home' ? 0 : 1;
+    if (x.k === 'kickoff') return pill(`${tr('Coup d’envoi')}${f.hour != null ? ` · ${hh(f.hour)}` : ''}`);
+    if (x.k === 'half') return pill(tr('Mi-temps'), x.score?.join('-'));
+    if (x.k === 'extra') return pill(tr('Prolongations'), x.score?.join('-'));
+    if (x.k === 'end') return pill(tr('Fin'), `${x.score.join('-')}${film.moments.at(-1) === x ? esc(scoreNote(skExtra(m))) : ''}`);
+    if (x.k === 'pens') return pill(tr('Tirs au but'), x.score.join('-'));
+    if (x.k === 'goal') return scEvLine(s, x.name, `<b>${who(x.name)}<em class="film-score">${x.score.join('-')}</em></b>`, x.assist ? esc(tr('Passe D. : {name}', { name: x.assist })) : '', x.label);
+    if (x.k === 'red') return scEvLine(s, x.name, `🟥 <b>${who(x.name)}</b>`, x.second ? tr('Deuxième carton jaune') : tr('Carton rouge'), x.label);
+    return scEvLine(s, x.in[0] || x.out[0], [...x.in.map((n) => `<span class="film-in">↑ ${who(n)}</span>`), ...x.out.map((n) => `<span class="film-out">↓ ${who(n)}</span>`)].join(''), '', x.label);
+  });
+  const extra = (list, what, icon) => (list || []).map((x) => scEvLine(x.side === 'home' ? 0 : 1, x.name, `<b>${who(x.name)}</b>`, what(x), icon));
+  const times = (n) => (n > 1 ? ` ×${n}` : '');
+  const loose = [...extra(film.scorers, (x) => `${tr('But')}${times(x.goals)}`, '⚽'), ...extra(film.assisters, (x) => `${tr('Passe D.')}${times(x.assists)}`, '🅰️'),
+    ...extra(film.reds, (x) => (x.second ? tr('Deuxième carton jaune') : tr('Carton rouge')), '🟥')];
+  const short = !film.timed && (film.scorers || []).reduce((n, x) => n + x.goals, 0) !== m[6] + m[7];
+  const notes = [film.booked?.length ? tr('Avertis : {names}.', { names: film.booked.map((x) => who(x.name)).join(', ') }) : '',
+    film.in?.length ? tr('Entrés aussi, sans minute sûre : {names}.', { names: film.in.map((x) => who(x.name)).join(', ') }) : '',
+    short ? tr('Les buts notés ne collent pas au score enregistré : pour une coupe, le jeu ne garde pas toujours la prolongation.') : '',
+    film.timed ? '' : tr('Pas de minute pour les buts : le jeu ne la garde que pour le dernier match de ton club. Synchronise après chaque match pour avoir le film complet.')].filter(Boolean);
+  const n = matchPosts(f.id).length;
+  const kop = n ? `<button class="sc-more" data-sk="relive" data-v="${esc(f.id)}"><span>${tr('Revivre le match sur Kop')}</span><span>${trn(n, '{n} post', '{n} posts', { n: fmtNum(n) })}</span></button>` : '';
+  return scCard(tr('Le film du match'), `${filmTrack(film)}${loose.join('')}${rows.join('')}${notes.map((x) => `<p class="sc-fine">${x}</p>`).join('')}${kop}`, { cls: 'sc-film' });
+}
 function scEvents(d, i) {
   const det = d.details?.[i], m = d.matches[i];
-  const goals = scGoals(d, i), timed = goals.some((g) => g.minute != null);
-  const line = (side, who, main, sub, mid) => { const body = `<div class="sc-ev-in">${who ? scFace(who, null, 26) : ''}<span>${main}${sub ? `<small>${sub}</small>` : ''}</span></div>`; return `<div class="sc-ev"><div>${side === 0 ? body : ''}</div><span>${mid}</span><div>${side === 1 ? body : ''}</div></div>`; };
+  const own = (state.snapshot.fixtures || []).find((x) => x.date === m[0] && x.homeRef === m[4] && x.awayRef === m[5]);
+  if (own && state.films?.[own.id]) return scFilm(d, i, own, state.films[own.id]);
+  const goals = scGoals(d, i), timed = goals.some((g) => g.minute != null), line = scEvLine;
   const list = timed
     ? goals.map((g) => line(g.side, g.name, `<b>${esc(g.name || tr('Joueur inconnu'))}</b>`, g.assist ? esc(tr('Passe D. : {name}', { name: g.assist })) : '', `${g.minute}′`))
     : (det?.ev || []).map((e) => line(e[0], e[1], `<b>${esc(e[1] || tr('Joueur inconnu'))}</b>`, [e[2] ? `${tr('But')}${e[2] > 1 ? ` ×${e[2]}` : ''}` : '', e[3] ? `${tr('Passe D.')}${e[3] > 1 ? ` ×${e[3]}` : ''}` : ''].filter(Boolean).join(' · '), e[2] ? '⚽' : '🅰️'));
@@ -8423,7 +8675,7 @@ function scMatch(d, i) {
   const goals = played ? scGoals(d, i) : [];
   const league = comp.table ? m[2] : d.leagues.find((k) => d.comps[k].table.some((r) => r[0] === h));
   const head = `<header class="sc-mhead">
-    <div class="sc-mhead-top"><button class="sc-back" data-sk="back" aria-label="${tr('Retour')}">${sfi('prev')}</button><div><p class="sc-link" role="link" tabindex="0" data-sk="comp" data-v="${m[2]}">${skLogo(comp.name, 20)}<b>${esc(comp.name)}</b>${comp.kind === 'league' ? ` · ${esc(roundLabel(m[3]))}` : ''}</p><ul><li>${sfi('matches')}${esc(fmtDate(m[0], { day: 'numeric', month: 'long', year: 'numeric' }))}${m[1] != null ? ` · ${hh(m[1])}` : ''}</li>${stadium ? `<li>${sfi('pin')}${esc(stadium)}</li>` : ''}</ul></div></div>
+    <div class="sc-mhead-top"><button class="sc-back" data-sk="back" aria-label="${tr('Retour')}">${sfi('prev')}</button><div><p class="sc-link" role="link" tabindex="0" data-sk="comp" data-v="${m[2]}">${skLogo(comp.name, 20)}<b>${esc(comp.name)}</b>${comp.kind === 'league' ? ` · ${esc(roundLabel(m[3]))}` : cupLabel(comp.rounds?.[m[3]]) ? ` · ${esc(cupLabel(comp.rounds[m[3]]))}` : ''}</p><ul><li>${sfi('matches')}${esc(fmtDate(m[0], { day: 'numeric', month: 'long', year: 'numeric' }))}${m[1] != null ? ` · ${hh(m[1])}` : ''}</li>${stadium ? `<li>${sfi('pin')}${esc(stadium)}</li>` : ''}</ul></div></div>
     <div class="sc-mscore"><span class="sc-team" role="link" tabindex="0" data-sk="team" data-v="${h}"><b>${esc(names[0])}</b>${scCrest(names[0], 44)}</span><div><strong>${played ? `${m[6]} – ${m[7]}` : m[1] != null ? hh(m[1]) : '–'}</strong><small>${played ? esc(endNote(skExtra(m), tr('Terminé'))) : tr('À venir')}</small></div><span class="sc-team" role="link" tabindex="0" data-sk="team" data-v="${a}">${scCrest(names[1], 44)}<b>${esc(names[1])}</b></span></div>
     ${goals.length ? `<div class="sc-mgoals"><div>${goals.filter((g) => g.side === 0).map(scGoalChip).join('')}</div><span></span><div>${goals.filter((g) => g.side === 1).map(scGoalChip).join('')}</div></div>` : ''}
     ${det?.motm ? `<p class="sc-motm">${scFace(det.motm[0], null, 24)}${tr('Homme du match')}${colon()} <b>${esc(det.motm[0])}</b> ${ratingChip(det.motm[2])}</p>` : ''}
@@ -8981,6 +9233,7 @@ function renderStats(page) {
   // La CSP interdit les attributs style : largeurs et positions sont posées ici.
   page.querySelectorAll('.ability [data-pct]').forEach((i) => { i.style.width = `${i.dataset.pct}%`; });
   page.querySelectorAll('[data-w]').forEach((i) => { i.style.width = `${i.dataset.w}%`; });
+  paintFilm(page);
   page.querySelectorAll('[data-l]').forEach((i) => { i.style.left = `${i.dataset.l}%`; i.style.top = `${i.dataset.t}%`; });
   page.querySelectorAll('[data-scclub]').forEach((el) => { const c = clubColors(el.dataset.scclub); if (c) { el.style.setProperty('--sc-club', c.primary); } });
   if (out.series) bindSfCharts(page, out.series);
@@ -9059,6 +9312,7 @@ function renderStats(page) {
       case 'alllands': view.scAllLands = !view.scAllLands; render(); break;
       case 'fold': view.skFold = { ...(view.skFold || {}), [v]: b.dataset.f !== '1' }; render(); break;
       case 'settings': go('settings'); break;
+      case 'relive': Object.assign(view, { twMatch: v, twPost: null, twAuthor: null, twQuery: '', twFilter: 'all' }); go('tribune'); break;
       case 'menu': view.scMenu = !view.scMenu; page.querySelector('.sc').classList.toggle('menu', view.scMenu); break;
       default: break;
     }
@@ -9111,11 +9365,14 @@ function csDetail(p) {
     case 'rating': return d.avg != null && d.apps >= 10 ? tr('Note moyenne : {r}', { r: fmtNote(d.avg) }) : tr('Pas encore assez de matchs notés');
     case 'trophies': return d.leagues || d.cups ? `${trn(d.leagues, '{n} championnat', '{n} championnats')} · ${trn(d.cups, '{n} coupe', '{n} coupes')}` : tr('Aucun trophée pour l’instant');
     case 'honours': return [d.motm ? `${tr('Homme du match')} × ${d.motm}` : '', d.rounds ? `${tr('Équipe type de la journée')} × ${d.rounds}` : '', d.fans ? `${tr('Chouchou des supporters')} × ${d.fans}` : '', d.seasonAwards ? `${tr('Distinction de la saison')} × ${d.seasonAwards}` : ''].filter(Boolean).join(' · ') || tr('Aucune distinction pour l’instant');
-    case 'national': return d.capped ? trn(d.caps, '{n} sélection cette saison', '{n} sélections cette saison') : tr('Pas encore sélectionné');
+    case 'national': return d.career && d.caps ? trn(d.caps, '{n} sélection', '{n} sélections') : d.capped ? trn(d.caps, '{n} sélection cette saison', '{n} sélections cette saison') : tr('Pas encore sélectionné');
     case 'achievements': return tr('{n} succès sur {total}', { n: d.total || 0, total: ACH_LIST.length });
     default: return '';
   }
 }
+
+// Les années d'un relevé d'avant LifeLegend : « 2026 » ou « 2026-2027 ».
+const pastYears = (c) => (c.until && c.until !== c.from ? `${c.from}-${c.until}` : String(c.from));
 
 function renderPantheon(page) {
   const s = state?.snapshot;
@@ -9124,6 +9381,7 @@ function renderPantheon(page) {
   const p = s.player, prof = p.profile || {}, club = s.club.name;
   const posName = (code) => { const i = POS_CODES.indexOf(code); return i >= 0 ? tr(INF_POS[i]) : code; };
   const seasons = Object.values(state.seasons || {}).sort((a, b) => String(a.season).localeCompare(String(b.season)));
+  const past = state.pastCareer || { clubs: [], awards: [] }; // avant LifeLegend : totaux par club lus dans la sauvegarde
   const chapters = state.pantheon?.chapters || [];
   const date = (d) => (d ? fmtDate(d, { day: 'numeric', month: 'long', year: 'numeric' }) : '');
   const photo = profileImg(state.profile?.avatar);
@@ -9144,7 +9402,7 @@ function renderPantheon(page) {
     </div></header>`;
 
   // ----- La fiche -----
-  const clubsPlayed = [...new Set([...seasons.map((x) => x.club), club])];
+  const clubsPlayed = [...new Set([...past.clubs.map((c) => c.club), ...seasons.map((x) => x.club), club])];
   const facts = [[tr('Nom complet'), p.name], [tr('Âge'), prof.age ? trn(prof.age, '{n} an', '{n} ans') : null], [tr('Taille'), prof.height ? `${prof.height} cm` : null], [tr('Poids'), prof.weight ? `${prof.weight} kg` : null],
     [tr('Nationalité'), p.nationality], [tr('Pied fort'), prof.strongFoot && tr(prof.strongFoot)], [tr('Poste'), position], [tr('Style de jeu'), prof.playingStyle && tr(prof.playingStyle)],
     [tr('Héritage'), state.heir?.name ? `${tr(state.heir.relation === 'son' ? 'Fils de {name}' : 'Protégé de {name}', { name: state.heir.name })}${state.heir.heartClub ? ` · ${tr('club de cœur : {club}', { club: state.heir.heartClub })}` : ''}` : null], [tr('Arrivée au club'), p.history?.joinedClub && date(p.history.joinedClub)], [tr('Contrat'), p.contractUntil && date(p.contractUntil)], [tr('Équipementier'), state.sponsor?.deal?.brand], [tr('Valeur'), prof.marketValue ? millions(prof.marketValue) : null], [tr('Sélection'), s.nationalTeam?.name]].filter(([, v]) => v);
@@ -9175,10 +9433,15 @@ function renderPantheon(page) {
     if (!shown.length) return '';
     return `<div class="pt-grp"><h3>${skLogo(c, 28)}<span>${esc(c)}</span></h3><div class="pt-tw"><table class="pt-table">${cols}${head}<tbody>${shown.map((r) => `<tr><td>${esc(r.season)}</td><td class="pt-cut">${crestHtml(r.club, ' sc-crest s18')}<span>${esc(r.club)}</span></td>${cells(r.t)}</tr>`).join('')}${shown.length > 1 ? `<tr class="sum"><td colspan="2">${tr('Total')}</td>${cells(sumStats(shown.map((r) => r.t)))}</tr>` : ''}</tbody></table></div></div>`;
   }).join('');
+  // Avant LifeLegend : une ligne par club (et sa sélection), sans titularisations ni minutes.
+  const pastRows = compKey === 'all' && seasonKey === 'all' ? past.clubs.filter((c) => c.apps) : [];
+  const pastNat = compKey === 'all' && seasonKey === 'all' && past.national ? [{ ...past.national, club: past.national.name, until: Math.max(past.national.from, (Number(String(seasons[0]?.season || s.season).slice(0, 4)) || 0) - 1) }] : [];
+  const pastCells = (t) => `<td class="n">${t.apps}</td><td class="n">—</td><td class="n">${t.goals}</td><td class="n">${t.assists}</td><td class="n">—</td><td class="n">${ratingChip(t.avgRating)}</td>`;
+  const pastTable = pastRows.length || pastNat.length ? `<div class="pt-grp"><h3>${sfi('career')}<span>${tr('Sans LifeLegend')}</span></h3><div class="pt-tw"><table class="pt-table">${cols}${head}<tbody>${[...pastRows, ...pastNat].map((r) => `<tr><td>${esc(pastYears(r))}</td><td class="pt-cut">${crestHtml(r.club, ' sc-crest s18')}<span>${esc(r.club)}</span></td>${pastCells(r)}</tr>`).join('')}</tbody></table></div><p class="pt-none">${tr('Lu dans ta sauvegarde : le jeu garde ces totaux par club, pas le détail de chaque saison.')}</p></div>` : '';
   const clubSeasons = seasons.filter((x) => seasonKey === 'all' || x.season === seasonKey);
-  const clubTotal = compKey === 'all' && clubSeasons.length ? `<div class="pt-tw"><table class="pt-table pt-grand">${cols}<tbody><tr class="sum"><td colspan="2">${tr('Total en club')}</td>${cells(sumStats(clubSeasons.map((x) => x.stats)))}</tr></tbody></table></div>` : '';
+  const clubTotal = compKey === 'all' && (clubSeasons.length || pastRows.length) ? `<div class="pt-tw"><table class="pt-table pt-grand">${cols}<tbody><tr class="sum"><td colspan="2">${tr('Total en club')}</td>${(pastRows.length ? pastCells : cells)(sumStats([...pastRows, ...clubSeasons.map((x) => x.stats)]))}</tr></tbody></table></div>` : '';
   // Le parcours : un club par ligne, avec ses saisons, ses matchs et ses buts.
-  const route = [];
+  const route = past.clubs.map((c) => ({ club: c.club, from: String(c.from), to: String(c.until), apps: c.apps, goals: c.goals }));
   for (const x of seasons) {
     const last = route.at(-1);
     if (last?.club === x.club) { last.to = x.season; last.apps += x.stats.apps; last.goals += x.stats.goals; } else route.push({ club: x.club, from: x.season, to: x.season, apps: x.stats.apps, goals: x.stats.goals });
@@ -9186,9 +9449,9 @@ function renderPantheon(page) {
   const years = (r) => (r.from === r.to ? r.from : `${String(r.from).slice(0, 4)}-${String(r.to).slice(-4)}`);
   const routeHtml = route.length ? `<div class="pt-route"><h3>${tr('Parcours en club')}</h3><ol>${route.map((r) => `<li>${crestHtml(r.club, ' sc-crest s28')}<span><b>${esc(r.club)}</b><small>${esc(years(r))}</small></span><em>${trn(r.apps, '{n} match', '{n} matchs')} · ${trn(r.goals, '{n} but', '{n} buts')}</em></li>`).join('')}</ol></div>` : '';
   const statsCard = `<section class="pt-card" id="pt-stats"><h2>${esc(tr('Statistiques de carrière de {name}', { name: p.name }))}</h2>
-    ${byComp.size ? `<div class="pt-filters"><div class="pt-filt"><button class="${compKey === 'all' ? 'on' : ''}" data-ptcomp="all">${tr('Tout')}</button>${[...byComp.keys()].map((c) => `<button class="${c === compKey ? 'on' : ''}" data-ptcomp="${esc(c)}">${esc(gzShort(c))}</button>`).join('')}</div>
+    ${byComp.size || pastTable ? `<div class="pt-filters"><div class="pt-filt"><button class="${compKey === 'all' ? 'on' : ''}" data-ptcomp="all">${tr('Tout')}</button>${[...byComp.keys()].map((c) => `<button class="${c === compKey ? 'on' : ''}" data-ptcomp="${esc(c)}">${esc(gzShort(c))}</button>`).join('')}</div>
       <select class="pt-select" id="pt-season" aria-label="${tr('Saison')}"><option value="all">${tr('Toutes les saisons')}</option>${seasonList.map((x) => `<option value="${esc(x)}"${x === seasonKey ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
-      ${groups || `<p class="pt-none">${tr('Aucun match')}</p>`}${clubTotal}${routeHtml}` : `<p class="pt-none">${tr('Pas encore de match officiel.')}</p>`}</section>`;
+      ${groups || pastTable ? `${groups}${pastTable}` : `<p class="pt-none">${tr('Aucun match')}</p>`}${clubTotal}${routeHtml}` : `<p class="pt-none">${tr('Pas encore de match officiel.')}</p>`}</section>`;
 
   // ----- Les records, à partir des matchs archivés saison par saison -----
   const games = seasons.flatMap((x) => (x.log || []).map((m) => ({ ...m, club: x.club }))).sort((a, b) => String(a.date).localeCompare(String(b.date)));
@@ -9210,7 +9473,7 @@ function renderPantheon(page) {
     <ol class="pt-cs-steps">${CAREER_TIERS.map(([at, k], i) => `<li class="${i <= cs.tierIndex ? 'on' : ''}${i === cs.tierIndex ? ' now' : ''}"><b>${esc(tr(CAREER_TIER[k]))}</b><small>${at}</small></li>`).join('')}</ol>
     <p class="pt-cs-next">${esc(cs.next ? tr('Encore {n} points pour le palier {tier}', { n: cs.next.at - cs.score, tier: tr(CAREER_TIER[cs.next.tier]) }) : tr('Palier le plus haut atteint'))}</p>
     <ul class="pt-cs-parts">${cs.parts.map(csPart).join('')}</ul>
-    <p class="pt-none pt-center">${tr('Calculé à chaque synchro sur les saisons suivies par LifeLegend.')}</p></section>` : '';
+    <p class="pt-none pt-center">${past.clubs.length ? tr('Calculé à chaque synchro sur toute ta carrière.') : tr('Calculé à chaque synchro sur les saisons suivies par LifeLegend.')}</p></section>` : '';
 
   // ----- Les succès de carrière : une grille, les acquis en couleur -----
   const ach = state.achievements?.unlocked || {};
@@ -9222,11 +9485,12 @@ function renderPantheon(page) {
 
   // ----- Le palmarès : chaque titre avec ses saisons, puis les distinctions individuelles -----
   const titles = {};
+  for (const c of past.clubs) for (const t of c.titles) (titles[t.competition] ||= []).push(`${c.club}, ${pastYears(c)}`);
   for (const x of seasons) for (const t of x.trophies || []) (titles[t.competition] ||= []).push(x.season);
   const aw = state.awards || {};
   const rounds = {};
   for (const r of aw.rounds || []) (rounds[`${r.competition} ${r.season}`] ||= []).push(r);
-  const distinctions = [...Object.entries(aw.seasons || {}).flatMap(([season, x]) => (x.won || []).map((k) => [tr(PT_AWARD[k]), `${x.competition} ${season}`])),
+  const distinctions = [...past.awards.flatMap((a) => a.won.map((k) => [tr(PT_AWARD[k]), `${a.competition} ${a.year}`])), ...Object.entries(aw.seasons || {}).flatMap(([season, x]) => (x.won || []).map((k) => [tr(PT_AWARD[k]), `${x.competition} ${season}`])),
     ...Object.entries(rounds).flatMap(([where, rs]) => [
       ...(rs.some((r) => r.inTeam) ? [[tr('Équipe type de la journée'), `${where} : ${rs.filter((r) => r.inTeam).map((r) => roundLabel(r.round)).join(', ')}`]] : []),
       ...(rs.some((r) => r.best) ? [[tr('Joueur de la journée'), `${where} : ${rs.filter((r) => r.best).map((r) => roundLabel(r.round)).join(', ')}`]] : [])])];
@@ -9304,7 +9568,8 @@ function alList(s = state) {
 const alDone = (s) => alList(s).filter((x) => x.complete).map((x) => x.key);
 const alRetired = () => state?.retirement?.status === 'done';
 // Celui de la carrière n'apprend rien de plus tant qu'il n'y a qu'une saison, sauf à la retraite.
-const alHasCareer = (list) => list.length > 1 || (list.length && alRetired());
+const alPast = () => state?.pastCareer?.clubs || [];
+const alHasCareer = (list) => list.length > 1 || (list.length && (alRetired() || alPast().length));
 function openAlbum(key) { go('pantheon'); view.ptAlbum = key; viewScrollTo(0); render(); }
 
 // Les couleurs du club sur la feuille : le fond, l'encre dessus, et une teinte lisible sur le blanc.
@@ -9325,12 +9590,14 @@ function alPaintAll() {
 }
 
 const alYears = (keys) => { const a = String(keys[0] || '').split('-')[0], b = String(keys.at(-1) || '').split('-').at(-1); return a === b ? a : `${a}-${b}`; };
+// Les années d’un album : celui de la carrière part de ses débuts, même joués sans LifeLegend.
+const alSpan = (a) => alYears(a.since ? [a.since, ...a.seasons] : a.seasons);
 function alCard() {
   const list = alList();
   const tile = (key, title, clubs, line, note) => `<button type="button" class="al-tile" data-alopen="${esc(key)}" data-alclub="${esc(clubs.at(-1))}"><span class="al-tile-c"><b>${esc(title)}</b>${crestHtml(clubs.at(-1))}</span><span class="al-tile-t"><b>${esc(clubs.join(' · '))}</b><small>${esc(line)}</small><em>${esc(note)}</em></span></button>`;
   const line = (x) => `${trn(x.apps, '{n} match', '{n} matchs')} · ${trn(x.goals, '{n} but', '{n} buts')}`;
-  const all = { apps: list.reduce((n, x) => n + x.apps, 0), goals: list.reduce((n, x) => n + x.goals, 0) };
-  const tiles = [...(alHasCareer(list) ? [tile('career', alYears(list.map((x) => x.key).reverse()), [...new Set([...list].reverse().flatMap((x) => x.clubs))].slice(-3), line(all), tr('Toute la carrière'))] : []),
+  const past = alPast(), all = { apps: [...past, ...list].reduce((n, x) => n + x.apps, 0), goals: [...past, ...list].reduce((n, x) => n + x.goals, 0) };
+  const tiles = [...(alHasCareer(list) ? [tile('career', alYears([...past.map(pastYears), ...list.map((x) => x.key).reverse()]), [...new Set([...past.map((c) => c.club), ...[...list].reverse().flatMap((x) => x.clubs)])].slice(-3), line(all), tr('Toute la carrière'))] : []),
     ...list.map((x) => tile(x.key, x.key, x.clubs, line(x), x.complete ? tr('Saison terminée') : tr('Saison en cours')))];
   return `<section class="pt-card" id="pt-album"><h2>${tr('Album')}</h2>${tiles.length ? `<p class="al-lead">${tr('Tes chiffres, tes grands moments, la presse et les supporters, en quelques pages à garder en PDF ou à partager en image.')}</p><div class="al-tiles">${tiles.join('')}</div>` : `<p class="pt-none pt-center">${tr('Ton album commencera à ton premier match.')}</p>`}</section>`;
 }
@@ -9345,12 +9612,12 @@ function alTag(t) {
   return tr(AL_MOMENT[t.kind], { club: t.club || '', n: t.n || '' });
 }
 // Une page intérieure : la bande du club à gauche (le titre, le nom, la saison), le contenu à droite.
-const alInner = (a, title, body, sub = '') => `<aside class="al-band"><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}<div class="al-foot">${crestHtml(a.clubs.at(-1))}<span><b>${esc(a.player)}</b><small>${esc(alYears(a.seasons))}</small></span></div></aside><div class="al-main"><div class="al-fit">${body}</div></div>`;
+const alInner = (a, title, body, sub = '') => `<aside class="al-band"><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}<div class="al-foot">${crestHtml(a.clubs.at(-1))}<span><b>${esc(a.player)}</b><small>${esc(alSpan(a))}</small></span></div></aside><div class="al-main"><div class="al-fit">${body}</div></div>`;
 const alChunk = (list, max) => { const n = Math.ceil(list.length / max), size = Math.ceil(list.length / n); return Array.from({ length: n || 0 }, (_, i) => list.slice(i * size, (i + 1) * size)); };
 
 function alCover(a) {
   const career = a.kind === 'career', photo = profileImg(state.profile?.avatar), club = a.clubs.at(-1);
-  const years = alYears(a.seasons).split('-');
+  const years = alSpan(a).split('-');
   const when = career ? (a.farewell?.on ? tr('Retraité depuis le {date}', { date: alDay(a.farewell.on, true) }) : tr('Carrière en cours, au {date}', { date: alDay(a.to, true) }))
     : a.complete ? tr('Saison terminée') : tr('Saison en cours, au {date}', { date: alDay(a.to, true) });
   const league = career ? '' : a.tables.at(-1)?.league || '';
@@ -9369,7 +9636,7 @@ const alSeasonRow = (r) => [`${crestHtml(r.club)}<span>${esc(r.season)}</span><s
 
 function alFigures(a) {
   const f = a.figures, career = a.kind === 'career';
-  const nums = [[fmtNum(f.apps), tr('Matchs')], [fmtNum(f.goals), tr('Buts')], [fmtNum(f.assists), tr('Passes décisives')], [fmtNum(f.minutes), tr('Minutes')], [Number.isFinite(f.avgRating) ? fmtNote(f.avgRating) : '—', tr('Note moyenne')]];
+  const nums = [[fmtNum(f.apps), tr('Matchs')], [fmtNum(f.goals), tr('Buts')], [fmtNum(f.assists), tr('Passes décisives')], ...(f.minutes != null ? [[fmtNum(f.minutes), tr('Minutes')]] : []), [Number.isFinite(f.avgRating) ? fmtNote(f.avgRating) : '—', tr('Note moyenne')]];
   // Une longue carrière : ses clubs ici, ses saisons sur les pages suivantes.
   const byClub = career && a.rows.length > 7;
   const rows = byClub ? a.clubs.slice(-6).map((c) => [`${crestHtml(c)}<span>${esc(c)}</span>`, ...alStat(sumStats(a.rows.filter((r) => r.club === c).map((r) => r.stats)))]) : career ? a.rows.map(alSeasonRow) : a.rows.map((r) => [`<span>${esc(gzShort(r.competition))}</span>`, ...alStat(r.stats)]);
@@ -10383,6 +10650,8 @@ async function renderSettings(page) {
     rgRow('', tr('Vérification des faits'), rgSwitch('factcheck', settings.factCheck !== false, tr('Vérifier les faits avant de publier chaque édition'), tr('Une 2e requête relit l’édition face à ta sauvegarde (scores, points, classement, minutes, buteurs) et corrige les erreurs avant publication.'))),
     rgRow('', tr('Contenu de base'), rgSwitch('coreonly', settings.coreOnly === true, tr('Contenu de base seulement : toi, ton club et ton championnat'), tr('Sans le football du reste du monde : ni les autres championnats et coupes dans La Transversale, ni les posts sur Kop qui en parlent. Moins de texte à écrire pour l’IA, utile quand le service est chargé.'))),
     rgRow('', tr('Discussions sur Kop'), rgSwitch('tribunethreads', settings.tribuneThreads !== false, tr('Faire discuter les internautes entre eux sur Kop'), tr('Après chaque édition, une requête de plus écrit les échanges sous les posts : réponses entre supporters, désaccords, l’auteur qui réplique.'))),
+    rgRow('', tr('Kop les jours de match'), `<select id="kopmatchday" aria-label="${tr('Kop les jours de match')}">${[['normal', 'Normal'], ['huge', 'Énorme']].map(([v, l]) => `<option value="${v}"${v === (settings.kopMatchday || 'normal') ? ' selected' : ''}>${tr(l)}</option>`).join('')}</select>
+      <p class="fineprint">${tr('Kop suit chaque match de ton club, du onze de départ au vote des supporters. « Énorme » ajoute le compte du club adverse et environ deux fois plus de réactions : l’édition est un peu plus longue à écrire.')}</p>`),
   ])}
     ${panel('look', [
     rgRow('rg-theme', tr('Thème'), `<div class="rg-choices">${[['auto', 'Automatique', 'Comme Windows'], ['light', 'Clair', 'Toujours clair'], ['dark', 'Sombre', 'Toujours sombre']].map(rgTheme).join('')}</div>`),
@@ -10392,6 +10661,9 @@ async function renderSettings(page) {
     rgRow('', tr('Thème sombre'), rgSwatches('dark', colors)),
     rgRow('rg-lang', `${tr('Langue')}${lang() === 'en' ? '' : ' · Language'}`, `<div class="rg-lang"><span class="rg-flag" id="rg-flag" aria-hidden="true">${LANG_FLAGS[lang()] || ''}</span><select id="language" aria-label="${tr('Langue de LifeLegend')}">${LANGS.map(([v, l]) => `<option value="${v}"${v === lang() ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <p class="fineprint">${tr('Une seule langue pour tout : l’interface, et ce que l’IA écrit (articles, posts, mails, conférences de presse). Ce qui est déjà publié reste dans sa langue d’origine.')}</p>`),
+    rgRow('rg-press', tr('Conférence de presse'), `${rgSwitch('presswindow', pressPrefs().on, tr('L’ouvrir dans sa propre fenêtre'), tr('Tu peux la déplacer, l’étirer et la capturer seule dans OBS. LifeLegend retient sa place et sa taille : une pour l’avant-match, une pour l’après-match.'))}
+      <div class="rg-stream-demo"><button class="btn" type="button" data-pressdemo="pre">${tr('Essayer l’avant-match')}</button><button class="btn" type="button" data-pressdemo="post">${tr('Essayer l’après-match')}</button></div>
+      <p class="fineprint">${tr('Un exemple s’ouvre, pour la caler dans tes scènes avant un vrai match : rien n’est enregistré. Dans OBS, ajoute une « Capture de fenêtre » par moment : {pre} et {post}.', { pre: quote(pressTitle(true)), post: quote(pressTitle(false)) })}</p>`),
   ])}
     ${panel('world', [
     rgRow('rg-tone', tr('Le ton du monde'), `<p class="fineprint">${tr('Pas de réglage de ton : la pression médiatique suit la taille de ton club et de son championnat (et l’Europe, la sélection, ta notoriété), et le drame suit l’enjeu du moment (titre, maintien, coupe, fin de mercato, crise).')}</p>`),
@@ -10508,6 +10780,7 @@ async function renderSettings(page) {
       if (r) { pendingSave = r.path; $('#save-path').textContent = r.path; }
     } catch (err) { toast(err.message, true); }
   };
+  page.querySelectorAll('[data-pressdemo]').forEach((b) => { b.onclick = () => openPressDemo(b.dataset.pressdemo); });
   $('#save-settings').onclick = saveSettings;
   $('#rg-copies-btn').onclick = () => openCopies();
   bindSyncInfo();
@@ -10619,6 +10892,7 @@ async function saveSettings() {
     factCheck: $('#factcheck').checked,
     localRelay: $('#localrelay').checked,
     tribuneThreads: $('#tribunethreads').checked,
+    kopMatchday: $('#kopmatchday').value,
     coreOnly: $('#coreonly').checked,
     replays: $('#replays').checked,
     clipsDir: pendingClipsDir ?? settings.clipsDir,
@@ -10630,6 +10904,7 @@ async function saveSettings() {
     lifestylePace: $('#lifestylepace').value,
     paperName: cleanPaper($('#papername').value),
     ...(STREAMER ? { streamer: $('#streamer').checked, streamerPort: Math.min(65535, Math.max(1024, Number($('#streamerport').value) || 4891)) } : {}),
+    pressWindow: { on: $('#presswindow').checked },
     updateNotify: $('#updatenotify')?.checked ?? settings.updateNotify !== false,
   };
   const key = $('#apikey').value.trim();

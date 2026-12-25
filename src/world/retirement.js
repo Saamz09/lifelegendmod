@@ -16,6 +16,7 @@
 const { clubStatusOf } = require('./clubStatus');
 const { dreamFacts } = require('./licence');
 const { careerFacts } = require('./seasons');
+const { seasonsIn, yearsLabel } = require('./pastCareer');
 const { retirementTexts } = require('./retirementTexts');
 const { lifeFacts } = require('./lifestyle');
 
@@ -55,6 +56,13 @@ function comeBack(state) {
 function clubRoute(state) {
   const seasons = Object.values(state.seasons || {}).sort((a, b) => String(a.season).localeCompare(String(b.season)));
   const route = new Map();
+  // Ses clubs d'avant LifeLegend (relevé de la sauvegarde) : les années, sans détail par saison.
+  for (const c of state.pastCareer?.clubs || []) {
+    const r = route.get(c.club) || { club: c.club, seasons: 0, apps: 0, goals: 0, assists: 0, trophies: [], from: String(c.from), to: String(c.until) };
+    r.seasons += seasonsIn(c); r.apps += c.apps; r.goals += c.goals; r.assists += c.assists; r.to = String(c.until);
+    r.trophies.push(...c.titles.map((t) => `${t.competition} (${yearsLabel(c)})`));
+    route.set(c.club, r);
+  }
   for (const s of seasons) {
     const r = route.get(s.club) || { club: s.club, seasons: 0, apps: 0, goals: 0, assists: 0, trophies: [], from: s.season, to: s.season };
     if ((s.stats?.apps || 0) >= MIN_APPS) r.seasons++;

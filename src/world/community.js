@@ -71,11 +71,16 @@ function migrateCommunity(state, opts) {
   return true;
 }
 
-// Le fil garde ses 400 derniers posts ; les posts longs de la communauté restent tous (comme les billets du blog).
-function capFeed(feed, max = 400) {
-  let drop = feed.length - max;
-  if (drop <= 0) return feed;
-  return feed.filter((p) => (drop > 0 && !p.billet ? (drop--, false) : true));
+// Le fil garde ses 400 derniers posts ; les posts longs de la communauté restent tous (comme les billets du blog). Les
+// posts écrits pendant un match (src/world/liveMatch.js) ne prennent la place de personne : ceux des cinq derniers matchs
+// restent, les autres partent, sauf ceux qu'il a aimés, partagés ou commentés.
+function capFeed(feed, max = 400, matches = 5) {
+  const kept = new Set([...new Set(feed.filter((p) => p.live).map((p) => p.live.m))].slice(-matches));
+  const mine = (p) => p.likedByMe || p.repostedByMe || (p.replies || []).some((r) => r.author?.isMe || r.likedByMe);
+  const list = feed.some((p) => p.live && !kept.has(p.live.m)) ? feed.filter((p) => !p.live || kept.has(p.live.m) || mine(p)) : feed;
+  let drop = list.filter((p) => !p.live).length - max;
+  if (drop <= 0) return list;
+  return list.filter((p) => (drop > 0 && !p.billet && !p.live ? (drop--, false) : true));
 }
 
 module.exports = { COMMUNITY_REV, longPostDue, adminAuthor, communityOf, billetPosts, insertByTime, migrateCommunity, capFeed };

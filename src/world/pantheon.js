@@ -1,4 +1,5 @@
 'use strict';
+const { pastAt } = require('./pastCareer');
 // Panthéon, l'encyclopédie de ce monde : la page du joueur. Le code tient l'infobox, le parcours, les statistiques et
 // le palmarès à partir de la sauvegarde et des saisons archivées ; la biographie avance par chapitres, que l'édition
 // écrit seulement quand la carrière connaît un vrai événement (aucune requête de plus à l'IA).
@@ -38,8 +39,9 @@ function pantheonEvents({ state, before, snapshot, changes, seasonNews = {}, sea
   const club = snapshot.club.name;
   const was = clubTotals(before)[club] || { apps: 0, goals: 0 };
   const now = clubTotals(Object.values(state.seasons || {}))[club] || { apps: 0, goals: 0 };
-  if (!was.apps && now.apps) events.push({ kind: 'first_match', club });
-  if (!was.goals && now.goals) events.push({ kind: 'first_goal', club });
+  const past = pastAt(state, club); // arrivé avant LifeLegend : ni son premier match, ni son premier but là-bas
+  if (!was.apps && !past.apps && now.apps) events.push({ kind: 'first_match', club });
+  if (!was.goals && !past.goals && now.goals) events.push({ kind: 'first_goal', club });
   if (changes.transfer) events.push({ kind: 'transfer', from: changes.transfer.from, to: changes.transfer.to });
   if (changes.contractSigned) events.push({ kind: 'contract_extension', club: changes.contractSigned.club, until: changes.contractSigned.until });
   if (changes.callUp?.first) events.push({ kind: 'first_call_up', team: changes.callUp.team });

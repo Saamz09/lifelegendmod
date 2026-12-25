@@ -594,6 +594,9 @@ function trackedTotal(state, d) {
     if (d.for === 'nation') continue;
     if (d.for === 'career' || sameClub(s.club, d.club)) n += s.stats?.[k] || 0;
   }
+  // Ses années d'avant LifeLegend comptent dans ses totaux (relevé de la sauvegarde, src/world/pastCareer.js).
+  if (d.for === 'nation') n += state.pastCareer?.national?.[k] || 0;
+  else for (const c of state.pastCareer?.clubs || []) if (d.for === 'career' || sameClub(c.club, d.club)) n += c[k] || 0;
   // En sélection : une saison compte une fois, même s'il a changé de club en cours de saison (deux fiches de saison).
   if (d.for === 'nation') {
     const best = new Map();

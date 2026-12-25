@@ -1,5 +1,6 @@
 'use strict';
 const { winnerOf, scoreLabel } = require('./matchResult');
+const { WORDS: CUP_WORDS } = require('./cupRound');
 // La Transversale suit le joueur et son club, et aussi les compétitions où ils jouent. Ce que racontent le classement,
 // la dernière journée et les coupes est calculé ici d'après la sauvegarde : les articles sur le reste du championnat
 // partent de chiffres exacts, et le sujet de chacun est décidé par le code, sans requête de plus.
@@ -76,8 +77,10 @@ function competitionStories(s) {
       competition: c.name,
       last_played: c.results.at(-1)?.date || null,
       ties_played: c.results.length,
+      last_round: CUP_WORDS[c.cupStage] || null,
       next_date: c.next[0]?.date || null,
       ties_to_come: c.next.length,
+      next_round: CUP_WORDS[c.cupNext] || null,
       his_club_in_next: c.next.some((m) => m.homeRef === s.club.ref || m.awayRef === s.club.ref),
     }));
   }
@@ -102,11 +105,11 @@ function tourAngle(s, press, stories) {
     subject: `round ${stories.next_round.round} of ${league} ahead, ground by ground: the matches that matter away from his club, the top of the table and the bottom of it (FACTS.league_next_round, FACTS.competition_stories.next_round, league_table)`,
   };
   if (press.after) {
-    if (fresh) return { competition: fresh.competition, subject: `around the grounds of ${fresh.competition}: the latest ties (FACTS.competitions, last_results), ${AROUND}; who goes through and the surprises` };
+    if (fresh) return { competition: fresh.competition, subject: `around the grounds of ${fresh.competition}: the latest ties${fresh.last_round ? `, ${fresh.last_round}` : ''} (FACTS.competitions, last_results), ${AROUND}; who goes through and the surprises` };
     return pastRound() || comingRound() || null;
   }
   const cup = press.before && cups.find((c) => c.competition === press.before.competition && c.ties_to_come);
-  if (cup) return { competition: cup.competition, subject: `the coming ties of ${cup.competition}, ground by ground (FACTS.competitions, next): the matches to watch away from his club` };
+  if (cup) return { competition: cup.competition, subject: `the coming ties of ${cup.competition}${cup.next_round ? `, ${cup.next_round}` : ''}, ground by ground (FACTS.competitions, next): the matches to watch away from his club` };
   return comingRound() || pastRound() || null;
 }
 

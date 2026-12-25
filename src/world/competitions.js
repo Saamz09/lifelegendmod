@@ -13,8 +13,14 @@ const { winnerOf, scoreLabel } = require('./matchResult');
 const slugHandle = (name) => String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
 
 // Nom d'une compétition : les phases d'une même compétition (groupes, tours, apertura/clausura) partagent un compte.
+// « I » et « II » ne sont des phases que pour le championnat colombien (ses numéros dans le jeu, ou un nom connu sans le
+// chiffre) : ailleurs, ce sont deux divisions (« NB I » et « NB II », en Hongrie).
+const HALVES = new Set([160, 161, 168, 169]);
 function compName(id, gameName) {
-  return DATA.names[String(id)] || String(gameName || '').replace(/™/g, '').replace(/\s+(I|II|Playoffs?)$/i, '').replace(/\s+(I|II|Playoffs?)$/i, '').replace(/\s+(First|Second) Round$/i, '').replace(/\s+20\d\d$/, '').replace(/\s{2,}/g, ' ').trim();
+  if (DATA.names[String(id)]) return DATA.names[String(id)];
+  const name = String(gameName || '').replace(/™/g, '').replace(/\s+Playoffs?$/i, '');
+  const whole = name.replace(/\s+(I|II)$/i, '');
+  return (HALVES.has(id) || DATA.accounts[whole] ? whole : name).replace(/\s+(First|Second) Round$/i, '').replace(/\s+20\d\d$/, '').replace(/\s{2,}/g, ' ').trim();
 }
 
 // Championnat joué en deux moitiés (Football Life : « MLS First Round » puis « MLS Second Round », les mêmes clubs) :

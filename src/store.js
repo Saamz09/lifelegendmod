@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { upgradeLicence } = require('./world/licence');
+const { cleanPressPrefs } = require('./pressWindow');
 
 const DEFAULT_SETTINGS = {
   savePath: '',
@@ -11,6 +12,7 @@ const DEFAULT_SETTINGS = {
   autoSync: false,   // synchroniser dès que le jeu réécrit la sauvegarde
   factCheck: true,   // relire chaque édition face aux faits avant publication (2e requête)
   tribuneThreads: true, // faire discuter les internautes sous les posts après chaque édition (requête de plus)
+  kopMatchday: 'normal', // Kop les jours de match : normal, ou huge (le club adverse et plus de réactions)
   coreOnly: false,  // contenu de base seulement : lui, son club, son championnat ; sans le football du reste du monde
   transversaleBrief: false, // « Le brief du matin » de La Transversale dans Mails à chaque édition (abonnement sur le site, sans IA)
   replays: true,     // publier les ralentis sauvegardés dans le jeu
@@ -28,6 +30,7 @@ const DEFAULT_SETTINGS = {
   lifestylePace: 'normal', // rythme des événements de LifeStyle : rare, normal, intense
   streamer: false,   // mode streamer : des sources OBS servies sur cet ordinateur seulement (src/stream.js)
   streamerPort: 4891,
+  pressWindow: {},   // la conférence dans sa propre fenêtre : ouverte ainsi ou non, sa place, son texte, son fond (src/pressWindow.js)
   theme: 'auto',
   updateNotify: true, // à l'ouverture, prévenir quand une nouvelle version est publiée sur GitHub (décochable)
   updateSkip: '',    // version pour laquelle il a demandé à ne plus être prévenu
@@ -110,6 +113,7 @@ class Store {
   saveSettings(update) {
     const cur = this.getSettings();
     const next = { ...cur, ...update, keys: { ...cur.keys } };
+    if (update.pressWindow) next.pressWindow = { ...cur.pressWindow, ...cleanPressPrefs(update.pressWindow) };
     delete next.apiKey;
     delete next.savedKeys;
     if (update.apiKey) {

@@ -44,6 +44,7 @@ function expectedKeys() {
   add(t('RG_TABS').map((x) => x[2]).filter(Boolean));
   // Influence : ses onglets et l'onglet Tactique (consignes, curseurs, styles prêts, instructions avancées).
   add(t('IB_TABS').map((x) => x[1]));
+  add(t('PRESS_SIZES').map((x) => x[1]));
   add(t('IB_SET').flatMap((x) => x[1]));
   add(t('IB_SLIDERS').flatMap((x) => x.slice(0, 2)));
   add(t('IB_PRESETS').flatMap((x) => [x[0], ...x[1]]));

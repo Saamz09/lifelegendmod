@@ -4,7 +4,8 @@
 // résumé de l'ancienne carrière (state.heir) : la presse, Kop et Panthéon en parlent, et son club de cœur (celui où
 // l'ancien a joué le plus) compte à part.
 
-const { totals } = require('./seasons');
+const { careerTotals } = require('./seasons');
+const { yearsLabel } = require('./pastCareer');
 const { HONOUR_EN } = require('./retirement');
 const { lifeLegacy } = require('./lifestyle');
 
@@ -14,8 +15,9 @@ const RELATIONS = ['son', 'protege'];
 function heirSummary(old) {
   if (!old?.snapshot) return null;
   const seasons = Object.values(old.seasons || {}).sort((a, b) => String(a.season).localeCompare(String(b.season)));
-  const tot = totals(seasons);
+  const tot = careerTotals(old), past = old.pastCareer?.clubs || [];
   const byClub = new Map();
+  for (const c of past) byClub.set(c.club, (byClub.get(c.club) || 0) + c.apps);
   for (const x of seasons) byClub.set(x.club, (byClub.get(x.club) || 0) + (x.stats?.apps || 0));
   const heartClub = [...byClub].sort((a, b) => b[1] - a[1])[0]?.[0] || old.snapshot.club?.name || null;
   return {
@@ -23,10 +25,10 @@ function heirSummary(old) {
     name: old.snapshot.player?.name || old.profile?.displayName || null,
     handle: old.profile?.handle || null,
     nationalTeam: old.snapshot.player?.nationality || null,
-    clubs: [...new Set(seasons.map((x) => x.club))],
+    clubs: [...new Set([...past, ...seasons].map((x) => x.club))],
     heartClub,
     seasons: tot.seasons, apps: tot.apps, goals: tot.goals, assists: tot.assists,
-    trophies: seasons.flatMap((x) => (x.trophies || []).map((t) => `${t.competition} ${x.season}`)).slice(0, 12),
+    trophies: [...past.flatMap((c) => c.titles.map((t) => `${t.competition} (${yearsLabel(c)})`)), ...seasons.flatMap((x) => (x.trophies || []).map((t) => `${t.competition} ${x.season}`))].slice(0, 12),
     lastSeason: seasons.at(-1)?.season || old.snapshot.season || null,
     tier: old.careerScore?.tier || null,
     legendOf: old.clubStatus?.status === 'legend' ? old.clubStatus.club : null,

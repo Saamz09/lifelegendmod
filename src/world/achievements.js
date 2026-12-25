@@ -4,7 +4,8 @@
 // state.achievements, montrés dans Panthéon (une grille), et chaque nouveau succès est annoncé sur Kop par le compte
 // de stats Scoreline, écrit par le code dans sa langue (src/world/achievementTexts.js).
 
-const { totals } = require('./seasons');
+const { careerTotals } = require('./seasons');
+const { hasPast } = require('./pastCareer');
 
 // [identifiant, famille, palier]
 const ACHIEVEMENTS = [
@@ -32,10 +33,19 @@ function earned(state, s) {
   const seasons = Object.values(state.seasons || {});
   const games = seasons.flatMap((x) => (x.log || []).filter((m) => m.minutes > 0).map((m) => ({ ...m, club: x.club }))).sort(byDate);
   const first = (pred) => games.find(pred);
-  const tot = totals(seasons);
+  const tot = careerTotals(state);
+  // Avant LifeLegend (src/world/pastCareer.js) : acquis, sans match ni date à donner.
+  const past = state.pastCareer, done = (id) => put(id);
+  if (past?.totals.goals) done('first_goal');
+  if (past?.totals.assists) done('first_assist');
+  if (past?.totals.trophies) done('first_trophy');
+  if (past?.clubs.some((c) => c.titles.some((t) => t.kind === 'league'))) done('league_title');
+  if (past?.awards.some((a) => a.kind === 'league')) done('season_award');
+  if (past?.national) { done('first_cap'); if (past.national.goals) done('nt_goal'); }
   // Le match où un total de carrière a franchi un seuil (sinon la date du jour : carrière suivie en cours de route).
   const crossing = (key, n) => {
-    let sum = 0;
+    let sum = past?.totals[key] || 0;
+    if (sum >= n) return null;
     for (const m of games) { sum += key === 'apps' ? 1 : m[key] || 0; if (sum >= n) return m; }
     return null;
   };
@@ -76,9 +86,11 @@ function earned(state, s) {
 // À chaque synchro : retient les hommes du match, puis les succès acquis. Rend les nouveaux succès à annoncer (aucun la
 // première fois, ni la première synchro de cette version : ce qui était déjà acquis est rangé sans bruit).
 function achievementsTick(state, s, { firstSync = false } = {}) {
-  const quiet = firstSync || !state.achievements;
+  // Ses années d'avant LifeLegend, lues pour la première fois : ses succès d'alors ne sont pas des nouvelles non plus.
+  const quiet = firstSync || !state.achievements || (hasPast(state.pastCareer) && !state.achievements.past);
   const a = (state.achievements ||= { unlocked: {}, motm: [] });
   const me = s.player?.name;
+  if (state.pastCareer) a.past = true;
   for (const f of s.fixtures || []) {
     if (!f.played || !me || f.motm?.name !== me || a.motm.some((x) => x.id === f.id)) continue;
     a.motm.push({ id: f.id, date: f.date, opponent: f.venue === 'domicile' ? f.away : f.home });

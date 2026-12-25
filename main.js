@@ -1,11 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, Notification, nativeImage, nativeTheme, net, clipboard, ClipboardItem } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, Notification, nativeImage, nativeTheme, net, clipboard, ClipboardItem, screen } = require('electron');
 const { tr, trError } = require('./src/i18n');
 const fs = require('fs');
 const path = require('path');
 const { Store } = require('./src/store');
 const { applyStream, stopStream, streamUpdate, streamStatus } = require('./src/stream');
+const { pressBounds, MIN } = require('./src/pressWindow');
 const STREAMER = false; // mode streamer en pause : voir lifelegend/app.js
 const { peekSave } = require('./src/save/blReader');
 const { setSaveKeys } = require('./src/save/pesCrypt');
@@ -56,10 +57,16 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'lifelegend', 'index.html'));
   // Les liens s'ouvrent dans le vrai navigateur, jamais dans l'appli.
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    const press = url === 'about:blank' && PRESS_FRAME.exec(frameName);
+    if (press) return { action: 'allow', overrideBrowserWindowOptions: pressWindowOptions(press[1]) };
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  win.webContents.on('did-create-window', (child, { frameName }) => { const press = PRESS_FRAME.exec(frameName); if (press) followPressWindow(child, press[1], Number(press[2])); });
+  // La page rechargée ou fermée ne peut plus la remplir : elle part avec elle.
+  win.webContents.on('did-navigate', () => pressWin?.destroy());
+  win.on('closed', () => pressWin?.destroy());
   // Le moteur de la page s'est arrêté (mémoire, pilote graphique) : la fenêtre resterait vide. On la recharge, une fois par
   // minute au plus.
   let reloadedAt = 0;
@@ -72,6 +79,47 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('file:')) { e.preventDefault(); shell.openExternal(url); }
+  });
+}
+
+// La conférence de presse dans sa propre fenêtre (src/pressWindow.js) : l'interface la remplit ; ici, sa place et sa taille.
+// Un nom par moment, dans sa langue, que l'interface pose (pressTitle) : OBS les distingue et les retrouve par lui.
+const PRESS_TITLE = 'LifeLegend · ';
+const PRESS_FRAME = /^ll-press-(pre|post)-(\d+)$/; // le moment, puis le numéro que l'interface lui donne
+let pressWin = null;
+function pressWindowOptions(kind) {
+  const main = screen.getPrimaryDisplay();
+  const displays = [main, ...screen.getAllDisplays().filter((d) => d.id !== main.id)];
+  return {
+    ...pressBounds(store.getSettings().pressWindow, kind, displays), useContentSize: true, minWidth: MIN.width, minHeight: MIN.height,
+    title: `${PRESS_TITLE}${kind === 'pre' ? 'Conférence d’avant-match' : 'Interview d’après-match'}`, icon: path.join(__dirname, 'assets', 'icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#0c0c0d' : '#ffffff', autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  };
+}
+function followPressWindow(child, kind, id) {
+  pressWin = child;
+  // OBS la capture même cachée derrière une autre fenêtre : elle continue à se dessiner.
+  child.webContents.setBackgroundThrottling(false);
+  child.setMenu(null);
+  child.on('page-title-updated', (e, title) => { if (!title.startsWith(PRESS_TITLE)) e.preventDefault(); });
+  child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  child.webContents.on('will-navigate', (e) => e.preventDefault());
+  let timer = null;
+  const keep = () => {
+    clearTimeout(timer);
+    timer = null;
+    if (child.isDestroyed() || child.isMinimized() || child.isMaximized() || child.isFullScreen()) return;
+    const [x, y] = child.getPosition(), [width, height] = child.getContentSize();
+    try { store.saveSettings({ pressWindow: { [kind]: { x, y, width, height } } }); } catch (err) { logError('fenêtre de la conférence', err); }
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(keep, 600); };
+  child.on('move', later);
+  child.on('resize', later);
+  child.on('close', () => { if (timer) keep(); });
+  child.on('closed', () => {
+    clearTimeout(timer);
+    if (pressWin === child) pressWin = null;
+    if (win && !win.isDestroyed()) win.webContents.send('press:closed', id);
   });
 }
 
@@ -346,6 +394,15 @@ app.whenReady().then(() => {
   applyStream({ on: STREAMER && store.getSettings().streamer, port: store.getSettings().streamerPort });
   handle('stream:update', (s) => streamUpdate(s));
   handle('stream:status', () => streamStatus());
+  handle('press:prefs', (u) => store.saveSettings({ pressWindow: u || {} }));
+  // Une taille prête, en pixels de l'écran (ceux d'OBS), quel que soit l'agrandissement de Windows.
+  handle('press:size', (s) => {
+    if (!pressWin || !Number.isFinite(s?.width) || !Number.isFinite(s?.height)) return false;
+    const { scaleFactor } = screen.getDisplayMatching(pressWin.getBounds());
+    if (pressWin.isMaximized()) pressWin.unmaximize();
+    pressWin.setContentSize(Math.max(MIN.width, Math.round(s.width / scaleFactor)), Math.max(MIN.height, Math.round(s.height / scaleFactor)));
+    return true;
+  });
   loadSaveKeys();
   handle('saves:detect', () => detectSaves());
   handle('keys:count', () => loadSaveKeys());

@@ -10,6 +10,7 @@ const { matchesOf, compAccount, realTeam, leagueLike, currentPhase } = require('
 const COMP_DATA = require('../data/competitionAccounts.json');
 const { battleFromCareer } = require('./positionBattle');
 const { winnerOf, scoreLabel } = require('./matchResult');
+const { cupRounds, cupRuns } = require('./cupRound');
 
 // Identifiants des grands championnats (les noms varient selon le patch et la langue du jeu) :
 // Angleterre, Italie, Espagne, France, Allemagne, Pays-Bas, Portugal.
@@ -74,14 +75,16 @@ function manOfTheMatch(m, nameOf) {
 }
 
 function compactMatch(m, ctx = {}) {
-  const { clubRef, playerId, nameOf = () => null } = ctx;
+  const { clubRef, playerId, nameOf = () => null, rounds } = ctx;
+  const cup = rounds?.get(m); // un match de coupe : son tour, pas un numéro de journée (src/world/cupRound.js)
   const out = {
     id: matchId(m),
     date: m.date,
     hour: Number.isInteger(m.hour) && m.hour >= 0 && m.hour <= 23 ? m.hour : null, // heure pas encore fixée (phases finales) : valeur invalide
     competition: m.competition,
     competitionId: m.competitionId,
-    round: m.round + 1,
+    round: cup ? null : m.round + 1,
+    ...(cup ? { cupRound: { key: cup.key, ...(cup.leg ? { leg: cup.leg } : {}) } } : {}),
     home: m.home.name,
     away: m.away.name,
     homeRef: m.home.ref,
@@ -160,7 +163,9 @@ const byKickoff = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.hou
 
 // Rend [{ id, name, mine, main, kind: 'league'|'cup', stage, results, nextStage, next, table, teams }] :
 // son championnat, ses autres compétitions (coupes, Europe), puis les grandes compétitions dans l'ordre de HUB_BIG.
-function competitionsHub(career, { clubRef, leagueId, today }) {
+function competitionsHub(career, { clubRef, leagueId, today, rounds }) {
+  // Le tour commun à ces matchs de coupe, sinon null.
+  const roundKey = (ms) => { const keys = new Set(ms.map((m) => rounds?.get(m)?.key || null)); return keys.size === 1 ? [...keys][0] : null; };
   const mineIds = new Set(career.matches.filter((m) => m.home.ref === clubRef || m.away.ref === clubRef).map((m) => m.competitionId));
   // Les phases d'une même compétition (groupes, tours, apertura/clausura) ont chacune leur numéro : on les regroupe par nom.
   const groups = new Map();
@@ -187,7 +192,7 @@ function competitionsHub(career, { clubRef, leagueId, today }) {
     const table = league ? leagueTable(career.matches, id) : [];
     // Pas de vieux résultats (une coupe finie il y a des mois) ni d'affiches lointaines.
     const played = ms.filter((m) => m.played && m.date <= today && m.date > addDays(today, -30));
-    const upcoming = ms.filter((m) => !m.played && m.date >= today && m.date <= addDays(today, 45));
+    const upcoming = ms.filter((m) => !m.played && m.home.name && m.away.name && m.date >= today && m.date <= addDays(today, 45));
     let results, next, stage = null, nextStage = null;
     if (league) {
       const last = played.length ? Math.max(...played.map((m) => m.round)) : null;
@@ -206,6 +211,7 @@ function competitionsHub(career, { clubRef, leagueId, today }) {
     out.push({
       id, name: id === leagueId ? career.competitions.get(id) || acc.name : acc.name, mine, main: id === leagueId, kind: league ? 'league' : 'cup',
       stage, results: results.map(liteMatch).sort(byKickoff), nextStage, next: next.map(liteMatch).sort(byKickoff),
+      ...(league ? {} : { cupStage: roundKey(results), cupNext: roundKey(next) }),
       table: league ? table.slice(0, mine ? table.length : 6).map((r) => ({ pos: r.pos, team: r.team, ref: r.ref, p: r.p, gd: r.gf - r.ga, pts: r.pts, mine: r.ref === clubRef })) : null,
       teams: table.length, rank: mine ? (id === leagueId ? -2 : -1) : bigRank,
     });
@@ -230,6 +236,7 @@ function shirtOf(career, clubRef, playerId) {
 const NOT_A_DREAM = /^(4\+4|match amical|match d.entra[iî]nement|match de gala|international friendly|training match|gala match|regular season|first phase|top six|bottom six)\b|\b(round|play-?offs?|playoffs group [a-z])$/i;
 const SEASON_PART = /\s+(regular season|reg\. season)$/i;
 const compKey = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const recordOf = (career) => { const r = career.player.record; if (!r) return null; const kind = (x) => ({ ...x, kind: leagueLike(career.matches, x.id) ? 'league' : 'cup' }); return { ...r, clubs: r.clubs.map((c) => ({ ...c, titles: c.titles.map(kind) })), awards: r.awards.map(kind) }; };
 function competitionNames(career) {
   const out = new Map();
   for (const raw of career.competitions.values()) {
@@ -243,7 +250,8 @@ function competitionNames(career) {
 function buildSnapshot(career, names = null) {
   const { matches, club, player } = career;
   const nameOf = (id) => (id === player.id ? player.name : (names?.has(id) ? prettyName(names.get(id)) : null));
-  const ctx = { clubRef: club.ref, playerId: player.id, nameOf };
+  const rounds = cupRounds(matches);
+  const ctx = { clubRef: club.ref, playerId: player.id, nameOf, rounds };
   const clubMatches = matches.filter((m) => m.home.ref === club.ref || m.away.ref === club.ref);
 
   // Championnat principal : la compétition où le club joue le plus de matchs. Apertura et Clausura (deux championnats
@@ -294,6 +302,7 @@ function buildSnapshot(career, names = null) {
     const homeIds = new Set(evMatch.homeLineup.map((e) => e.playerId));
     const goals = ev.goals.map((g) => ({
       minute: g.minute,
+      period: g.period, // 0 et 1 : les deux mi-temps ; 2 et 3 : la prolongation (45+3 n'est pas 48, voir matchFilm.js)
       side: homeIds.has(g.scorerId) ? 'home' : 'away',
       team: homeIds.has(g.scorerId) ? evMatch.home.name : evMatch.away.name,
       scorer: nameOf(g.scorerId),
@@ -305,7 +314,8 @@ function buildSnapshot(career, names = null) {
     if (f) f.goalTimeline = goals;
   }
   const played = fixtures.filter((f) => f.played);
-  const next = fixtures.find((f) => !f.played) || null;
+  // Un tour de coupe à venir peut avoir un adversaire pas encore connu : ce n'est pas « le prochain match » à annoncer.
+  const next = fixtures.find((f) => !f.played && f.home && f.away) || null;
   if (next) next.odds = odds(table, next.homeRef, next.awayRef);
 
   // Statistiques de la saison, totales et par compétition.
@@ -328,7 +338,7 @@ function buildSnapshot(career, names = null) {
   const nt = career.nationalTeam;
   if (nt) {
     const today = gameDay(career, played) || '';
-    const ntFixtures = matches.filter((m) => m.home.ref === nt.ref || m.away.ref === nt.ref).map((m) => compactMatch(m, { clubRef: nt.ref, playerId: player.id, nameOf }));
+    const ntFixtures = matches.filter((m) => m.home.ref === nt.ref || m.away.ref === nt.ref).map((m) => compactMatch(m, { clubRef: nt.ref, playerId: player.id, nameOf, rounds }));
     const ntStats = blank();
     for (const f of ntFixtures) {
       if (!f.played || !f.me) continue;
@@ -361,8 +371,9 @@ function buildSnapshot(career, names = null) {
       stats: ntStats,
       last: ntPlayed[ntPlayed.length - 1] || null,
       // Un match passé jamais joué (annulé par le calendrier du jeu) n'est pas « le prochain ».
-      next: ntFixtures.find((f) => !f.played && f.date >= today) || null,
+      next: ntFixtures.find((f) => !f.played && f.home && f.away && f.date >= today) || null,
       trophies: ntTrophies,
+      cupRuns: cupRuns(matches, rounds, nt.ref),
     };
   }
 
@@ -422,7 +433,7 @@ function buildSnapshot(career, names = null) {
     competitionNames: competitionNames(career),
     gameDate: gameDay(career, played),
     season: seasonLabel(seasonMatches),
-    player: { id: player.id, name: player.name, nationality: player.nationality, contractUntil: player.contractUntil || null, salary: player.salary || null, history: player.history || null, offers: player.offers || [], interests: player.interests || [], profile: player.profile || null, training: player.training || null, positionPrefs: player.positionPrefs || null, careerStart: player.careerStart || null, shirt: shirtOf(career, club.ref, player.id) },
+    player: { id: player.id, name: player.name, nationality: player.nationality, contractUntil: player.contractUntil || null, salary: player.salary || null, history: player.history || null, record: recordOf(career), offers: player.offers || [], interests: player.interests || [], profile: player.profile || null, training: player.training || null, positionPrefs: player.positionPrefs || null, careerStart: player.careerStart || null, shirt: shirtOf(career, club.ref, player.id) },
     club: { ref: club.ref, name: club.name, short: club.short, stadium: club.stadium, coach: club.coach },
     league: { id: leagueId, name: career.competitions.get(leagueId) || career.save.league || null },
     stats,
@@ -454,7 +465,8 @@ function buildSnapshot(career, names = null) {
     roundResults,
     nextRound,
     otherLeagues,
-    competitions: competitionsHub(career, { clubRef: club.ref, leagueId, today: gameDay(career, played) || '' }),
+    competitions: competitionsHub(career, { clubRef: club.ref, leagueId, today: gameDay(career, played) || '', rounds }),
+    cupRuns: cupRuns(matches, rounds, club.ref), // où en est son club dans chaque coupe
     nationalTeam,
     windows: career.transferWindows || [],
     coaches: {
@@ -576,4 +588,4 @@ function diffSnapshots(prev, cur) {
 // (fréquent avec la sauvegarde automatique du jeu) ne déclenche pas d'appel à l'IA.
 const hasNews = (c) => Boolean(c.firstSync || c.transfer || c.newSeason || c.newResults.length > 0 || c.matchday || c.contractSigned || c.injury || c.newTeamRole || c.skillLearned || c.ntResults.length > 0 || c.callUp || c.ntMatchday || c.window?.event === 'close' || c.plannedMove || c.seasonComplete);
 
-module.exports = { competitionNames, buildSnapshot, diffSnapshots, hasNews, ratingFromRaw, ratingWord, sameMatch, gameDay };
+module.exports = { competitionNames, buildSnapshot, diffSnapshots, hasNews, ratingFromRaw, ratingWord, sameMatch, matchId, gameDay };

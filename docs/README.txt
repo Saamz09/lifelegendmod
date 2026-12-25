@@ -1,4 +1,4 @@
-LifeLegend 1.4.5 — how to use
+LifeLegend 1.4.6 — how to use
 ====================================
 
 LifeLegend reads your SP Football Life 2027 Become a Legend save and builds a world that reacts to every match: a national
@@ -16,6 +16,16 @@ Life, any club, competition or player.
 
 NEW IN THIS VERSION
 -------------------
+- Match timeline: in Scoreline, the timeline of each match of your club; on Kop, your club posts the match live, and
+  "Relive the match" shows it all in order. Sync after every match: the game only keeps the goal minutes of the last one.
+- The right cup round: LifeLegend reads the real round from your save. Before, the AI could announce a club in the
+  semi-final when it was through to the final.
+- Your career before LifeLegend: your former clubs, your matches, goals and assists for each club, your titles and your
+  national team (Panthéon and Career file).
+- The press conference can open in its own window, handy for OBS (Settings › Appearance).
+
+SINCE 1.4.5
+-----------
 - Everyone has an opinion of you (Career file › Their opinion): your coach, your teammates, your rival and your fans
   remember your real matches, and talk to you accordingly.
 - An album of each season, then of your whole career (Panthéon › Album), to save as a PDF or share as an image.
@@ -64,7 +74,7 @@ WHAT YOU NEED
 
 INSTALL
 -------
-1. Unzip the LifeLegend-1.4.5-win-x64 folder anywhere (Documents, Desktop, a USB stick…), but not in "Program Files".
+1. Unzip the LifeLegend-1.4.6-win-x64 folder anywhere (Documents, Desktop, a USB stick…), but not in "Program Files".
    Nothing is installed in Windows.
 2. Run LifeLegend.exe.
 3. Windows may show "Windows protected your PC": LifeLegend is not digitally signed. Click "More info", then
@@ -96,6 +106,7 @@ AFTER THAT
 - Automatic sync (Settings › Save file): LifeLegend syncs as soon as the game saves. Turn on the game's autosave too.
 - On Kop you can post whenever you like: replies arrive straight away.
 - Before and after some matches, the journalists wait for you at a press conference: a window opens on La Transversale.
+  To have it apart (for OBS, for example): Settings › Appearance › Press conference.
 - What you ask your coach or your club goes through Influence; their answers arrive in Mails.
 
 
@@ -111,9 +122,8 @@ YOUR SAVE AND YOUR DATA
     a transfer agreed by your club (experimental);
   - with the option "Offer redirection" (experimental, off by default): a real offer received in the game, moved to
     another club's name by your agent.
-- A save enlarged by game mods (FL Mod Studio, GigaPack…) is read normally. The only things LifeLegend writes to it are
-  the tactic, the suspension, training points and rest; never the formation, transfers or offers, even with these
-  options on.
+- A save enlarged by game mods (FL Mod Studio, GigaPack…) is read normally. LifeLegend writes the same
+  things to it as to a normal save, except offer redirects, even with that option on.
 - Your settings and careers are in %APPDATA%\LiveTweet\data (paste this path into File Explorer).
 - Your AI key is encrypted with your Windows account and only sent to the chosen provider. Your save key stays on this
   PC and is never sent anywhere.
@@ -135,7 +145,7 @@ stay: they are kept in %APPDATA%\LiveTweet, not in the LifeLegend folder.
 
 UNINSTALL
 ---------
-Delete the LifeLegend-1.4.5-win-x64 folder and, to erase your careers, the %APPDATA%\LiveTweet folder.
+Delete the LifeLegend-1.4.6-win-x64 folder and, to erase your careers, the %APPDATA%\LiveTweet folder.
 
 
 IF SOMETHING GOES WRONG

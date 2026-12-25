@@ -4,6 +4,7 @@
 // chaque nouveau statut, l'édition en parle (CHANGES.club_status) et Panthéon lui consacre une ligne.
 
 const { trackedFromStart } = require('./seasons');
+const { pastAt } = require('./pastCareer');
 
 const STATUSES = [['legend', 7, 6], ['pillar', 4, 4], ['core', 2, 2]]; // [statut, saisons au club, bonus d'Influence]
 const ORDER = [null, 'core', 'pillar', 'legend'];
@@ -23,8 +24,9 @@ function seasonsAtClub(state, s) {
   const joined = s.player?.history?.joinedClub;
   const byDate = joined && s.gameDate && joined <= s.gameDate ? Math.floor(daysBetween(joined, s.gameDate) / 365.25) + 1 : 0;
   const seasons = trackedFromStart(state) ? known.size : Math.max(known.size, byDate);
-  const apps = rows.reduce((n, x) => n + (x.season === s.season ? 0 : x.stats?.apps || 0), 0) + cur;
-  const trophies = rows.reduce((n, x) => n + (x.trophies?.length || 0), 0);
+  const past = pastAt(state, club); // ses années là-bas avant LifeLegend
+  const apps = past.apps + rows.reduce((n, x) => n + (x.season === s.season ? 0 : x.stats?.apps || 0), 0) + cur;
+  const trophies = past.titles.length + rows.reduce((n, x) => n + (x.trophies?.length || 0), 0);
   return { seasons, apps, trophies };
 }
 

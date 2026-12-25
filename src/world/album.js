@@ -4,7 +4,8 @@
 // matchs viennent de l'archive des saisons (src/world/seasons.js), le reste de ce que LifeLegend a déjà publié (titres de
 // presse, posts de Kop, chapitres de Panthéon). Rien n'est inventé ; ce qui manque ne s'affiche pas.
 
-const { trackedFromStart } = require('./seasons');
+const { trackedFromStart, coversCareer } = require('./seasons');
+const { yearsLabel } = require('./pastCareer');
 const { clubWords } = require('./competitionDesk');
 
 const MAX = { season: 12, career: 18, press: 4, voices: 4, mine: 2, chapters: 12 };
@@ -85,7 +86,9 @@ function allMoments(state, groups) {
   const motm = new Set((state.achievements?.motm || []).map((x) => `${x.date}|${x.opponent}`));
   const derby = new Set(Object.values(state.notebook?.people || {}).flatMap((p) => (p.facts || []).filter((f) => f.kind === 'derby_goal').map((f) => f.m?.date || f.on)));
   const seen = new Set(), scoredFor = new Set();
-  const total = { apps: 0, goals: 0, assists: 0 };
+  // Ses paliers en carrière : à partir du relevé de la sauvegarde s'il a commencé avant LifeLegend.
+  const counts = !real && coversCareer(state);
+  const total = { apps: 0, goals: 0, assists: 0, ...(counts && !tracked ? state.pastCareer?.totals : {}) };
   for (const g of groups) {
     let opened = false, scored = false;
     for (const m of gamesOf(g)) {
@@ -103,7 +106,7 @@ function allMoments(state, groups) {
         else if (!scored) tag('first_goal_season');
       }
       if (m.assists > 0 && !before.assists && tracked) tag('first_assist');
-      if (tracked) for (const [stat, steps] of Object.entries(STEPS)) for (const n of steps) if (before[stat] < n && total[stat] >= n) tag('milestone', { stat, n });
+      if (counts) for (const [stat, steps] of Object.entries(STEPS)) for (const n of steps) if (before[stat] < n && total[stat] >= n) tag('milestone', { stat, n });
       if (m.goals >= 4) tag('poker', { n: m.goals }); else if (m.goals === 3) tag('hat_trick'); else if (m.goals === 2) tag('brace');
       if (m.assists >= 3) tag('assists_3', { n: m.assists });
       const margin = Array.isArray(m.score) ? Math.abs(m.score[0] - m.score[1]) : 0;
@@ -258,17 +261,17 @@ function voicesFor(state, from, to) {
 
 // ---------- L'album ----------
 
-function honoursOf(state, groups) {
+function honoursOf(state, groups, past = []) {
   const from = groups[0].from, to = groups.at(-1).to;
   const seasons = new Set(groups.map((g) => g.season));
   const aw = state.awards || {};
   const rounds = (aw.rounds || []).filter((r) => seasons.has(String(r.season)));
   return {
-    trophies: groups.flatMap((g) => g.entries.flatMap((x) => [
+    trophies: [...past.flatMap((c) => c.titles.map((t) => ({ competition: t.competition, kind: t.kind || null, season: yearsLabel(c), club: c.club }))), ...groups.flatMap((g) => g.entries.flatMap((x) => [
       ...(x.trophies || []).map((t) => ({ competition: t.competition, kind: t.kind || null, season: g.season, club: x.club })),
       ...(x.national?.trophies || []).map((t) => ({ competition: t.competition || String(t), kind: 'national', season: g.season, club: x.national.name })),
-    ])),
-    awards: groups.flatMap((g) => (aw.seasons?.[g.season]?.won || []).map((k) => ({ award: k, competition: aw.seasons[g.season].competition, season: g.season }))),
+    ]))],
+    awards: [...past.length ? (state.pastCareer.awards || []).flatMap((a) => a.won.map((k) => ({ award: k, competition: a.competition, season: String(a.year) }))) : [], ...groups.flatMap((g) => (aw.seasons?.[g.season]?.won || []).map((k) => ({ award: k, competition: aw.seasons[g.season].competition, season: g.season })))],
     rounds: { team: rounds.filter((r) => r.inTeam).length, best: rounds.filter((r) => r.best).length },
     months: groups.flatMap((g) => monthsOf(state, g).map(({ month, club, percent }) => ({ month, club, percent }))),
     motm: (state.achievements?.motm || []).filter((x) => x.date > from && x.date <= to).length,
@@ -285,6 +288,9 @@ function albumFor(state, key) {
   const from = career ? '' : groups[0].from, to = groups.at(-1).to;
   const entries = groups.flatMap((g) => g.entries.filter((x) => x.stats.apps > 0 || g.entries.length === 1));
   const games = groups.flatMap(gamesOf);
+  // Avant LifeLegend (src/world/pastCareer.js) : une ligne par club, sans minutes (la sauvegarde ne les a plus).
+  const past = career ? state.pastCareer?.clubs || [] : [];
+  const pastStats = past.map(({ apps, goals, assists, avgRating }) => ({ apps, goals, assists, avgRating }));
   const name = surname(state.snapshot.player.name);
   const articles = articlesOf(state, from, to), used = new Set();
 
@@ -308,7 +314,7 @@ function albumFor(state, key) {
   for (const x of entries) for (const [c, t] of Object.entries(x.byCompetition || {})) byComp.set(c, [...(byComp.get(c) || []), t]);
   const national = groups.map((g) => ({ season: g.season, n: g.entries.at(-1).national })).filter((x) => x.n?.stats?.apps);
   const rows = career
-    ? entries.map((x) => ({ season: x.season, club: x.club, stats: sum([x.stats]), position: x.position, teams: x.teams }))
+    ? [...past.map((c, i) => ({ season: yearsLabel(c), club: c.club, stats: pastStats[i], past: true })), ...entries.map((x) => ({ season: x.season, club: x.club, stats: sum([x.stats]), position: x.position, teams: x.teams }))]
     : [...byComp].map(([competition, list]) => ({ competition, stats: sum(list) }));
   const r = career && state.retirement?.status === 'done' ? state.retirement : null;
 
@@ -316,8 +322,9 @@ function albumFor(state, key) {
     key: career ? 'career' : groups[0].season, kind: career ? 'career' : 'season',
     seasons: groups.map((g) => g.season), from: games[0]?.date || null, to, complete: career ? Boolean(r) : groups[0].complete,
     player: state.snapshot.player.name,
-    clubs: [...new Set(entries.map((x) => x.club))],
-    figures: sum(entries.map((x) => x.stats)), rows,
+    clubs: [...new Set([...past, ...entries].map((x) => x.club))],
+    figures: { ...sum([...pastStats, ...entries.map((x) => x.stats)]), ...(past.length ? { minutes: null } : {}) }, rows,
+    ...(past.length ? { since: String(past[0].from) } : {}),
     national: national.map((x) => ({ season: x.season, name: x.n.name, ...x.n.stats })),
     tables: entries.filter((x) => x.position && x.record).map((x) => ({ season: x.season, club: x.club, league: x.league, position: x.position, teams: x.teams, record: x.record, scorerRank: x.scorerRank || null })),
     form: games.map((m) => ({ date: m.date, rating: m.rating ?? null, goals: m.goals || 0, home: m.home, away: m.away, score: m.score || null })),
@@ -326,7 +333,7 @@ function albumFor(state, key) {
     press: pressPick(articles, name, used, MAX.press).map(paperLine),
     voices: voicesFor(state, from, to),
     chants: Object.values(state.chants || {}).filter((c) => c?.lines?.length && String(c.gameDate) > from && String(c.gameDate) <= to).map((c) => ({ club: c.club, title: c.title, lines: c.lines })),
-    honours: honoursOf(state, career ? every : groups),
+    honours: honoursOf(state, career ? every : groups, past),
     chapters: (state.pantheon?.chapters || []).filter((c) => career || (String(c.gameDate) > from && String(c.gameDate) <= to)).slice(-MAX.chapters).map((c) => ({ date: c.gameDate, title: c.title, text: c.text })),
     farewell: r ? { on: r.farewellOn || r.announcedOn || null, statement: r.statement || '', honour: r.honour || null, epilogue: r.epilogue ? { headline: r.epilogue.headline, body: r.epilogue.body } : null } : null,
   };

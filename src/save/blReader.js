@@ -446,7 +446,7 @@ function readLastMatchEvents(d, L, matches = null) {
   }
   const start = (p) => PERIOD_START[p] ?? 0;
   if (goals.some((g) => g.period > 0 && g.minute < start(g.period))) for (const g of goals) g.minute += start(g.period);
-  goals.sort((a, b) => a.minute - b.minute); // tri stable : l'ordre du jeu à minute égale
+  goals.sort((a, b) => a.period - b.period || a.minute - b.minute); // la période d'abord (45+3 avant 46) ; tri stable : l'ordre du jeu à minute égale
   return { matchKey, goals };
 }
 
@@ -560,6 +560,60 @@ function readOffers(d, teams, playerId, clubRef, from = OFFER_SEARCH_FROM) {
 }
 
 // Salaire du contrat en cours (vérifié : passe de 4 041 500 € à 6 774 900 € quand Depay accepte la prolongation de l'OL).
+// Son relevé de carrière (décodé le 2026-12-25, vérifié sur 6 sauvegardes) : 60 lignes de 0x30 octets, une par passage dans
+// un club, puis une pour sa sélection. Le jeu y garde les totaux même quand il efface les matchs des saisons finies.
+// +0 club ; +8 matchs (12 bits) et buts ; +0xC somme des notes ×10 ; +0x10 matchs notés (12 bits) et passes ;
+// +0x14 première année (11 bits) et dernière année (11 bits, 0 : il y est encore) ; +0x18 dix compétitions gagnées.
+const RECORD = 0x2B0, RECORD_ROW = 0x30, RECORD_ROWS = 60, RECORD_TITLES = 10;
+function readCareerRecord(d, teams, comps, PC = PLAYER_CLUB) {
+  const row = (o) => {
+    if (o + RECORD_ROW > d.length) return null;
+    const ref = d.readUInt32LE(o), team = ref === 0xFFFFFFFF ? null : teams.get(ref);
+    const years = d.readUInt32LE(o + 0x14), from = years & 0x7FF, to = (years >>> 11) & 0x7FF;
+    if (!team?.name || from < 2000 || (to && to < from)) return null;
+    const a = d.readUInt32LE(o + 8), b = d.readUInt32LE(o + 0x10);
+    const titles = [];
+    for (let i = 0; i < RECORD_TITLES; i++) {
+      const id = d.readUInt16LE(o + 0x18 + i * 2);
+      if (id !== 0xFFFF && comps.has(id)) titles.push({ id, competition: comps.get(id) });
+    }
+    return { club: team.name, ref, from, to: to || null, apps: a & 0xFFF, goals: a >>> 12, assists: b >>> 12, rated: b & 0xFFF, ratingSum: d.readUInt32LE(o + 0xC) / 10, titles };
+  };
+  const clubs = [];
+  for (let i = 0; i < RECORD_ROWS; i++) { const r = row(PC + RECORD + i * RECORD_ROW); if (r) clubs.push(r); }
+  return { clubs, national: row(PC + RECORD + RECORD_ROWS * RECORD_ROW) };
+}
+
+// Ses récompenses de la dernière saison finie, par compétition : [u32 compétition] puis des lignes de 20 octets
+// [type, id interne, joueur, club, u16 année, u16 valeur], jusqu'au type 14. Types : 0 meilleur joueur, 1 meilleur buteur
+// (buts), 2 meilleur passeur (passes), 3 à 13 l'équipe type. Les blocs changent de place dans une sauvegarde agrandie :
+// on part de ses propres lignes.
+const AWARD_ROW = 20, AWARD_END = 14, AWARD_SEARCH = 0x300000;
+function readSeasonAwards(d, playerId, teams, comps, P = PLAYER_REC) {
+  const at = (o) => (o < 0 || o + AWARD_ROW > d.length ? null : { type: d.readUInt32LE(o), id: d.readUInt32LE(o + 8), ref: d.readUInt32LE(o + 12), year: d.readUInt16LE(o + 16), value: d.readUInt16LE(o + 18) });
+  const good = (r) => Boolean(r && r.type < AWARD_END && r.year >= 2000 && r.year <= 2100 && r.value <= 200 && teams.has(r.ref));
+  const key = Buffer.alloc(4); key.writeUInt32LE(playerId);
+  const out = new Map(), end = Math.min(d.length, P + AWARD_SEARCH);
+  for (let i = d.indexOf(key, P); i >= 0 && i < end; i = d.indexOf(key, i + 1)) {
+    const o = i - 8, me = at(o);
+    if (!good(me)) continue;
+    let first = o, last = o;
+    while (good(at(first - AWARD_ROW))) first -= AWARD_ROW;
+    while (good(at(last + AWARD_ROW))) last += AWARD_ROW;
+    const comp = first >= 4 ? d.readUInt32LE(first - 4) : -1;
+    if (last - first < 12 * AWARD_ROW || at(last + AWARD_ROW)?.type !== AWARD_END || !comps.has(comp)) continue;
+    const a = out.get(comp) || { id: comp, competition: comps.get(comp), year: me.year, won: [] };
+    const won = ['bestPlayer', 'topScorer', 'topAssists'][me.type] || 'xi';
+    if (!a.won.includes(won)) a.won.push(won);
+    if (won === 'topScorer') a.goals = me.value;
+    if (won === 'topAssists') a.assists = me.value;
+    out.set(comp, a);
+  }
+  const order = ['bestPlayer', 'topScorer', 'topAssists', 'xi'];
+  for (const a of out.values()) a.won.sort((x, y) => order.indexOf(x) - order.indexOf(y));
+  return [...out.values()];
+}
+
 function readSalary(d, PC = PLAYER_CLUB) {
   const raw = d.readUInt32LE(PC + 0x30);
   return raw > 0 && raw < 10000000 ? raw * 100 : null;
@@ -631,7 +685,7 @@ function readInterests(d, teams, playerId, from = OFFER_SEARCH_FROM) {
 // dans l'emplacement 0, la précédente (créée au début de la carrière) dans le 1.
 const POTY_TABLE = 0xBEE290;
 const POTY_STRIDE = 0x17D8;
-const POTY_SLOTS = 6;
+const POTY_SLOTS = 2; // l'année et la précédente ; les emplacements 2 à 5 sont les podiums par continent (vu sur 3 sauvegardes)
 const POTY_PODIUM = 3;
 function readPlayerOfYear(d, L = null) {
   const out = [];
@@ -691,6 +745,8 @@ function readCareer(savePath) {
       contractUntil: readDate(d, PC + 0x0C),
       salary: readSalary(d, PC),
       history,
+      // Ses totaux par club, ses titres et ses récompenses, saisons finies comprises.
+      record: { ...readCareerRecord(d, teams, competitions, PC), awards: readSeasonAwards(d, d.readUInt32LE(P), teams, competitions, P) },
       offers: readOffers(d, teams, d.readUInt32LE(P), clubRef, Math.min(OFFER_SEARCH_FROM, P)),
       interests: readInterests(d, teams, d.readUInt32LE(P), Math.min(OFFER_SEARCH_FROM, P)),
       profile: readPlayerProfile(d, P),
@@ -743,4 +799,4 @@ function nationNames(teams) {
   return [...names].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
 }
 
-module.exports = { nationLabel, nationNames, readMatches, readCareer, peekSave, competitionMatches, leagueTable, scorers, prettyName, readPlayerOfYear, headerDates, readTeams, sheetEntry, readCompetitions, dropGhostLines, numberClash, readLastMatchEvents, rosterIdOk, PLAYER_REC, LAST_MATCH };
+module.exports = { readCareerRecord, readSeasonAwards, nationLabel, nationNames, readMatches, readCareer, peekSave, competitionMatches, leagueTable, scorers, prettyName, readPlayerOfYear, headerDates, readTeams, sheetEntry, readCompetitions, dropGhostLines, numberClash, readLastMatchEvents, rosterIdOk, PLAYER_REC, LAST_MATCH };
