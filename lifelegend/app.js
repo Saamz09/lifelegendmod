@@ -7,7 +7,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 // Le nom du quotidien national : même table et même remplacement que src/world/paper.js (« La Transversale » en
 // français ; le nom tapé dans Réglages › Le monde sinon). Il remplace « La Transversale » dans tout ce qui s'affiche.
 const PAPER_DEFAULT = 'La Transversale';
-const PAPER_BY_LANG = { fr: 'La Transversale', en: 'The Crossbar', es: 'El Travesaño', it: 'La Traversa', pt: 'O Travessão', de: 'Der Querpass', ru: 'Перекладина', vi: 'Xà Ngang' };
+const PAPER_BY_LANG = { fr: 'La Transversale', en: 'The Crossbar', es: 'El Travesaño', it: 'La Traversa', pt: 'O Travessão', de: 'Der Querpass', ru: 'Перекладина', vi: 'Xà Ngang', nl: 'De Dwarslat' };
 const cleanPaper = (s) => String(s || '').replace(/[\u0000-\u001f<>{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
 function paperNow() {
   let st = null;
@@ -38,7 +38,7 @@ const linkify = (text) => esc(text).replace(/(^|\s)(@\w+)/g, '$1<span class="men
 // dans le code ; tr() les traduit avec le dictionnaire de la langue (i18n/<langue>.js, clé = texte français), {nom}
 // étant remplacé par la valeur donnée. trn() choisit la forme selon le nombre, avec les règles de la langue (en
 // français 0 et 1 sont au singulier, en anglais seul 1). Un texte absent du dictionnaire reste en français.
-const LOCALES = { fr: 'fr-FR', en: 'en-GB', es: 'es-ES', it: 'it-IT', pt: 'pt-BR', de: 'de-DE', ru: 'ru-RU', vi: 'vi-VN' };
+const LOCALES = { fr: 'fr-FR', en: 'en-GB', es: 'es-ES', it: 'it-IT', pt: 'pt-BR', de: 'de-DE', ru: 'ru-RU', vi: 'vi-VN', nl: 'nl-NL' };
 const lang = () => (LOCALES[settings?.language] ? settings.language : 'fr');
 const locale = () => LOCALES[lang()];
 // Italien : l'article devant un nom de club s'accorde à sa première lettre (« dell’Heerenveen », « lo Sparta »).
@@ -80,7 +80,7 @@ function trn(n, one, other, params) {
 // Heure d'un match : « 21h » en français, « 21:00 » ailleurs.
 const hh = (h) => (lang() === 'fr' ? `${h}h` : `${String(h).padStart(2, '0')}:00`);
 // Guillemets de la langue autour d'un texte déjà échappé ; deux-points (espace avant en français seulement).
-const quote = (s) => ({ fr: `« ${s} »`, en: `“${s}”`, pt: `“${s}”`, de: `„${s}“` }[lang()] || `«${s}»`);
+const quote = (s) => ({ fr: `« ${s} »`, en: `“${s}”`, pt: `“${s}”`, nl: `“${s}”`, de: `„${s}“` }[lang()] || `«${s}»`);
 const colon = () => (lang() === 'fr' ? ' :' : ':');
 // Première lettre en minuscule au milieu d'une phrase (pas en allemand : les noms y gardent leur majuscule).
 const lcFirst = (s) => (lang() === 'de' || !s ? s : s.charAt(0).toLowerCase() + s.slice(1));
@@ -119,13 +119,13 @@ function fmtDate(iso, opts = { weekday: 'long', day: 'numeric', month: 'long', y
   const s = intlOf('date', dateOpts).format(new Date(y, m - 1, d));
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-// Rang : 1er, 2e (français) ; 1st, 2nd (anglais) ; 1.º (espagnol) ; 1º (italien, portugais) ; 1. (allemand).
+// Rang : 1er, 2e (français) ; 1st, 2nd (anglais) ; 1.º (espagnol) ; 1º (italien, portugais) ; 1. (allemand) ; 1e (néerlandais).
 function ordinal(n) {
   if (n == null) return '—';
   const l = lang();
   if (l === 'fr') return n === 1 ? '1er' : `${n}e`;
   if (l === 'en') { const k = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'); return `${n}${k}`; }
-  return l === 'es' ? `${n}.º` : l === 'de' ? `${n}.` : l === 'ru' ? `${n}-е` : `${n}º`;
+  return l === 'es' ? `${n}.º` : l === 'de' ? `${n}.` : l === 'ru' ? `${n}-е` : l === 'nl' ? `${n}e` : `${n}º`;
 }
 const shortDate = (iso) => fmtDate(iso, { day: 'numeric', month: 'short' });
 
@@ -143,7 +143,7 @@ const SITES = [
   { id: 'settings', hidden: true, label: () => tr('Réglages') },
 ];
 
-const TYPE_LABEL = { national: 'SÉLECTION', competition: 'COMPÉTITION', journalist: 'PRESSE', rival: 'RIVAL', club: 'CLUB', pundit: 'CONSULTANT', stats: 'STATS', meme: 'MÈME', betting: 'PARIS', highlights: 'VIDÉO', player: '', coach: '', fan: '', me: '' };
+const TYPE_LABEL = { brand: 'MARQUE', national: 'SÉLECTION', competition: 'COMPÉTITION', journalist: 'PRESSE', rival: 'RIVAL', club: 'CLUB', pundit: 'CONSULTANT', stats: 'STATS', meme: 'MÈME', betting: 'PARIS', highlights: 'VIDÉO', player: '', coach: '', fan: '', me: '' };
 
 // Textes en cours de frappe : conservés quand la page se redessine (synchro ou ralenti en arrière-plan).
 const drafts = { post: '', poll: null, reply: '', mail: {}, dm: {}, huddle: {}, press: {}, noComment: {} };
@@ -1608,6 +1608,56 @@ function shellGo(site, sel) {
   if (sel) document.querySelector(`#page ${sel}`)?.click();
   paintShell();
 }
+// ----- Changer de carrière (src/careers.js) : la liste, dans le menu de son nom -----
+let careersSeen = null, careerRows = []; // la dernière liste reçue ; les lignes affichées
+async function loadCareers() {
+  try { careersSeen = await live.careers(); } catch { /* la liste d'avant reste */ }
+  if (shellMenu) paintShell();
+}
+function openCareerMenu() { shellMenu = true; paintShell(); loadCareers(); }
+function careerMenuHtml() {
+  const day = (iso) => (iso ? fmtDate(iso, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  careerRows = [...(careersSeen?.careers || []), ...(careersSeen?.fresh || []).map((f) => ({ ...f, name: f.player, gameDate: f.date, fresh: true }))];
+  const row = (c, i) => {
+    const crest = c.crest && appPaths.careersDir ? `<img src="${esc(String(c.crest).startsWith('data:') ? c.crest : fileUrl(`${appPaths.careersDir}\\${c.id}\\emblems\\${c.crest}`))}" alt="">` : esc(fbInitials(c.name));
+    const [tag, why] = c.fresh ? [tr('Nouvelle'), tr('Cette carrière du jeu n’est pas encore dans LifeLegend.')]
+      : !c.save ? [tr('À relire'), tr('Sa sauvegarde n’est plus sur ce PC : tu peux tout relire, mais plus synchroniser.')]
+        : c.ahead ? [tr('À synchroniser'), tr('Ta partie a avancé depuis sa dernière synchro.')] : ['', ''];
+    return `<button role="menuitem" class="ll-car${c.current ? ' on' : ''}" data-llcar="${i}"${c.current ? ' aria-current="true"' : ''}${why ? ` title="${esc(why)}"` : ''}><span class="ll-car-c">${crest}</span><span class="ll-car-t"><span class="ll-car-n"><b>${esc(c.name)}</b>${tag ? `<em>${esc(tag)}</em>` : ''}</span><small>${esc([c.club, day(c.gameDate)].filter(Boolean).join(' · '))}</small></span>${c.current ? hi('check') : ''}</button>`;
+  };
+  return `<small>${tr('Changer de carrière')}</small><div class="ll-cars">${careerRows.length ? careerRows.map(row).join('') : `<p>${tr('Recherche des sauvegardes…')}</p>`}</div><button role="menuitem" data-llsaves>${tr('Choisir un autre fichier…')}</button><hr>`;
+}
+// La page se recharge : rien de la carrière d'avant ne reste à l'écran (écussons, visages, brouillons, couleurs).
+async function openCareer(c) {
+  shellMenu = false;
+  paintShell();
+  if (c.current) return;
+  if (c.fresh) {
+    try {
+      settings = await live.saveSettings({ savePath: c.path, slotMuted: (settings.slotMuted || []).filter((p) => p !== c.path) });
+      pendingSave = null;
+      doSync();
+    } catch (err) { toast(err.message, true); }
+    return;
+  }
+  try {
+    const r = await live.openCareer(c.id);
+    sessionStorage.setItem('ll-career', JSON.stringify({ name: c.name, site: current, ...r }));
+    location.reload();
+  } catch (err) { toast(err.message, true); }
+}
+function takeCareerOpened() {
+  try {
+    const o = JSON.parse(sessionStorage.getItem('ll-career') || 'null');
+    sessionStorage.removeItem('ll-career');
+    return o;
+  } catch { return null; }
+}
+function careerOpenedToast(o) {
+  if (!o.save) toast(tr('Carrière de {name}. Sa sauvegarde n’est plus sur ce PC : tu peux tout relire, mais plus synchroniser.', { name: o.name }));
+  else if (o.ahead) toast(tr('Carrière de {name}. Ta partie a avancé depuis sa dernière synchro.', { name: o.name }), false, { label: tr('Synchroniser'), run: () => doSync() });
+  else toast(tr('Carrière de {name}.', { name: o.name }));
+}
 function paintShell() {
   const s = state?.snapshot;
   // Pas de logo : l'écusson de son club, sinon les initiales de LifeLegend.
@@ -1630,8 +1680,11 @@ function paintShell() {
   const items = [[tr('Ton profil'), 'tribune', '[data-twnav="mine"]'], [tr('Dossier de carrière'), 'dossier', null], [tr('Influence'), 'influence', null], ['Panthéon', 'pantheon', null], [tr('Réglages'), 'settings', null]];
   const box2 = $('#ll-me');
   box2.innerHTML = `<button class="ll-me-btn" id="ll-me-btn" aria-haspopup="true" aria-expanded="${shellMenu}"${s ? '' : ' disabled'}>${me ? `<span class="ll-me-name">${esc(me)}</span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 9.5h12L12 16z"/></svg>` : ''}<span class="ll-me-face">${s ? myFaceIn(initials) : initials}</span></button>
-    ${shellMenu && s ? `<div class="ll-menu" role="menu"><small>LifeLegend</small>${items.map(([label], k) => `<button role="menuitem" data-llmenu="${k}">${esc(label)}</button>`).join('')}</div>` : ''}`;
-  box2.querySelector('#ll-me-btn').onclick = (ev) => { ev.stopPropagation(); shellMenu = !shellMenu; paintShell(); };
+    ${shellMenu && s ? `<div class="ll-menu" role="menu">${careerMenuHtml()}<small>LifeLegend</small>${items.map(([label], k) => `<button role="menuitem" data-llmenu="${k}">${esc(label)}</button>`).join('')}</div>` : ''}`;
+  box2.querySelector('#ll-me-btn').onclick = (ev) => { ev.stopPropagation(); if (shellMenu) { shellMenu = false; paintShell(); } else openCareerMenu(); };
+  box2.querySelectorAll('[data-llcar]').forEach((b) => { b.onclick = () => openCareer(careerRows[Number(b.dataset.llcar)]); });
+  const saves = box2.querySelector('[data-llsaves]');
+  if (saves) saves.onclick = () => { shellMenu = false; paintShell(); openSettings('rg-save'); };
   box2.querySelectorAll('[data-llmenu]').forEach((b) => { b.onclick = () => { const [, site, sel] = items[Number(b.dataset.llmenu)]; shellGo(site, sel); }; });
 }
 document.fonts?.ready.then(() => dispatchEvent(new Event('resize')));
@@ -1952,10 +2005,16 @@ function gzFrame(x, ratio = '3x2') {
   return `<div class="gz-frame gz-frame--${ratio} gz-frame-is-${v.mode}"${clubs.map((n, k) => ` data-gzc${k + 1}="${esc(n)}"`).join('')}><div class="gz-frame-crests${mid || v.mode === 'duel' ? ' has-mid' : ''}">${inner}</div>${v.caption && v.mode !== 'person' ? `<span class="gz-frame-cap">${esc(v.caption)}</span>` : ''}</div>`;
 }
 
+// La hauteur du texte d'une grande carte : ses écussons se centrent dans la place qui reste au-dessus (--gz-txt, style.css).
+let gzFit = null;
+const gzFitText = (list) => { for (const { target } of list) target.closest('.gz-feature')?.style.setProperty('--gz-txt', `${target.offsetHeight}px`); };
+
 // Le liseré des vignettes : la couleur de chaque club (lue dans son écusson), à gauche et à droite ; un seul club, toute la
 // largeur ; aucun (une compétition, les récompenses), la couleur du journal. Un club sans couleur franche (noir et blanc)
 // donnerait un liseré noir, invisible en thème sombre : sa seconde couleur, sinon un gris clair.
 function gzPaintColors(root = document) {
+  if (gzFit) gzFit.disconnect(); else gzFit = new ResizeObserver(gzFitText);
+  document.querySelectorAll('.gz-feature-text').forEach((el) => gzFit.observe(el));
   const dark = document.documentElement.dataset.theme === 'dark';
   const pick = (c) => (!dark || contrastOf(c.primary, '#1b1c22') >= 1.6 ? c.primary : contrastOf(c.secondary, '#1b1c22') >= 1.6 ? c.secondary : '#c9cad1');
   root.querySelectorAll('.gz-frame[data-gzc1]').forEach((el) => {
@@ -3266,7 +3325,7 @@ function paintPressModal() {
       <h2 id="gz-modal-title">${esc(q.question)}</h2></div>
       <div class="gz-press-say">${q.to ? `<div class="gz-modal-reply"><span class="gz-avatar">${gzInitials(q.speaker)}</span><div><b>${esc(q.speaker)}</b><span>${esc(q.to === 'coach' ? tr('Ton entraîneur') : tr('Ton coéquipier'))}</span><p>« ${esc(q.answer)} »</p></div></div>` : `<textarea class="gz-answer" data-i="${at}" placeholder="${tr('Ta réponse…')}"${drafts.noComment[at] ? ' disabled' : ''}>${esc(drafts.press[at] || '')}</textarea>
       <div class="gz-answer-tools">${micHtml(at, drafts.noComment[at])}<label class="gz-check"><input type="checkbox" data-nc="${at}"${drafts.noComment[at] ? ' checked' : ''}> ${tr('Pas de commentaire')}</label>
-        ${settings?.provider === 'google' ? `<span class="gz-mic-note">${tr('Ta voix part chez Google pour être transcrite. Relis avant d’envoyer.')}</span>` : ''}</div>`}
+        ${micNote()}</div>`}
       <div class="gz-modal-foot">
         ${at > 0 ? `<button class="gz-modal-btn gz-modal-btn--ghost" data-pstep="-1">← ${tr('Question précédente')}</button>` : ''}
         ${at < total - 1 ? `<button class="gz-modal-btn" data-pstep="1">${tr('Question suivante')} →</button>` : `<button class="gz-modal-btn" id="press-submit">${tr('Terminer la conférence')}</button>`}
@@ -3382,8 +3441,10 @@ async function dictationWav(blob) {
   pcm.forEach((v, k) => out.setInt16(44 + k * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
   return new Uint8Array(out.buffer);
 }
+// Le micro d'une réponse : dans la conférence (elle peut avoir sa propre fenêtre) ou dans la page.
+const micButton = (index) => [pressBox, document].map((d) => d?.querySelector(`[data-mic="${CSS.escape(String(index))}"]`)).find(Boolean);
 function paintMic() {
-  const btn = (pressBox || document).querySelector(`[data-mic="${dictation?.index}"]`);
+  const btn = micButton(dictation?.index);
   if (!btn) return false;
   btn.classList.toggle('on', dictation.phase === 'recording');
   btn.disabled = dictation.phase === 'sending';
@@ -3432,6 +3493,32 @@ async function startDictation(index, onText, onDone) {
     else if (!paintMic()) stopDictation(true);
   }, 500);
   paintMic();
+}
+
+// Dicter un mail (réponse ou nouveau message, 2026-12-27, l'idée d'un joueur) : le texte s'ajoute au brouillon, à relire
+// avant l'envoi. Pendant la dictée, « Envoyer » attend. Changer de fil l'abandonne : son micro n'est plus à l'écran.
+const micNote = () => (settings?.provider === 'google' ? `<span class="gz-mic-note">${tr('Ta voix part chez Google pour être transcrite. Relis avant d’envoyer.')}</span>` : '');
+function bindMailMic(page, key, { field, send, get, set, max = 3000 }) {
+  const btn = page.querySelector(`[data-mic="${CSS.escape(key)}"]`);
+  if (!btn) return;
+  const mine = () => dictation?.index === key;
+  btn.onclick = async () => {
+    if (mine()) { stopDictation(); return; }
+    await startDictation(key, (text) => { const cur = (get() || '').trimEnd(); set((cur ? `${cur} ${text}` : text).slice(0, max)); }, () => {
+      // La page a pu se redessiner pendant la transcription : on reprend ce qui est à l'écran.
+      const now = micButton(key), area = document.querySelector(field), go = document.querySelector(send);
+      if (!now || !area) return;
+      now.classList.remove('on');
+      now.disabled = false;
+      now.querySelector('span').textContent = tr('Dicter');
+      if (go) go.disabled = false;
+      area.value = get() || '';
+      area.focus();
+      area.setSelectionRange(area.value.length, area.value.length);
+    });
+    if (mine()) document.querySelector(send).disabled = true;
+  };
+  if (mine()) { page.querySelector(send).disabled = true; paintMic(); }
 }
 
 // ---------- Couleurs des clubs et petits utilitaires (venus du blog des supporters, devenu une communauté sur Kop) ----------
@@ -3634,7 +3721,7 @@ const andJoin = (list) => (list.length < 2 ? list.join('') : tr('{a} et {b}', { 
 // Badge certifié de X : bleu pour les personnes, doré pour les clubs (comptes d'organisation).
 const BADGE_PATH = 'M20.396 11c-.018-.646-.215-1.275-.57-1.816-.354-.54-.852-.972-1.438-1.246.223-.607.27-1.264.14-1.897-.131-.634-.437-1.218-.882-1.687-.47-.445-1.053-.75-1.687-.882-.633-.13-1.29-.083-1.897.14-.273-.587-.704-1.086-1.245-1.44S11.647 1.62 11 1.604c-.646.017-1.273.213-1.813.568s-.969.854-1.24 1.44c-.608-.223-1.267-.272-1.902-.14-.635.13-1.22.436-1.69.882-.445.47-.749 1.055-.878 1.688-.13.633-.08 1.29.144 1.896-.587.274-1.087.705-1.443 1.245-.356.54-.555 1.17-.574 1.817.02.647.218 1.276.574 1.817.356.54.856.972 1.443 1.245-.224.606-.274 1.263-.144 1.896.13.634.433 1.218.877 1.688.47.443 1.054.747 1.687.878.633.132 1.29.084 1.897-.136.274.586.705 1.084 1.246 1.439.54.354 1.17.551 1.816.569.647-.016 1.276-.213 1.817-.567s.972-.854 1.245-1.44c.604.239 1.266.296 1.903.164.636-.132 1.22-.447 1.68-.907.46-.46.776-1.044.908-1.681s.075-1.299-.165-1.903c.586-.274 1.084-.705 1.439-1.246.354-.54.551-1.17.569-1.816zM9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246z';
 // Organisations (clubs, compétitions) : badge doré, toujours certifiées.
-const ORG_TYPES = new Set(['club', 'competition', 'national']);
+const ORG_TYPES = new Set(['club', 'competition', 'national', 'brand']);
 const isVerified = (a) => (a.isMe || isMeAuthor(a) ? Boolean(state.profile.verified) : Boolean(a.verified || ORG_TYPES.has(a.type)));
 const badgeHtml = (a) => {
   if (!isVerified(a)) return '';
@@ -3860,6 +3947,47 @@ function matchPageHtml(m, posts) {
   return `${matchHead(m)}<ul class="tw-feed">${posts.map((p) => { const t = part(p), head = t && t !== last ? `<li class="tw-match-part">${esc(t)}</li>` : ''; last = t; return `${head}<li class="tw-li">${postHtml(p)}</li>`; }).join('')}</ul>`;
 }
 
+// Ce qu'un post montre : sa vidéo, ou la photo de la paire quand c'est sa marque qui publie.
+const postPhoto = (f) => (appPaths.careersDir && state ? fileUrl(`${appPaths.careersDir}\\${state.careerId}\\posts\\${f}`) : null);
+// Les images des comptes de Kop (src/world/postCards.js) : le score, le onze, le classement, dessinés avec les écussons et
+// les visages du jeu. Rien n'y est inventé : un chiffre que la sauvegarde n'a pas donne un post sans image.
+const kcName = (name) => `<b title="${esc(name)}">${esc(name)}</b>`;
+function kcScoreHtml(m) {
+  const when = m.stage === 'half' ? tr('Mi-temps') : m.stage === 'live' ? m.label || '' : endNote(m, tr('Terminé'));
+  const where = [m.competition, m.cup ? cupLabel(m.cup) : m.round ? roundLabel(m.round) : ''].filter(Boolean).join(' · ');
+  const goals = (list) => `<ul>${list.map(([name, min]) => `<li>${name ? `<span>${esc(scSurname(name))}</span>` : '⚽'}${min ? ` <i>${esc(min)}</i>` : ''}</li>`).join('')}</ul>`;
+  const label = `${m.home} ${m.score[0]}-${m.score[1]} ${m.away}${when ? `, ${when}` : ''}${where ? `. ${where}` : ''}`;
+  return `<div class="kc kc-score" role="img" aria-label="${esc(label)}"><i class="kc-bar" data-cmclub="${esc(m.home)}"></i><i class="kc-bar away" data-cmclub="${esc(m.away)}"></i>
+    ${where ? `<p class="kc-top">${m.competition ? skLogo(m.competition, 22) : ''}<span>${esc(where)}</span></p>` : ''}
+    <div class="kc-duel"><span class="kc-team">${scCrest(m.home, 56)}${kcName(m.home)}</span>
+      <span class="kc-mid"><b>${m.score[0]}<i>-</i>${m.score[1]}</b>${when ? `<small${m.stage === 'end' ? '' : ' class="on"'}>${esc(when)}</small>` : ''}</span>
+      <span class="kc-team">${scCrest(m.away, 56)}${kcName(m.away)}</span></div>
+    ${m.scorers.some((l) => l.length) ? `<div class="kc-goals">${m.scorers.map(goals).join('')}</div>` : ''}</div>`;
+}
+function kcLineupHtml(m) {
+  const lines = skLines(m.players.map(([name, pos]) => [name, true, 0, 0, 0, 0, pos]), true).reverse();
+  const face = (name) => { const ini = esc(hdInitials(name)); return `<span class="sc-pf s36">${scIsMe(name) ? myFaceIn(ini) : faceIn(name, ini)}</span>`; };
+  return `<div class="kc kc-lineup" role="img" aria-label="${esc(`${m.team} : ${m.players.map(([name]) => name).join(', ')}`)}"><i class="kc-bar" data-cmclub="${esc(m.team)}"></i><i class="kc-bar away" data-cmclub="${esc(m.team)}"></i>
+    <p class="kc-top">${scCrest(m.team, 22)}<span>${esc(m.team)}</span><i>${scCrest(m.opponent, 22)}<span>${esc(tr('contre {club}', { club: m.opponent }))}</span></i></p>
+    <div class="kc-pitch">${scFullLines}${lines.map((l) => `<div class="sc-pline">${l.map(([name]) => `<div class="sc-ppl${scIsMe(name) ? ' me' : ''}" title="${esc(name)}">${face(name)}<b>${esc(scSurname(name))}</b></div>`).join('')}</div>`).join('')}</div></div>`;
+}
+function kcTableHtml(m) {
+  const diff = (n) => `${n > 0 ? '+' : ''}${n}`;
+  const row = ([pos, team, p, gd, pts], i) => `${i && pos !== m.rows[i - 1][0] + 1 ? '<li class="kc-gap"></li>' : ''}<li${team === m.club ? ' class="me"' : ''}><i>${pos}</i>${scCrest(team, 22)}${kcName(team)}<span>${p}</span><span>${diff(gd)}</span><strong>${pts}</strong></li>`;
+  return `<div class="kc kc-table" role="img" aria-label="${esc(`${m.competition} : ${m.rows.map((r) => `${r[0]}. ${r[1]} (${r[4]})`).join(', ')}`)}"><i class="kc-bar" data-cmclub="${esc(m.club)}"></i><i class="kc-bar away" data-cmclub="${esc(m.club)}"></i>
+    <p class="kc-top">${skLogo(m.competition, 22)}<span>${esc(m.competition)} · ${esc(roundLabel(m.round))}</span></p>
+    <ol><li class="kc-head"><i></i><b></b><span>${tr('J')}</span><span>${tr('Diff')}</span><strong>${tr('Pts')}</strong></li>${m.rows.map(row).join('')}</ol></div>`;
+}
+const KOP_CARDS = { score: kcScoreHtml, lineup: kcLineupHtml, table: kcTableHtml };
+const isCard = (p) => p.media?.kind === 'card' && Boolean(KOP_CARDS[p.media.card]);
+function mediaHtml(p) {
+  if (isCard(p)) return KOP_CARDS[p.media.card](p.media);
+  if (p.media?.kind === 'video') return videoHtml(p.media.path);
+  if (p.media?.kind === 'photo') return `<div class="tw-photo"><img src="${esc(postPhoto(p.media.file))}" alt="${esc(p.media.note || '')}" loading="lazy"></div>`;
+  const boots = p.media?.kind === 'boots' ? bootFile(p.media.file) : null;
+  return boots ? `<div class="tw-photo tw-photo--boots"><img src="${esc(boots)}" alt="" loading="lazy"></div>` : '';
+}
+
 function postHtml(p, { reply = false, parent = null, open = false } = {}) {
   const badge = !p.author.isMe && tr(TYPE_LABEL[p.author.type]);
   const quoted = quotedOf(p);
@@ -3880,7 +4008,7 @@ function postHtml(p, { reply = false, parent = null, open = false } = {}) {
       ${parent && (p.replyTo || !reply) ? `<p class="tw-replying">${tr('En réponse à')} <span>@${esc(p.replyTo || parent.author.handle)}</span></p>` : ''}
       <div class="tw-post-text">${twTextHtml(p)}</div>${twPollHtml(p)}
       ${rumorBadge(p)}${promiseBadge(p)}
-      ${p.media?.kind === 'video' ? videoHtml(p.media.path) : ''}
+      ${mediaHtml(p)}
       ${p.replay && !p.media ? `<div class="replay-card">🎬 ${tr('Ralenti sauvegardé')}${p.replay.minute != null ? ` · ${tr('{n}e minute', { n: p.replay.minute })}` : ''}${p.replay.scorer ? ` · ${esc(p.replay.scorer)}` : ''}<br><span class="handle">${esc(p.replay.match)}</span></div>` : ''}
       ${quotedHtml(quoted)}
       ${p.likedBy?.length ? `<div class="liked-by">❤️ ${trn(p.likedBy.length, '{who} a aimé', '{who} ont aimé', { who: esc(p.likedBy.join(', ')) })}</div>` : ''}
@@ -3998,7 +4126,7 @@ const TW_FILTER = {
     return (!p.author.isMe && mine.some((h) => new RegExp(`@${h}\\b`).test(text)))
       || (p.replies || []).some((r) => !r.author.isMe && (p.author.isMe || mine.includes(String(r.replyTo || '').toLowerCase())));
   },
-  replays: (p) => Boolean(p.replay || p.media),
+  replays: (p) => Boolean(p.replay || p.media?.kind === 'video'),
   promises: (p) => Boolean(p.promiseId) || (p.replies || []).some((r) => r.promiseId),
   mine: (p) => p.author.isMe || p.repostedByMe,
   myreplies: (p) => (p.replies || []).some((r) => r.author.isMe),
@@ -4025,8 +4153,28 @@ const TW_EMPTY = {
 };
 
 // Tendances : de quoi parle Kop ces 3 derniers jours de jeu (hashtags, clubs du championnat, son nom), sans les
-// listes de résultats et programmes des compétitions. Le volume est celui d'un vrai réseau : le fil n'en montre qu'un
-// échantillon, on l'estime d'après les messages et leur engagement.
+// listes de résultats et programmes des compétitions. Le fil n'en montre qu'un échantillon centré sur lui : le nombre de
+// posts vient donc du public de chaque sujet (ses abonnés, ceux du club), pas de sa place dans le fil (2026-12-27, un
+// joueur : « tu viens de commencer ta carrière, tu peux pas avoir 60k tweets ou être top tendance »).
+// share : la part de ce public qui en parle en trois jours ; n : les messages du fil qui citent le sujet (le sujet chauffe).
+const TREND_SHARE = { me: 0.02, club: 0.004, worldClub: 0.003, worldPlayer: 0.006, league: 0.0025, move: 0.003, rumor: 0.03 };
+const TREND_MIN = 100; // en dessous, ce n'est pas une tendance
+function trendVolume({ audience, share, n = 1, boost = 1, seed = '' }) {
+  const v = Math.max(0, audience || 0) * share * Math.min(1.8, 0.4 + 0.15 * n) * boost * (0.85 + (hashOf(seed) % 3001) / 10000);
+  return v < 1000 ? Math.round(v) : Math.round(v / 10) * 10;
+}
+// L'ordre des tendances. Le fil tourne autour de son club : le football mondial garde jusqu'à deux des cinq premières
+// places. Son nom n'y entre que s'il fait vraiment parler (KNOWN posts, ou autant que son club).
+const TREND_KNOWN = 1000;
+function trendOrder(list) {
+  const sorted = list.filter((c) => c.volume >= TREND_MIN).sort((a, b) => b.volume - a.volume);
+  const club = sorted.find((c) => c.mine)?.volume || Infinity;
+  const small = (c) => c.me && c.volume < TREND_KNOWN && c.volume < club;
+  const elsewhere = sorted.filter((c) => c.world).slice(0, 2);
+  const near = sorted.filter((c) => !c.world && !small(c)).slice(0, 5 - elsewhere.length);
+  const head = [...near, ...elsewhere].sort((a, b) => b.volume - a.volume);
+  return [...head, ...sorted.filter((c) => !head.includes(c))].slice(0, 10);
+}
 const isoDaysBefore = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 // Un nom dans un texte : d'abord un test rapide (le texte en minuscules le contient), puis le mot entier.
 const twWord = (w, flags = 'iu') => ({ s: w.toLowerCase(), re: new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, flags) });
@@ -4089,7 +4237,7 @@ function twTrendsNow() {
 }
 function tribuneTrends(days = 3) {
   const counts = new Map();
-  const add = (key, label, cat, x, query = label) => { const c = counts.get(key) || { label, cat, n: 0, reach: 0, query, ...(/^[wp]:/.test(key) ? { world: true } : {}), ...(/^m:/.test(key) ? { market: true } : {}) }; c.n++; c.reach += (x.likes || 0) + 3 * (x.reposts || 0); counts.set(key, c); };
+  const add = (key, label, cat, x, query = label) => { const c = counts.get(key) || { label, cat, n: 0, query, ...(/^[wp]:/.test(key) ? { world: true } : {}), ...(/^m:/.test(key) ? { market: true } : {}) }; c.n++; counts.set(key, c); };
   const league = state.snapshot.league?.name || tr('Football');
   // Chaque club se reconnaît à son nom, à son mot le plus parlant (« Marseille » pour Olympique Marseille) et à son
   // sigle en majuscules (« l'OL », « le PSV ») ; les comptes de supporters écrivent rarement le nom officiel entier.
@@ -4101,6 +4249,7 @@ function tribuneTrends(days = 3) {
     return { team: r.team, words };
   });
   const surname = String(state.snapshot.player.name || '').split(' ').at(-1);
+  const fans = state.profile?.followers || 1000;
   const world = twWorldNames(teams.map((t) => t.team));
   const since = isoDaysBefore(state.snapshot.gameDate, days);
   // Le mercato : les joueurs transférés ces jours-ci (lus dans la sauvegarde) et les rumeurs en cours sur lui, quand le
@@ -4109,14 +4258,13 @@ function tribuneTrends(days = 3) {
   const moves = (state.transfers || []).filter((t) => t.gameDate >= since && t.player).map((t) => {
     const last = String(t.player).split(/\s+/).pop().replace(/^.*\./, '');
     const words = [...new Set([t.player, last.length >= 4 ? last : null].filter(Boolean))].map((w) => ({ s: w.toLowerCase(), re: new RegExp(`(^|[^\\p{L}])${esc0(w)}($|[^\\p{L}])`, 'iu') }));
-    return { key: `m:t:${t.player}`, label: t.player, query: last.length >= 4 ? last : t.player, words, bonus: t.involvesMyClub ? 900 : 300 };
+    return { key: `m:t:${t.player}`, label: t.player, query: last.length >= 4 ? last : t.player, words, clubs: [t.from, t.to] };
   });
   const rumors = new Map((state.rumors || []).filter((r) => r.gameDate >= since && r.postId && r.club && !r.outcome).map((r) => [r.postId, r]));
-  const bonus = new Map(moves.map((m) => [m.key, m.bonus]));
   for (const p of state.feed) {
     // Une rumeur : son post, ses réponses et les posts qui le citent.
     const rumor = rumors.get(p.id) || rumors.get(p.aboutPost);
-    if (rumor) { const key = `m:r:${rumor.club}`; bonus.set(key, 1200); for (const x of [p, ...(p.replies || [])]) if ((x.gameDate || p.gameDate) >= since) add(key, `${surname} · ${rumor.club}`, `${tr('Mercato')} · ${tr('Rumeur')}`, x, rumor.club); }
+    if (rumor) { const key = `m:r:${rumor.club}`; for (const x of [p, ...(p.replies || [])]) if ((x.gameDate || p.gameDate) >= since) add(key, `${surname} · ${rumor.club}`, `${tr('Mercato')} · ${tr('Rumeur')}`, x, rumor.club); }
     if (p.gameDate < since && !(p.replies || []).some((r) => r.gameDate >= since)) continue;
     for (const x of [p, ...(p.replies || [])]) {
       if ((x.gameDate || p.gameDate) < since || x.author.type === 'competition') continue;
@@ -4130,19 +4278,32 @@ function tribuneTrends(days = 3) {
       const lower = text.toLowerCase();
       for (const w of world) if (w.words.some(({ s, re }) => lower.includes(s) && re.test(text))) add(w.key, w.label, w.cat, x, w.query);
       for (const m of moves) if (m.words.some(({ s: w, re }) => lower.includes(w) && re.test(text))) add(m.key, m.label, `${tr('Mercato')} · ${tr('Officiel')}`, x, m.query);
-      if (surname && surname.length > 2 && text.includes(surname)) add('me', state.snapshot.player.name, tr('Joueur'), x);
+      if (surname && surname.length > 2 && text.includes(surname)) add('me', state.snapshot.player.name, fans < 150000 ? league : tr('Joueur'), x);
     }
   }
-  const sorted = [...counts].filter(([, c]) => c.n >= (c.market ? 1 : 2))
-    .map(([k, c]) => ({ ...c, volume: Math.round((c.n * 140 + c.reach * 1.2 + (bonus.get(k) || 0)) / 10) * 10 }))
-    .sort((a, b) => b.volume - a.volume);
-  // Le fil tourne autour de son club : le football mondial y est peu échantillonné. Comme les tendances d'un vrai réseau,
-  // les cinq premières lui gardent jusqu'à deux places, avec leur vrai nombre de posts.
-  const elsewhere = sorted.filter((c) => c.world).slice(0, 2);
-  // Le mercato passe en tête (deux places au plus) : pendant une fenêtre, c'est ce dont un vrai réseau parle d'abord.
-  const market = sorted.filter((c) => c.market).slice(0, 2);
-  const head = [...market, ...[...sorted.filter((c) => !c.world && !c.market).slice(0, Math.max(1, 5 - elsewhere.length - market.length)), ...elsewhere].sort((a, b) => b.volume - a.volume)].slice(0, 5);
-  const list = [...head, ...sorted.filter((c) => !head.includes(c))].slice(0, 10);
+  // Le public de chaque sujet : les abonnés de ses clubs (fiches de Kop), les siens pour lui.
+  const pages = new Map(Object.values(state.clubPages || {}).filter((p) => !p.kind && p.name && Number.isFinite(p.followers)).map((p) => [p.name, p.followers]));
+  const crowd = (club, other = 100000) => pages.get(club) || other;
+  const everyone = teams.reduce((sum, t) => sum + crowd(t.team), 0) || 1000000;
+  const word = (w) => String(w || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const tagged = teams.map((t) => ({ team: t.team, keys: t.team.split(/[\s-]+/).map(word).filter((w) => w.length >= 5 && !GENERIC.has(w)) }));
+  // Ses buts font parler de lui pendant ces trois jours.
+  const goals = (state.snapshot.fixtures || []).filter((f) => f.played && f.date >= since).reduce((sum, f) => sum + (f.me?.goals || 0), 0);
+  const mine = { audience: fans, share: TREND_SHARE.me, boost: 1 + 0.6 * goals };
+  const about = (key, c) => {
+    if (key === 'me') return { ...mine, me: true };
+    if (key.startsWith('t:')) return { audience: crowd(key.slice(2)), share: TREND_SHARE.club, mine: key.slice(2) === state.snapshot.club?.name };
+    if (key.startsWith('w:')) return { audience: crowd(key.slice(2), 1500000), share: TREND_SHARE.worldClub };
+    if (key.startsWith('p:')) return { audience: 2000000 * 7 ** ((hashOf(key) % 1000) / 1000), share: TREND_SHARE.worldPlayer };
+    if (key.startsWith('m:r:')) return { audience: fans + crowd(key.slice(4)) * 0.02, share: TREND_SHARE.rumor, me: true };
+    if (key.startsWith('m:t:')) { const m = moves.find((v) => v.key === key); return { audience: Math.max(...(m?.clubs || []).map((v) => crowd(v)), 100000), share: TREND_SHARE.move }; }
+    // Un hashtag : le sien, celui d'un club du championnat, sinon celui de tout le championnat.
+    const w = word(c.label);
+    if (surname.length > 2 && w.includes(word(surname))) return { ...mine, share: mine.share * 0.8, me: true };
+    const club = tagged.find((v) => v.keys.some((k) => w.includes(k)));
+    return club ? { audience: crowd(club.team), share: TREND_SHARE.club * 0.7 } : { audience: everyone, share: TREND_SHARE.league * (c.n / (c.n + 8)) };
+  };
+  const list = trendOrder([...counts].filter(([, c]) => c.n >= (c.market ? 1 : 2)).map(([k, c]) => { const w = about(k, c); return { ...c, ...(w.me ? { me: true } : {}), ...(w.mine ? { mine: true } : {}), volume: trendVolume({ ...w, n: c.n, seed: `${k}|${state.snapshot.gameDate}` }) }; }));
   return list.length < 5 && days < 7 ? tribuneTrends(7) : list; // fil calme : on remonte à la semaine
 }
 
@@ -4641,7 +4802,7 @@ const followingOf = (a) => {
 
 // Kop ne simule pas les abonnés des autres : un ordre de grandeur stable selon le type de compte.
 // Même échelle que src/world/engagement.js (les likes des posts en dépendent).
-const ACCOUNT_SCALE = { national: [80000, 7000000], competition: [150000, 9000000], club: [60000, 2500000], player: [20000, 3000000], coach: [10000, 800000], journalist: [6000, 150000], pundit: [20000, 600000], stats: [30000, 900000], meme: [20000, 700000], highlights: [50000, 1500000], betting: [8000, 120000], rival: [80, 6000], fan: [60, 9000] };
+const ACCOUNT_SCALE = { national: [80000, 7000000], competition: [150000, 9000000], club: [60000, 2500000], brand: [300000, 6000000], player: [20000, 3000000], coach: [10000, 800000], journalist: [6000, 150000], pundit: [20000, 600000], stats: [30000, 900000], meme: [20000, 700000], highlights: [50000, 1500000], betting: [8000, 120000], rival: [80, 6000], fan: [60, 9000] };
 const ACCOUNT_BIO = {
   journalist: 'Journaliste football.', pundit: 'Consultant football.', stats: 'Les chiffres du foot, sans filtre.', meme: 'Le foot, mais en mèmes.',
   betting: 'Cotes, paris et pronos. Jouez avec modération.', highlights: 'Les meilleurs moments du foot en vidéo.', rival: 'Supporter. Pas du même côté que toi.', fan: 'Supporter.',
@@ -4653,7 +4814,7 @@ function hashOf(str) {
 }
 function accountStats(a) {
   const h = hashOf(a.handle);
-  const [lo, hiN] = ACCOUNT_SCALE[a.type] || ACCOUNT_SCALE.fan;
+  const [lo, hiN] = (a.type === 'journalist' && state?.accounts?.[a.handle]?.local && [1500, 20000]) || ACCOUNT_SCALE[a.type] || ACCOUNT_SCALE.fan;
   // Clubs : abonnés calés sur ceux du jeu (calculés à la synchro) ; sinon un ordre de grandeur stable.
   const page = a.type === 'club' ? clubPage(a.handle) : null;
   const base = Number.isFinite(page?.followers) ? page.followers : Math.round(lo * (hiN / lo) ** ((h % 10007) / 10007));
@@ -4774,7 +4935,7 @@ function postDetailHtml(p) {
     </div>
     <div class="tw-detail-text">${twTextHtml(p, true)}</div>${twPollHtml(p)}
     ${promiseBadge(p)}
-    ${p.media?.kind === 'video' ? videoHtml(p.media.path) : ''}
+    ${mediaHtml(p)}
     ${quotedHtml(quoted)}
     ${p.likedBy?.length ? `<div class="liked-by">❤️ ${trn(p.likedBy.length, '{who} a aimé', '{who} ont aimé', { who: esc(p.likedBy.join(', ')) })}</div>` : ''}
     <p class="tw-detail-time">${esc(fullStamp(p))} · ${trn(postViews(p), '{n} vue', '{n} vues', { n: `<b>${fmtCount(postViews(p))}</b>` })}</p>
@@ -5159,7 +5320,8 @@ const commTagHtml = (p, detail = false) => (p.community && !(commOpen() && !deta
 const TW_LONG = 280;
 function twTextHtml(p, full = false) {
   const head = p.headline ? `<span class="tw-long-head">${esc(p.headline)}</span>` : '';
-  const text = String(p.text || '');
+  // À côté d'une image, le texte ne répète pas ses chiffres.
+  const text = String((isCard(p) && p.media.caption) || p.text || '');
   if (full || !p.billet || text.length <= TW_LONG + 80) return `${head}${twLinkify(text)}`;
   const cut = text.slice(0, text.lastIndexOf(' ', TW_LONG)).replace(/[\s,;:.]+$/, '');
   return `${head}${twLinkify(cut)}… <button type="button" class="tw-link tw-showmore" data-twopen="${esc(p.id)}">${tr('Afficher plus')}</button>`;
@@ -5207,14 +5369,22 @@ function cmPaintColors() {
     el.style.setProperty('--cm-c2', c.secondary || c.primary);
   });
 }
+// La photo ou la vidéo jointe au brouillon, avec sa description : les comptes de Kop ne « voient » que celle-ci.
+function twMediaEditHtml() {
+  const m = drafts.media;
+  if (!m) return '';
+  return `<div class="tw-poll-edit tw-media-edit">${m.kind === 'video' ? videoHtml(m.path) : `<div class="tw-photo"><img src="${esc(fileUrl(m.path))}" alt=""></div>`}
+    <label><input id="media-note" maxlength="140" value="${esc(m.note || '')}" placeholder="${esc(tr('Décris-la en quelques mots'))}" aria-label="${esc(tr('Décris-la en quelques mots'))}"></label>
+    <div class="tw-poll-edit-foot"><span class="fineprint">${tr('Elle reste sur ton PC. Les comptes de Kop réagissent à ta description.')}</span><button type="button" class="tw-linkbtn" id="media-off">${tr('Retirer')}</button></div></div>`;
+}
 // La zone d'écriture (accueil et communauté).
 const composerHtml = (me, placeholder) => `<div class="tw-form">${avatar(me)}
           <div class="tw-form-main">
             <div class="tw-form-input"><textarea id="composer" rows="1" maxlength="${KOP_MAX}" placeholder="${esc(placeholder)}">${esc(drafts.post)}</textarea>
               <div class="mention-pop hidden" id="mention-pop"></div></div>
-            <div class="mention-warn hidden" id="mention-warn"></div>${twPollEditHtml()}
+            <div class="mention-warn hidden" id="mention-warn"></div>${twMediaEditHtml()}${twPollEditHtml()}
             <div class="tw-form-foot">
-              <div class="tw-form-tools"><button type="button" class="tw-form-poll${drafts.poll ? ' on' : ''}" id="poll-btn" title="${tr(drafts.poll ? 'Retirer le sondage' : 'Ajouter un sondage')}" aria-pressed="${Boolean(drafts.poll)}">${hi('poll')}</button><button type="button" class="tw-form-emoji" id="tw-emoji-btn" title="${tr('Émojis')}" aria-label="${tr('Émojis')}">${hi('smile')}</button><div class="tw-form-icons" title="${tr('Images, GIF et lieux ne sont pas disponibles sur Kop')}">${['photo', 'gif', 'pin'].map((k) => `<span>${hi(k)}</span>`).join('')}</div><div class="hd-pop hidden" id="tw-emoji-pop"></div></div>
+              <div class="tw-form-tools"><button type="button" class="tw-form-poll${drafts.poll ? ' on' : ''}" id="poll-btn" title="${tr(drafts.poll ? 'Retirer le sondage' : 'Ajouter un sondage')}" aria-pressed="${Boolean(drafts.poll)}">${hi('poll')}</button><button type="button" class="tw-form-emoji" id="tw-emoji-btn" title="${tr('Émojis')}" aria-label="${tr('Émojis')}">${hi('smile')}</button><button type="button" class="tw-form-poll${drafts.media ? ' on' : ''}" id="photo-btn" title="${tr('Ajouter une photo ou une vidéo')}" aria-label="${tr('Ajouter une photo ou une vidéo')}">${hi('photo')}</button><div class="tw-form-icons" title="${tr('GIF et lieux ne sont pas disponibles sur Kop')}">${['gif', 'pin'].map((k) => `<span>${hi(k)}</span>`).join('')}</div><div class="hd-pop hidden" id="tw-emoji-pop"></div></div>
               <div class="tw-form-send"><span class="tw-chars" id="chars">${charRing(drafts.post.length)}</span><button class="tw-btn" id="post-btn"${drafts.post.trim() ? '' : ' disabled'}>${tr('Poster')}</button></div>
             </div>
           </div>
@@ -5425,6 +5595,12 @@ function renderTribune(page) {
   page.querySelectorAll('[data-polldrop]').forEach((b) => { b.onclick = () => { drafts.poll.splice(Number(b.dataset.polldrop), 1); render(); }; });
   if ($('#poll-add')) $('#poll-add').onclick = () => { drafts.poll.push(''); render(); $(`[data-pollopt="${drafts.poll.length - 1}"]`)?.focus(); };
   if ($('#poll-off')) $('#poll-off').onclick = () => { drafts.poll = null; render(); };
+  // La photo ou la vidéo : gardée dans le brouillon, copiée seulement quand il poste.
+  $('#photo-btn').onclick = async () => {
+    try { const m = await live.pickMedia(); if (!m) return; drafts.media = { ...m, note: drafts.media?.note || '' }; render(); $('#media-note')?.focus(); } catch (err) { toast(err.message, true); }
+  };
+  if ($('#media-note')) $('#media-note').oninput = (ev) => { drafts.media.note = ev.target.value; };
+  if ($('#media-off')) $('#media-off').onclick = () => { drafts.media = null; render(); };
   const grow = () => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px`; };
   grow();
   ta.oninput = () => {
@@ -5459,9 +5635,10 @@ function renderTribune(page) {
     confirmUnknown = false;
     btn.disabled = true; ta.disabled = true; btn.textContent = tr('Quelqu’un écrit…');
     try {
-      state = await live.post(text, null, poll, Boolean(commOpen()));
+      state = await live.post(text, null, poll, Boolean(commOpen()), drafts.media || null);
       drafts.post = '';
       drafts.poll = null;
+      drafts.media = null;
       mentionDir = null; // de nouveaux comptes ont pu apparaître
       view.openPost = state.feed.filter((p) => p.author.isMe).at(-1)?.id;
       startDrip(state.feed.find((p) => p.id === view.openPost));
@@ -5624,7 +5801,7 @@ function hdMatchCard(group) {
   const n = group.scope === 'national' ? state.snapshot.nationalTeam?.next : state.snapshot.next;
   if (!n?.id || n.id !== group.announced) return '';
   const days = dsDaysTo(n.date);
-  const when = days <= 0 ? tr('Aujourd’hui') : days === 1 ? tr('Demain') : tr('Dans {n} jours', { n: days });
+  const when = days <= 0 ? tr('Aujourd’hui') : days === 1 ? tr('Demain') : trn(days, 'Dans {n} jour', 'Dans {n} jours');
   return `<div class="hd-match"><span class="hd-match-crests">${crestHtml(n.home, ' hd-crest')}${crestHtml(n.away, ' hd-crest')}</span>
     <span><b>${esc(n.home)} – ${esc(n.away)}</b><small>${esc(fmtDate(n.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${n.hour != null ? ` · ${hh(n.hour)}` : ''}${n.stadium ? ` · ${esc(n.stadium)}` : ''}</small></span><em>${esc(when)}</em></div>`;
 }
@@ -6217,17 +6394,56 @@ function nbSection() {
 }
 
 function dsSponsor() {
-  const sp = state.sponsor, o = sp?.deal || sp?.offer;
+  const sp = state.sponsor, o = sp?.deal || sp?.offer, two = !sp?.deal && sp?.rival;
   const head = `<div class="ib-sec"><i class="${o ? 'open' : ''}"></i><span class="ib-eyebrow">${tr('Équipementier')}</span></div>`;
   if (!o) {
     const last = (sp?.history || []).filter((h) => h.status === 'ended').at(-1);
     return `${head}<p class="sp-none">${tr('Pas encore de contrat : les marques écriront quand tes matchs et ta notoriété attireront leur attention.')}${last ? ` ${esc(tr('Dernier contrat : {brand}, jusqu’au {d}.', { brand: last.brand, d: spLongDate(last.until) }))}` : ''}</p>`;
   }
   const deal = Boolean(sp.deal);
-  const earned = deal ? (sp.deal.contributions || 0) * sp.deal.bonus : 0;
+  const earned = deal ? (sp.deal.contributions || 0) * sp.deal.bonus + (sp.deal.prizes || 0) : 0;
+  const offerHtml = (x) => `<article class="sp-offer sp-offer--ds">${spVisual(x)}<div class="sp-main"><span class="sp-eyebrow">${two ? tr('Deux marques te veulent.') : tr('Une offre t’attend dans Mails.')}</span>${spTerms(x)}${spGoals(x)}<div class="sp-btns">${spMailBtn(x)}</div>${SP_FICTION()}</div></article>`;
+  if (two) return `${head}${offerHtml(sp.offer)}${offerHtml(sp.rival)}`;
   return `${head}<article class="sp-offer sp-offer--ds">${spVisual(o)}<div class="sp-main"><span class="sp-eyebrow">${deal ? esc(tr('Contrat signé le {d}', { d: spLongDate(sp.deal.since) })) : tr('Une offre t’attend dans Mails.')}</span>${spTerms(o)}
+    ${deal ? spNotice(sp) : ''}${spGoals(o)}
     ${deal ? `<p class="sp-earned"><small>${tr('Primes gagnées')}</small><b>${esc(spMoney(earned))}</b><span>${esc(trn(sp.deal.contributions || 0, '{n} but ou passe D.', '{n} buts ou passes D.'))}</span></p>` : ''}
-    <button class="sm-btn sm-btn-ghost" data-dsthread="${esc(o.threadId)}">${tr('Voir le mail')}</button>${SP_FICTION()}</div></article>`;
+    ${deal ? spPair(sp) : `<div class="sp-btns">${spMailBtn(o)}</div>`}${SP_FICTION()}</div></article>${deal && view.spPick ? spPicker(sp.deal) : ''}`;
+}
+// Ses objectifs avec la marque (src/world/sponsorLife.js) : où il en est, et la prime de chacun. Avant la signature : ce qui l'attend.
+const SP_GOAL = { goals: 'Buts', involved: 'Buts ou passes D.', clean: 'Matchs sans encaisser', apps: 'Matchs joués' };
+function spGoals(o) {
+  const g = o.goals;
+  if (!g?.items?.length) return '';
+  const signed = Boolean(o.since);
+  return `<div class="sp-goals"><small>${esc(tr('Objectifs jusqu’au {d}', { d: spLongDate(g.by) }))}</small>${g.items.map((i) => `<div class="sp-goal${i.done ? ' done' : ''}"><span>${tr(SP_GOAL[i.kind])}</span><b>${signed ? `${Math.min(i.n, i.target)} / ` : ''}${i.target}</b>${signed ? `<progress max="${i.target}" value="${Math.min(i.n, i.target)}"></progress>` : ''}<em>${esc(i.done ? tr('Atteint : {m}', { m: spMoney(i.prize) }) : tr('Prime : {m}', { m: spMoney(i.prize) }))}</em></div>`).join('')}</div>`;
+}
+// Ce qui se passe avec sa marque : ses crampons, ou la fin du contrat.
+function spNotice(sp) {
+  const deal = sp.deal, l = deal.loyalty, renew = sp.offer?.kind === 'renewal' ? sp.offer : null, out = [];
+  const wears = sp.worn?.id === deal.bootId || sp.worn?.brand === deal.brand;
+  if (l?.state === 'warned' && !wears) out.push(['bad', tr('Tu joues avec une autre marque. Remets une paire {brand} avant le {d}, sinon tes primes seront bloquées.', { brand: deal.brand, d: spLongDate(l.by) })]);
+  if (l?.state === 'blocked') out.push(['bad', wears ? tr('Tes primes reprendront à la prochaine synchro.') : tr('Tes primes sont bloquées tant que tu ne portes pas {brand} dans le jeu.', { brand: deal.brand })]);
+  if (sp.next) out.push(['good', tr('Prolongé jusqu’au {d}, à {m} par saison.', { d: spLongDate(sp.next.until), m: spMoney(sp.next.fee) })]);
+  else if (renew) out.push(['good', tr('{brand} te propose de prolonger.', { brand: deal.brand }), renew]);
+  else if (deal.left) out.push(['', tr('La marque ne prolongera pas : ton contrat s’arrête le {d}.', { d: spLongDate(deal.until) })]);
+  return out.map(([k, text, o]) => `<div class="sp-notice ${k}"><p>${esc(text)}</p>${o ? spMailBtn(o) : ''}</div>`).join('');
+}
+// Sa paire sous contrat : ce qu'il porte dans le jeu, le choix du modèle, et l'écriture dans la sauvegarde.
+const spMailBtn = (o) => `<button class="sm-btn sm-btn-ghost" data-dsthread="${esc(o.threadId)}">${tr('Voir le mail')}</button>`;
+let spChoices = null; // { deal, list } : les modèles de la marque, demandés une fois par contrat
+function spPair(sp) {
+  const deal = sp.deal, worn = sp.worn, on = worn?.id === deal.bootId;
+  const line = !worn ? '' : on ? tr('Dans le jeu : tu les portes.') : worn.brand ? tr('Dans le jeu, tu portes : {name}.', { name: spName(worn) }) : worn.id ? tr('Dans le jeu, tu portes une autre paire.') : tr('Dans le jeu, tu n’as pas encore choisi de crampons.');
+  return `<div class="sp-pair">${line ? `<p class="sp-worn${on ? ' on' : ''}">${esc(line)}</p>` : ''}
+    <div class="sp-btns">${on ? '' : `<button class="sm-btn sm-btn-primary" data-spapply>${tr('Mettre cette paire dans le jeu')}</button>`}<button class="sm-btn sm-btn-ghost" data-sppick aria-expanded="${Boolean(view.spPick)}">${view.spPick ? tr('Fermer') : tr('Choisir ma paire')}</button>${spMailBtn(deal)}</div></div>`;
+}
+function spPicker(deal) {
+  const list = spChoices?.deal === deal.id ? spChoices.list : null;
+  if (!list) return `<p class="sp-none">${tr('Chargement…')}</p>`;
+  return `<div class="sp-grid" role="group" aria-label="${tr('Choisir ma paire')}">${list.map((b) => {
+    const photo = bootFile(b.photo), label = b.model || tr('Modèle {n}', { n: b.id });
+    return `<button type="button" class="sp-tile${b.id === deal.bootId ? ' on' : ''}" data-spboot="${b.id}" aria-pressed="${b.id === deal.bootId}" title="${esc(label)}"><span class="sp-shot">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : ''}</span><b>${esc(label)}</b></button>`;
+  }).join('')}</div>`;
 }
 
 function dossierPage() {
@@ -6375,7 +6591,7 @@ function dossierPage() {
       ${dcGroup(tr('Offres reçues'), [...(a.plannedMove ? [clubRow('deal', { club: a.plannedMove.club }, { sub: tr('Transfert conclu') })] : []), ...offers.map((o) => clubRow('offer', o, { sub: o.kind === 'extension' ? tr('Prolongation') : tr('Offre de transfert') }))])}
       ${dcGroup(tr('Clubs qui suivent ton dossier'), v.clubs.map((c) => clubRow('follow', c)))}
       ${dcGroup(tr('Où demander ton transfert'), askable.map((c) => clubRow('ask', c, { end: c.chance != null ? pct(c.chance) : '' })))}
-      ${dcGroup(tr('Équipementier'), [spOne ? dcRow({ key: 'sp', media: spMedia, name: spOne.brand, sub: state.sponsor?.deal ? tr('Contrat signé') : tr('Offre en attente'), go: 'dc-sponsor' }) : dcRow({ key: 'sp', media: '–', name: tr('Pas encore de contrat'), go: 'dc-sponsor', dim: true })])}
+      ${dcGroup(tr('Équipementier'), [spOne ? dcRow({ key: 'sp', media: spMedia, name: spOne.brand, sub: state.sponsor?.deal ? tr('Contrat signé') : state.sponsor.rival ? tr('Deux offres en attente') : tr('Offre en attente'), go: 'dc-sponsor' }) : dcRow({ key: 'sp', media: '–', name: tr('Pas encore de contrat'), go: 'dc-sponsor', dim: true })])}
       ${dcGroup(tr('Objectifs'), [dcRow({ key: 'goals', media: hi('flag'), name: tr('Tes objectifs'), sub: [state.objectives?.season, state.objectives?.comeback].filter(Boolean).length ? tr(OBJ_TITLE[(state.objectives.comeback || state.objectives.season).kind]) : tr('Aucun pour l’instant'), go: 'dc-goals' })])}
       ${dcGroup(tr('Relation avec le club'), [dcRow({ key: 'rel', media: hi('user'), name: tr('Ton entraîneur et tes coéquipiers'), sub: tr(REL_LABEL[dsRelationState().coach]), go: 'dc-relation' }), dcRow({ key: 'people', media: hi('user'), name: tr('Ce qu’ils pensent de toi'), sub: tr('Entraîneur, coéquipiers, supporters'), go: 'dc-people' })])}
       ${dcGroup(tr('Agent'), [dcRow({ key: 'agent', media: fbInitials(a.name), name: a.name, sub: a.agency || '', go: 'dc-agent' })])}
@@ -6402,6 +6618,14 @@ function dossierPage() {
 
 // Redessine la page : la fiche garde sa position (view.dsY).
 const dsRedraw = () => render();
+// Les modèles de la marque et leurs photos, demandés une fois par contrat.
+async function loadBootChoices() {
+  const id = state?.sponsor?.deal?.id;
+  if (!id || spChoices?.deal === id) return;
+  spChoices = { deal: id, list: null };
+  try { const list = await live.bootsList(); if (spChoices.deal === id) spChoices.list = list; } catch (err) { spChoices = null; view.spPick = false; toast(err.message, true); }
+  if (current === 'dossier' || view.smDossier) render();
+}
 // La fiche : position gardée, onglets qui suivent la lecture, colonne qui conduit aux blocs, recherche dans la colonne.
 function bindDossierSheet(page, root) {
   const main = root.querySelector('.dc-main');
@@ -6409,6 +6633,8 @@ function bindDossierSheet(page, root) {
   const tabs = [...root.querySelectorAll('[data-dctab]')];
   const bar = root.querySelector('.dc-tabs');
   let pinned = null, arriving = false, arrival = null;
+  // La place d'un bloc sous la barre des onglets, une fois celle-ci collée en haut.
+  const topOf = (el) => main.scrollTop + el.getBoundingClientRect().top - main.getBoundingClientRect().top - bar.offsetHeight - 8;
   const spy = () => {
     const line = bar.getBoundingClientRect().bottom + 30;
     let on = tabs[0];
@@ -6423,7 +6649,7 @@ function bindDossierSheet(page, root) {
     arriving = true;
     clearTimeout(arrival);
     arrival = setTimeout(() => { arriving = false; }, 1200);
-    main.scrollTo({ top: main.scrollTop + el.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 8, behavior: 'smooth' });
+    main.scrollTo({ top: topOf(el), behavior: 'smooth' });
     spy();
   };
   main.scrollTop = view.dsY || 0;
@@ -6432,6 +6658,14 @@ function bindDossierSheet(page, root) {
   main.addEventListener('wheel', () => { arriving = false; pinned = null; }, { passive: true });
   spy();
   tabs.forEach((t) => { t.onclick = () => goTo(root.querySelector(`#${t.dataset.dctab}`), t); });
+  // Arrivé par un bouton d'une autre page : droit au bloc demandé.
+  if (view.dcJump) {
+    const el = root.querySelector(`#${view.dcJump}`);
+    pinned = tabs.find((t) => t.dataset.dctab === view.dcJump) || null;
+    view.dcJump = null;
+    if (el) { arriving = true; main.scrollTop = topOf(el); view.dsY = main.scrollTop; setTimeout(() => { arriving = false; }, 300); }
+    spy();
+  }
   root.querySelectorAll('[data-dcrow]').forEach((r) => {
     r.onclick = () => {
       view.dcRow = r.dataset.dcrow;
@@ -7313,32 +7547,37 @@ function benchCard(t) {
 // Le contrat d'équipementier (src/world/sponsors.js) : ses images, lues dans le jeu, et son état.
 const bootFile = (f) => (f && appPaths.careersDir && state ? fileUrl(`${appPaths.careersDir}\\${state.careerId}\\boots\\${f}`) : null);
 const spMoney = (n) => `${Number(n).toLocaleString(locale(), { maximumFractionDigits: 0 })} €`;
-const spAll = () => { const sp = state?.sponsor; return sp ? [sp.offer, sp.deal, ...(sp.history || [])].filter(Boolean) : []; };
+const spAll = () => { const sp = state?.sponsor; return sp ? [sp.offer, sp.rival, sp.deal, sp.next, ...(sp.history || [])].filter(Boolean) : []; };
 const spBrandOf = (person) => spAll().find((o) => o.person === person)?.brand || null;
 const spLongDate = (iso) => fmtDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+const spName = (o) => [o.brand, o.model].filter(Boolean).join(' ');
 function spVisual(o) {
   const photo = bootFile(o.photo), logo = bootFile(o.logo);
-  return `<div class="sp-art">${photo ? `<img src="${esc(photo)}" alt="">` : `<span>${esc(o.brand)}</span>`}</div>
+  return `<div class="sp-art">${photo ? `<img src="${esc(photo)}" alt="${esc(spName(o))}">` : `<span>${esc(o.brand)}</span>`}</div>
     <div class="sp-band">${logo ? `<img src="${esc(logo)}" alt="">` : ''}<b>${esc(o.brand)}</b></div>`;
 }
 function spTerms(o) {
-  return `<div class="sp-terms"><div><small>${tr('Par saison')}</small><b>${esc(spMoney(o.fee))}</b></div><div><small>${tr('Prime par but ou passe D.')}</small><b>${esc(spMoney(o.bonus))}</b></div><div><small>${tr('Fin du contrat')}</small><b>${esc(spLongDate(o.until))}</b></div></div>`;
+  return `${o.model ? `<p class="sp-model">${esc(o.model)}</p>` : ''}<div class="sp-terms"><div><small>${tr('Par saison')}</small><b>${esc(spMoney(o.fee))}</b></div><div><small>${tr('Prime par but ou passe D.')}</small><b>${esc(spMoney(o.bonus))}</b></div><div><small>${tr('Fin du contrat')}</small><b>${esc(spLongDate(o.until))}</b></div></div>`;
 }
 const SP_FICTION = () => `<p class="sp-fine">${tr('Offre fictive de LifeLegend : ni la marque ni le jeu n’y sont associés.')}</p>`;
 function sponsorCard(t) {
   if (!t.sponsorOffer) return '';
   const sp = state.sponsor, id = t.sponsorOffer;
-  const open = sp?.offer?.id === id ? sp.offer : null, deal = sp?.deal?.id === id ? sp.deal : null;
-  const old = !open && !deal ? (sp?.history || []).find((h) => h.id === id) : null;
-  const o = open || deal || old;
+  const offers = [sp?.offer, sp?.rival].filter(Boolean), open = offers.find((x) => x.id === id) || null;
+  const next = sp?.next?.id === id ? sp.next : null, deal = sp?.deal?.id === id ? sp.deal : null;
+  const old = !open && !deal && !next ? (sp?.history || []).find((h) => h.id === id) : null;
+  const o = open || next || deal || old;
   if (!o) return '';
-  const label = { declined: tr('Offre refusée'), lapsed: tr('Offre expirée'), ended: tr('Contrat terminé') };
+  const other = open && offers.find((x) => x !== open), renewal = o.kind === 'renewal';
+  const label = { declined: tr('Offre refusée'), lapsed: tr('Offre expirée'), ended: tr('Contrat terminé'), withdrawn: tr('Offre retirée'), passed: tr('Tu as choisi une autre marque') };
   const foot = open
-    ? `<p class="sp-until">${esc(tr('Offre valable jusqu’au {d}', { d: spLongDate(o.expires) }))}</p>
-      <div class="sp-btns"><button class="sm-btn sm-btn-primary" data-sponsor="accept">${tr('Accepter')}</button>${state.agent?.name && !o.negotiated ? `<button class="sm-btn sm-btn-ghost" data-sponsor="negotiate">${esc(tr('Demander à {name} de négocier', { name: state.agent.name }))}</button>` : ''}<button class="sm-btn sm-btn-ghost" data-sponsor="decline">${tr('Refuser')}</button></div>`
-    : deal ? `<span class="sm-chip sm-chip--yes">${tr('Contrat signé')}</span><p class="sp-fine">${tr('Dans le jeu, c’est à toi d’enfiler ces crampons : LifeLegend ne peut pas les changer ni vérifier que tu les portes.')}</p>`
+    ? `${other ? `<div class="sp-duel"><p>${esc(tr('Autre offre : {brand}, {m} par saison.', { brand: other.brand, m: spMoney(other.fee) }))}</p><button class="sm-btn sm-btn-ghost" data-dsthread="${esc(other.threadId)}">${tr('Voir l’autre offre')}</button></div>` : ''}
+      <p class="sp-until">${esc(tr('Offre valable jusqu’au {d}', { d: spLongDate(o.expires) }))}</p>
+      <div class="sp-btns" data-spid="${esc(o.id)}"><button class="sm-btn sm-btn-primary" data-sponsor="accept">${tr('Accepter')}</button>${other && !o.raised ? `<button class="sm-btn sm-btn-ghost" data-sponsor="raise">${tr('Faire jouer la concurrence')}</button>` : ''}${state.agent?.name && !o.negotiated ? `<button class="sm-btn sm-btn-ghost" data-sponsor="negotiate">${esc(tr('Demander à {name} de négocier', { name: state.agent.name }))}</button>` : ''}<button class="sm-btn sm-btn-ghost" data-sponsor="decline">${tr('Refuser')}</button></div>${other && !o.raised ? `<p class="sp-fine">${tr('Si tu fais jouer la concurrence, la marque peut monter, rester sur son offre, ou se retirer.')}</p>` : ''}`
+    : next ? `<span class="sm-chip sm-chip--yes">${tr('Prolongation signée')}</span>`
+    : deal ? `<span class="sm-chip sm-chip--yes">${tr('Contrat signé')}</span><p class="sp-fine">${tr('Choisis ta paire et mets-la dans le jeu depuis ton Dossier.')}</p><div class="sp-btns"><button class="sm-btn sm-btn-ghost" data-spdossier>${tr('Choisir ma paire')}</button></div>`
       : `<span class="sm-chip sm-chip--closed">${esc(label[old.status] || '')}</span>`;
-  return `<div class="sm-msg"><article class="sp-offer">${spVisual(o)}<div class="sp-main"><span class="sp-eyebrow">${tr('Contrat d’équipementier')}</span>${spTerms(o)}${foot}${SP_FICTION()}</div></article></div>`;
+  return `<div class="sm-msg"><article class="sp-offer">${spVisual(o)}<div class="sp-main"><span class="sp-eyebrow">${renewal ? tr('Prolongation de contrat') : tr('Contrat d’équipementier')}</span>${spTerms(o)}${open ? spGoals(o) : ''}${foot}${SP_FICTION()}</div></article></div>`;
 }
 
 function requestCard(r) {
@@ -7634,8 +7873,8 @@ function composePage() {
       <label class="sm-field"><span>${tr('À')}</span><select id="mail-to" aria-label="${tr('Destinataire')}">${options}</select></label>
       <label class="sm-field"><span>${tr('Objet')}</span><input id="mail-subject" maxlength="120" autocomplete="off" value="${esc(d.subject)}"></label>
       <textarea id="mail-body" maxlength="3000" placeholder="${tr('Ton message')}" aria-label="${tr('Ton message')}">${esc(d.body)}</textarea></div>
-      <div class="sm-footer"><button class="sm-btn sm-btn-primary" id="mail-compose-send">${ri('send')} ${tr('Envoyer')}</button>
-        ${who ? `<span class="sm-compose-note">${esc(tr('{name} te répondra aussitôt.', { name: who.name }))}</span>` : ''}</div></div>`;
+      <div class="sm-footer"><button class="sm-btn sm-btn-primary" id="mail-compose-send">${ri('send')} ${tr('Envoyer')}</button>${micHtml('mail:new')}
+        ${who ? `<span class="sm-compose-note">${esc(tr('{name} te répondra aussitôt.', { name: who.name }))}</span>` : ''}${micNote()}</div></div>`;
 }
 function bindCompose(page) {
   const to = page.querySelector('#mail-to'), subject = page.querySelector('#mail-subject'), body = page.querySelector('#mail-body'), send = page.querySelector('#mail-compose-send');
@@ -7644,6 +7883,7 @@ function bindCompose(page) {
   to.onchange = () => { d.to = to.value; render(); };
   subject.oninput = () => { d.subject = subject.value; };
   body.oninput = () => { d.body = body.value; };
+  bindMailMic(page, 'mail:new', { field: '#mail-body', send: '#mail-compose-send', get: () => d.body, set: (v) => { d.body = v; } });
   (d.subject ? body : subject).focus();
   send.onclick = async () => {
     if (!d.subject.trim() || !d.body.trim()) { toast(tr('Écris un objet et un message.'), true); return; }
@@ -7736,7 +7976,7 @@ function renderMail(page) {
         ${open.closed ? `<p class="sm-closed">${open.role === 'newsletter' ? tr('Envoyé automatiquement par La Transversale : on ne peut pas répondre à ce brief. Pour l’arrêter, {link} en bas de la une.', { link: quote(tr('Se désabonner')) }) : esc(tr('{name} ne répond plus à tes messages.', { name: open.from }))}</p>` : `
         <div class="sm-msg sm-reply"><div class="sm-msg-body"><label class="sm-reply-label" for="mail-reply">${ri('reply')} ${esc(tr('Répondre à {name}', { name: open.from }))}</label>
           ${open.interview?.status === 'open' ? `<p class="fineprint sm-interview">${tr('Réponds à ses questions dans un seul message : ta réponse deviendra un long entretien dans La Transversale, tes mots tels quels.')}</p>` : ''}${open.role === 'agent' ? agentQuickReplies() : ''}<textarea id="mail-reply" placeholder="${tr('Écris ta réponse…')}">${esc(drafts.mail[open.id] || '')}</textarea></div>
-          <div class="sm-footer"><button class="sm-btn sm-btn-primary" id="mail-send">${ri('send')} ${tr('Envoyer')}</button></div></div>`}
+          <div class="sm-footer"><button class="sm-btn sm-btn-primary" id="mail-send">${ri('send')} ${tr('Envoyer')}</button>${micHtml(`mail:${open.id}`)}${micNote()}</div></div>`}
       </div>`
       : `<div class="sm-placeholder">${ri('empty')}<h5>${threads.length ? tr('Aucun message sélectionné') : tr('Aucun message ici')}</h5></div>`;
 
@@ -7839,9 +8079,10 @@ function renderMail(page) {
       const choice = b.dataset.sponsor;
       page.querySelectorAll('[data-sponsor]').forEach((x) => { x.disabled = true; });
       try {
-        state = await live.answerSponsor(choice);
+        const id = b.closest('[data-spid]')?.dataset.spid, renewal = state.sponsor?.offer?.id === id && state.sponsor.offer.kind === 'renewal';
+        state = await live.answerSponsor(choice, id);
         render();
-        if (choice === 'accept') toast(tr('Contrat signé avec {brand}.', { brand: state.sponsor.deal.brand }));
+        if (choice === 'accept') toast(renewal ? tr('Prolongation signée avec {brand}.', { brand: state.sponsor.deal.brand }) : tr('Contrat signé avec {brand}.', { brand: state.sponsor.deal.brand }));
       } catch (err) { render(); toast(err.message, true); }
     };
   });
@@ -7879,6 +8120,34 @@ function renderMail(page) {
         state = r.state;
         render();
         toast(r.result.done > 0 ? tr('C’est écrit : lance le jeu, tes nouveaux points t’attendent dans l’écran Entraînement.') : tr('C’est écrit dans ta sauvegarde.'));
+      } catch (err) { b.disabled = false; toast(err.message, true); }
+    };
+  });
+  page.querySelectorAll('[data-spdossier]').forEach((b) => {
+    b.onclick = () => { view.dcJump = 'dc-sponsor'; view.spPick = true; go('dossier'); };
+  });
+  page.querySelectorAll('[data-sppick]').forEach((b) => { b.onclick = () => { view.spPick = !view.spPick; render(); }; });
+  if (view.spPick && page.querySelector('.sp-offer--ds')) loadBootChoices();
+  page.querySelectorAll('[data-spboot]').forEach((b) => {
+    b.onclick = async () => {
+      page.querySelectorAll('[data-spboot]').forEach((x) => { x.disabled = true; });
+      try { state = await live.bootsChoose(Number(b.dataset.spboot)); render(); } catch (err) { render(); toast(err.message, true); }
+    };
+  });
+  page.querySelectorAll('[data-spapply]').forEach((b) => {
+    b.onclick = async () => {
+      const ok = await kConfirm({
+        title: tr('Mettre ces crampons dans ta sauvegarde ?'),
+        body: `${spName(state.sponsor.deal)}\n\n${tr('Le jeu doit être fermé : sauvegarde ta partie et quitte le jeu avant de continuer. LifeLegend garde une copie de ta sauvegarde.')}`,
+        ok: tr('Écrire dans ma sauvegarde'),
+      });
+      if (!ok) return;
+      b.disabled = true;
+      try {
+        const r = await live.bootsApply();
+        state = r.state;
+        render();
+        toast(tr('C’est écrit : lance le jeu, tu porteras cette paire.'));
       } catch (err) { b.disabled = false; toast(err.message, true); }
     };
   });
@@ -7932,6 +8201,7 @@ function renderMail(page) {
   const send = $('#mail-send');
   if (send) {
     $('#mail-reply').oninput = (ev) => { drafts.mail[open.id] = ev.target.value; };
+    bindMailMic(page, `mail:${open.id}`, { field: '#mail-reply', send: '#mail-send', get: () => drafts.mail[open.id], set: (v) => { drafts.mail[open.id] = v; } });
     // Une réponse rapide remplit le message (rien ne part tant qu'il n'a pas cliqué sur Envoyer).
     page.querySelectorAll('[data-quick]').forEach((b) => { b.onclick = () => { const ta = $('#mail-reply'); ta.value = b.dataset.quick; drafts.mail[open.id] = ta.value; ta.focus(); }; });
     send.onclick = async () => {
@@ -7987,6 +8257,7 @@ const POS_BY_LANG = {
   ru: ['ВР', 'ЦЗ', 'ЛЗ', 'ПЗ', 'ОПЗ', 'ЦПЗ', 'ЛПЗ', 'ППЗ', 'АПЗ', 'ЛФ', 'ПФ', 'ОФ', 'ЦФ'],
   // vietnamien : les sigles anglais, ceux des jeux de foot au Vietnam
   vi: ['GK', 'CB', 'LB', 'RB', 'DMF', 'CMF', 'LMF', 'RMF', 'AMF', 'LWF', 'RWF', 'SS', 'CF'],
+  nl: ['DM', 'CV', 'LA', 'RA', 'VM', 'CM', 'LM', 'RM', 'AM', 'LB', 'RB', 'SS', 'SP'],
 };
 const posLabel = (code) => { const i = POS_CODES.indexOf(code); return i >= 0 && POS_BY_LANG[lang()] ? POS_BY_LANG[lang()][i] : code; };
 const ARROW_ICON = { 'Très mauvaise': '⬇', Mauvaise: '↘', Normale: '➡', Bonne: '↗', Excellente: '⬆' };
@@ -8073,11 +8344,12 @@ function retroHtml(r) {
   const archived = Object.values(state.seasons || {}).find((x) => x.season === r.season && x.club === r.club);
   const months = new Map();
   for (const f of archived?.log || []) {
-    const m = months.get(f.date.slice(0, 7)) || { apps: 0, goals: 0, assists: 0, sum: 0 };
-    m.apps++; m.goals += f.goals || 0; m.assists += f.assists || 0; m.sum += f.rating || 0;
+    const m = months.get(f.date.slice(0, 7)) || { apps: 0, goals: 0, assists: 0, rated: 0, sum: 0 };
+    m.apps++; m.goals += f.goals || 0; m.assists += f.assists || 0;
+    if (hasNote(f.rating)) { m.rated++; m.sum += f.rating; }
     months.set(f.date.slice(0, 7), m);
   }
-  const monthRows = [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, m]) => `<tr><td>${esc(monthYear(k))}</td><td class="num">${m.apps}</td><td class="num">${m.goals}</td><td class="num">${m.assists}</td><td class="num">${ratingChip(m.apps ? m.sum / m.apps : null)}</td></tr>`).join('');
+  const monthRows = [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, m]) => `<tr><td>${esc(monthYear(k))}</td><td class="num">${m.apps}</td><td class="num">${m.goals}</td><td class="num">${m.assists}</td><td class="num">${ratingChip(m.rated ? m.sum / m.rated : null)}</td></tr>`).join('');
   const aw = state.awards?.seasons?.[r.season];
   const LABEL = { bestPlayer: 'Meilleur joueur de la saison', topScorer: 'Meilleur buteur', topAssists: 'Meilleur passeur', bestKeeper: 'Meilleur gardien' };
   const winners = aw ? Object.entries(LABEL).filter(([k]) => aw[k]?.name).map(([k, l]) => `<div><span class="handle">${tr(l)}</span><b>${esc(aw[k].name)}${aw[k].me ? ` (${tr('toi')})` : ''}</b><span class="handle">${esc(aw[k].club || '')}</span></div>`).join('') : '';
@@ -8312,6 +8584,8 @@ const skLogo = (name, size = 20) => {
 // Chaque écusson sur sa pastille blanche : un écusson sombre reste lisible sur le fond de nuit.
 const scCrest = (name, size = 22) => crestHtml(name, ` sc-crest s${size}`);
 const scSurname = (name) => String(name || '?').trim().split(/\s+/).at(-1).replace(/^.*\.(?=.)/, '');
+// Une vraie note : 0 (anciennes synchros) ou rien veut dire que le jeu ne l'a pas noté, il est entré trop tard.
+const hasNote = (r) => Number.isFinite(r) && r > 0;
 const scMean = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
 const scIsMe = (name) => Boolean(name) && name === state.snapshot.player.name;
 // Le visage d'un joueur, l'écusson de son club en petit. Sans visage : l'écusson, sinon l'initiale.
@@ -8356,6 +8630,7 @@ const SK_POS_BY_LANG = {
   de: ['TW', 'IV', 'AV', 'DM', 'ZM', 'AM', 'OM', 'HS', 'FL', 'MS'],
   ru: ['ВР', 'ЦЗ', 'КЗ', 'ОПЗ', 'ЦПЗ', 'КПЗ', 'АПЗ', 'ОФ', 'КФ', 'ЦФ'],
   vi: ['GK', 'CB', 'FB', 'DMF', 'CMF', 'WM', 'AMF', 'SS', 'WF', 'CF'],
+  nl: ['DM', 'CV', 'VV', 'VM', 'CM', 'ZM', 'AM', 'SS', 'BS', 'SP'],
 };
 const skPos = (k) => (SK_POS_BY_LANG[lang()] || SK_POS_BY_LANG.fr)[k];
 // Lignes du terrain, du but vers l'attaque : gardien, défense, milieu défensif, milieu, milieu offensif, attaque.
@@ -8540,7 +8815,7 @@ function scHome(d) {
       ${scCard(tr('Matchs'), `${shown.map(([ci, is], k) => { const c = d.comps[ci], f = fold[c.key] ?? (anyMine ? !c.mine : k > 0); return `<div class="sc-gh"><span class="sc-link" role="link" tabindex="0" data-sk="comp" data-v="${ci}">${skLogo(c.name, 20)}${esc(c.name)}${c.country ? ` <small>${esc(tr(c.country))}</small>` : ''}</span><small>${trn(is.length, '{n} match', '{n} matchs')}</small><button class="sc-fold" data-sk="fold" data-v="${esc(c.key)}" data-f="${f ? 1 : 0}" aria-label="${f ? tr('Déplier {name}', { name: esc(c.name) }) : tr('Replier {name}', { name: esc(c.name) })}">${sfi(f ? 'next' : 'down')}</button></div>${f ? '' : is.map((i) => scRow(d, i, c.kind === 'league' ? `<small>${tr('J{n}', { n: d.matches[i][3] })}</small>` : '')).join('')}`; }).join('') || scEmpty(tr('Aucun match ce jour-là'), tr('Choisis un autre jour dans la frise.'))}
         ${sorted.length > shown.length ? `<button class="sc-more" data-sk="more"><span>${trn(sorted.length - shown.length, 'Afficher l’autre compétition', 'Afficher les {n} autres compétitions')}</span>${sfi('down')}</button>` : ''}`, { end: scPills(filters.map(([k, lab, f]) => [k, `${lab} ${ids.filter(f).length}`]), fl[0], 'filter') })}
     </div><div class="sc-col sc-col-side">
-      ${mine(n, `${tr('Prochain match')} <span class="sc-tag">${nextIn <= 0 ? tr('Aujourd’hui') : nextIn === 1 ? tr('Demain') : tr('Dans {n} jours', { n: nextIn })}</span>`, n?.hour != null ? hh(n.hour) : 'vs')}
+      ${mine(n, `${tr('Prochain match')} <span class="sc-tag">${nextIn <= 0 ? tr('Aujourd’hui') : nextIn === 1 ? tr('Demain') : trn(nextIn, 'Dans {n} jour', 'Dans {n} jours')}</span>`, n?.hour != null ? hh(n.hour) : 'vs')}
       ${mine(l, tr('Dernier match'), l ? `${l.score[0]} – ${l.score[1]}${scoreNote(l)}` : '')}
       ${ti >= 0 ? scTable(d, ti, { limit: 7, foot: d.leagues.length > 1 ? `<div class="sc-arrows"><button data-sk="table" data-v="-1" aria-label="${tr('Championnat précédent')}">${sfi('prev')}</button><button data-sk="comp" data-v="${ti}">${tr('Tout le classement')}</button><button data-sk="table" data-v="1" aria-label="${tr('Championnat suivant')}">${sfi('next')}</button></div>` : scMore(tr('Tout le classement'), 'comp', ti) }) : ''}
       ${scPotm(d)}
@@ -8722,7 +8997,8 @@ function sumStats(list) {
   let n = 0, sum = 0;
   for (const x of list) {
     for (const k of Object.keys(t)) t[k] += x?.[k] || 0;
-    if (Number.isFinite(x?.avgRating) && x.apps) { sum += x.avgRating * x.apps; n += x.apps; }
+    const rated = x?.rated ?? x?.apps;
+    if (Number.isFinite(x?.avgRating) && rated) { sum += x.avgRating * rated; n += rated; }
   }
   return { ...t, avgRating: n ? sum / n : null };
 }
@@ -8861,8 +9137,8 @@ function scAbilities(prof) {
 // Comparé au reste de l'équipe, match par match, d'après les notes des compositions de la sauvegarde.
 function scVsTeam(s, motm) {
   const me = s.player.name;
-  const list = s.fixtures.filter((f) => f.played && Number.isFinite(f.me?.rating) && f.clubLineup?.length).map((f) => {
-    const others = f.clubLineup.filter((x) => x.name !== me && Number.isFinite(x.rating)).map((x) => x.rating);
+  const list = s.fixtures.filter((f) => f.played && hasNote(f.me?.rating) && f.clubLineup?.length).map((f) => {
+    const others = f.clubLineup.filter((x) => x.name !== me && hasNote(x.rating)).map((x) => x.rating);
     return { f, mine: f.me.rating, team: scMean(others), rank: 1 + others.filter((r) => r > f.me.rating).length, n: others.length + 1 };
   }).filter((x) => x.team != null);
   const pts = list.map((x) => ({ date: x.f.date, value: x.mine, valueText: `${sfRating(x.mine)} · ${tr('équipe')} ${sfRating(x.team)}`, label: sfMatchLabel(x.f), sub: `${gzShort(x.f.competition)} · ${fmtDate(x.f.date, { day: 'numeric', month: 'short' })} · ${tr('{rank} sur {n} dans l’équipe', { rank: ordinal(x.rank), n: x.n })}` }));
@@ -8879,7 +9155,7 @@ function scSplits(s) {
   const mine = s.fixtures.filter((f) => f.played && f.me);
   const side = (v) => {
     const l = mine.filter((f) => f.venue === v), sum = (k) => l.reduce((n, f) => n + (f.me[k] || 0), 0);
-    return { n: l.length, min: sum('minutes'), g: sum('goals'), a: sum('assists'), note: scMean(l.map((f) => f.me.rating).filter(Number.isFinite)) };
+    return { n: l.length, min: sum('minutes'), g: sum('goals'), a: sum('assists'), note: scMean(l.map((f) => f.me.rating).filter(hasNote)) };
   };
   const [h, e] = [side('domicile'), side('extérieur')];
   const league = s.fixtures.filter((f) => f.played && f.score && f.competition === s.league.name);
@@ -9057,11 +9333,12 @@ function scPlayer(d) {
   const t = several ? sumStats(clubs.map((c) => c.stats)) : s.stats.total;
   const log = clubs.flatMap((c) => c.matches.filter((f) => f.played && f.me).map((f) => ({ ...f, club: c.club })));
   const at = (f) => (several ? ` · ${f.club}` : '');
-  const ratingPts = log.map((f) => ({ date: f.date, value: f.me.rating, valueText: `${sfRating(f.me.rating)} / 10`, label: sfMatchLabel(f), sub: `${gzShort(f.competition)}${at(f)} · ${fmtDate(f.date, { day: 'numeric', month: 'short' })} · ${tr('{n} min', { n: f.me.minutes })}` }));
+  const ratedLog = log.filter((f) => hasNote(f.me.rating));
+  const ratingPts = ratedLog.map((f) => ({ date: f.date, value: f.me.rating, valueText: `${sfRating(f.me.rating)} / 10`, label: sfMatchLabel(f), sub: `${gzShort(f.competition)}${at(f)} · ${fmtDate(f.date, { day: 'numeric', month: 'short' })} · ${tr('{n} min', { n: f.me.minutes })}` }));
   // Tous les matchs joués par le club : ceux qu'il a manqués comptent aussi, à zéro minute.
   const clubGames = clubs.flatMap((c) => c.matches.filter((f) => f.played).map((f) => ({ ...f, club: c.club })));
   const minutePts = clubGames.map((f) => ({ date: f.date, value: f.me?.minutes || 0, alt: Boolean(f.me && !f.me.starter), valueText: f.me ? tr('{n} min', { n: f.me.minutes }) : tr('pas joué'), label: sfMatchLabel(f), sub: `${gzShort(f.competition)}${at(f)} · ${fmtDate(f.date, { day: 'numeric', month: 'short' })}${f.me ? ` · ${f.me.starter ? tr('titulaire') : tr('entré en jeu')}` : ''}` }));
-  const firstHere = log.findIndex((f) => f.club === s.club.name);
+  const firstHere = ratedLog.findIndex((f) => f.club === s.club.name);
   const split = several && firstHere > 0 ? { index: firstHere, label: `→ ${s.club.name}` } : null;
   const firstGameHere = clubGames.findIndex((f) => f.club === s.club.name);
   const splitGames = several && firstGameHere > 0 ? { index: firstGameHere, label: `→ ${s.club.name}` } : null;
@@ -9084,16 +9361,16 @@ function scPlayer(d) {
   const series = { 'sfa-form': ratingPts, 'sfa-minutes': minutePts };
   let body;
   if (tab === 'over') {
-    const notes = log.map((f) => f.me.rating).filter(Number.isFinite);
+    const notes = ratedLog.map((f) => f.me.rating);
     const best = notes.length ? Math.max(...notes) : null, low = notes.length ? Math.min(...notes) : null, lastN = notes.at(-1) ?? null, gain = notes.length > 1 ? lastN - notes[0] : null;
     const tile = scTile;
-    const logos = log.map((f) => teamEmblem(f.home === f.club ? f.away : f.home));
+    const logos = ratedLog.map((f) => teamEmblem(f.home === f.club ? f.away : f.home));
     const form = scCard(`${tr('Forme')}${colon()} ${sfRating(t.avgRating)}`, `<div class="sc-tiles">${tile(tr('Dernier match'), sfRating(lastN))}${tile(tr('Meilleure note'), sfRating(best))}${tile(tr('Note la plus basse'), sfRating(low))}${tile(tr('Évolution'), gain == null ? '—' : `${gain > 0 ? '+' : ''}${sfRating(gain)}`, gain > 0 ? 'up' : gain < 0 ? 'down' : '')}</div><div class="sc-pad">${sfLineChart('sfa-form', ratingPts, { split, logos, W: 540, H: 210 })}</div>`, { cls: 'sc-form-card c6', end: `<small>${trn(notes.length, '{n} match noté', '{n} matchs notés')}</small>` });
     // La saison : le terrain des postes joués, puis un match à la fois.
     const shownF = s.fixtures.filter((f) => f.played && f.me && (fl === 'all' || fl === `c:${f.competition}`));
     const k = Math.max(0, Math.min(shownF.length - 1, view.scLog ?? shownF.length - 1)), f = shownF[k];
     const fi = f && d?.byKey?.get(`${f.date}|${f.homeRef}|${f.awayRef}`);
-    const st = sumStats([{ apps: shownF.length, starts: shownF.filter((x) => x.me.starter).length, minutes: shownF.reduce((n, x) => n + x.me.minutes, 0), goals: shownF.reduce((n, x) => n + x.me.goals, 0), assists: shownF.reduce((n, x) => n + x.me.assists, 0), avgRating: scMean(shownF.map((x) => x.me.rating)) }]);
+    const st = sumStats([{ apps: shownF.length, starts: shownF.filter((x) => x.me.starter).length, minutes: shownF.reduce((n, x) => n + x.me.minutes, 0), goals: shownF.reduce((n, x) => n + x.me.goals, 0), assists: shownF.reduce((n, x) => n + x.me.assists, 0), rated: shownF.filter((x) => hasNote(x.me.rating)).length, avgRating: scMean(shownF.map((x) => x.me.rating).filter(hasNote)) }]);
     const chips = [['all', `${tr('Tous')} ${s.fixtures.filter((x) => x.played && x.me).length}`], ...comps.map((c) => [`c:${c}`, `${gzShort(c)} ${s.fixtures.filter((x) => x.competition === c && x.played && x.me).length}`])];
     const season = scCard(`${esc(s.season || '')} · ${tr('Match par match')}`, `<div class="sc-season"><div>
         ${d && scPositionsPlayed(d, shownF).size >= 2 ? `<div class="sc-spitch">${scFullLines}${scPosDots(d, shownF)}</div>
@@ -9126,7 +9403,7 @@ function scPlayer(d) {
     const next = s.next, nextI = next ? d?.byKey?.get(`${next.date}|${next.homeRef}|${next.awayRef}`) : undefined;
     const days = next ? sfDays(s.gameDate, next.date) : 0;
     const nextCard = next ? scCard(tr('Prochain match'), `<div class="sc-pick-top"><span>${scCrest(next.home, 32)}<b>${esc(next.home)}</b></span><div><strong>${next.hour != null ? hh(next.hour) : 'vs'}</strong></div><span class="away"><b>${esc(next.away)}</b>${scCrest(next.away, 32)}</span></div>
-      <p class="sc-fine sc-center">${esc(gzShort(next.competition))} · ${esc(fmtDate(next.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${next.stadium ? ` · ${esc(next.stadium)}` : ''}</p>${nextI !== undefined ? scMore(tr('Voir le match'), 'open', nextI) : ''}`, { cls: 'c4', end: `<small>${days <= 0 ? tr('Aujourd’hui') : days === 1 ? tr('Demain') : tr('Dans {n} jours', { n: days })}</small>` }) : '';
+      <p class="sc-fine sc-center">${esc(gzShort(next.competition))} · ${esc(fmtDate(next.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${next.stadium ? ` · ${esc(next.stadium)}` : ''}</p>${nextI !== undefined ? scMore(tr('Voir le match'), 'open', nextI) : ''}`, { cls: 'c4', end: `<small>${days <= 0 ? tr('Aujourd’hui') : days === 1 ? tr('Demain') : trn(days, 'Dans {n} jour', 'Dans {n} jours')}</small>` }) : '';
     const byComp = scCard(tr('Par compétition'), `<div class="sc-pad"><table class="data"><thead><tr><th></th>${['MJ', 'Tit.', 'Min', 'B', 'PD', 'Note'].map((x) => `<th class="num">${tr(x)}</th>`).join('')}</tr></thead><tbody>${Object.entries(s.stats.byCompetition).map(([c, x]) => statRow(gzShort(c), x)).join('')}${statRow(tr('Total'), s.stats.total)}</tbody></table></div>`, { cls: next ? 'c8' : 'c12' });
     const hasSquad = scSquadCard(s, here.length, ''), hasLeague = scLeagueCard(s, d, '');
     body = `<div class="sc-grid-player">${hero}${scRadar(prof) || ''}${form}${season}${vs.html}${minutes}${goals}${scSplits(s)}${scSquadCard(s, here.length, hasLeague ? 'c7' : 'c12')}${scLeagueCard(s, d, hasSquad ? 'c5' : 'c12')}${scAbilities(prof)}${fame.html}${training}${byComp}${nextCard}</div>`;
@@ -9852,8 +10129,8 @@ addEventListener('scroll', ptScrollSpy, { passive: true, capture: true });
 // Réglages (refonte du 2026-11-09, sur sa référence « Settings ») : un titre, des onglets, et dans chaque onglet des
 // lignes (l'intitulé à gauche, le réglage et son explication à droite) ; en bas, Annuler et Enregistrer. Tous les
 // onglets restent dans la page (cachés) : Enregistrer prend aussi ce qui a changé dans un autre onglet.
-const LANGS = [['fr', 'Français'], ['en', 'English'], ['es', 'Español'], ['it', 'Italiano'], ['pt', 'Português'], ['de', 'Deutsch'], ['ru', 'Русский'], ['vi', 'Tiếng Việt']];
-const LANG_FLAGS = { fr: '🇫🇷', en: '🇬🇧', es: '🇪🇸', it: '🇮🇹', pt: '🇧🇷', de: '🇩🇪', ru: '🇷🇺', vi: '🇻🇳' };
+const LANGS = [['fr', 'Français'], ['en', 'English'], ['es', 'Español'], ['it', 'Italiano'], ['pt', 'Português'], ['de', 'Deutsch'], ['ru', 'Русский'], ['vi', 'Tiếng Việt'], ['nl', 'Nederlands']];
+const LANG_FLAGS = { fr: '🇫🇷', en: '🇬🇧', es: '🇪🇸', it: '🇮🇹', pt: '🇧🇷', de: '🇩🇪', ru: '🇷🇺', vi: '🇻🇳', nl: '🇳🇱' };
 // ---------- LifeStyle ----------
 // Sa vie hors du terrain (src/world/lifestyle.js) : Ma vie, Décisions, Fortune, Proches. Le moteur calcule tout
 // (live.lifestyle) ; la page montre et envoie ses gestes. Maquette A « Banque privée » choisie le 2026-11-25, habillée
@@ -11086,6 +11363,11 @@ async function doSync({ bioAsked = false } = {}) {
     return false;
   }
   if (!bioAsked && state) {
+    // Une ancienne carrière ouverte pour la relire : la synchro lirait la sauvegarde d'une autre.
+    if ((await live.careers().catch(() => null))?.reading) {
+      toast(tr('Tu relis une ancienne carrière : sa sauvegarde n’est plus sur ce PC. Reviens à ta partie pour synchroniser.'), false, { label: tr('Changer de carrière'), run: () => setTimeout(openCareerMenu, 0) });
+      return false;
+    }
     const fresh = await live.newCareerInfo().catch(() => null);
     if (fresh) { openBioStep(fresh); return false; }
   }
@@ -11204,7 +11486,11 @@ async function init() {
   });
   // Sans carrière : la fenêtre de configuration (renderSetup), quel que soit le site ouvert.
   if (!settings.savePath && state) current = 'settings';
+  // Il vient de changer de carrière : la même page, dans l'autre.
+  const opened = takeCareerOpened();
+  if (opened && opened.site !== 'settings' && SITES.some((x) => x.id === opened.site)) current = opened.site;
   if (bootError) renderCrash(bootError); else render();
+  if (opened && state && !bootError) careerOpenedToast(opened);
   refreshSyncInfo();
   recoveryNotice();
   // Tout premier lancement : l'animation d'ouverture, avant les étapes de démarrage (si la vidéo est là).

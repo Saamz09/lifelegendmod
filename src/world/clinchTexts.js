@@ -1,6 +1,6 @@
 'use strict';
 // Posts écrits par LifeLegend quand un titre, une montée ou une relégation est acquis d'avance (src/world/clinch.js),
-// dans les 8 langues. v : { club, league, n (matchs qui lui restent), season }.
+// dans les 9 langues. v : { club, league, n (matchs qui lui restent), season }.
 
 const ruPl = (n, one, few, many) => { const a = Math.abs(Number(n)) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; };
 
@@ -53,6 +53,12 @@ const T = {
     relegation: (v) => `${v.club} không thể trụ hạng ở ${v.league}: việc xuống hạng đã được xác định ${left(v.n)}. Chúng tôi sẽ làm mọi thứ để trở lại. Cảm ơn người hâm mộ.`,
     champion: (v) => `🏆 ${v.club} vô địch ${v.league}${v.season ? ` ${v.season}` : ''}! Chức vô địch được đảm bảo ${left(v.n)}.`,
   }),
+  nl: (left) => ({
+    title: (v) => `🏆 KAMPIOEN!\n\n${v.club} is ${v.league}-kampioen, ${left(v.n)}. Bedankt allemaal: spelers, staf en supporters!`,
+    promotion: (v) => `⬆️ PROMOTIE!\n\n${v.club} is zeker van promotie, ${left(v.n)}. Wat een seizoen!`,
+    relegation: (v) => `${v.club} kan zich niet meer handhaven (${v.league}): de degradatie is een feit, ${left(v.n)}. We zullen er alles aan doen om terug te keren. Bedankt aan onze supporters.`,
+    champion: (v) => `🏆 ${v.club} is ${v.league}-kampioen${v.season ? ` ${v.season}` : ''}! De titel is binnen, ${left(v.n)}.`,
+  }),
 };
 // « à 3 matchs de la fin » ; s'il a déjà fini ses matchs (les autres jouent encore), « avant la fin de la saison ».
 const LEFT = {
@@ -64,6 +70,7 @@ const LEFT = {
   de: (n) => (n > 0 ? `${n} ${n === 1 ? 'Spiel' : 'Spiele'} vor Schluss` : 'vor Saisonende'),
   ru: (n) => (n > 0 ? `за ${n} ${ruPl(n, 'матч', 'матча', 'матчей')} до конца` : 'до конца сезона'),
   vi: (n) => (n > 0 ? `khi còn ${n} trận` : 'trước khi mùa giải kết thúc'),
+  nl: (n) => (n > 0 ? `${n} ${n === 1 ? 'wedstrijd' : 'wedstrijden'} voor het einde` : 'nog voor het einde van het seizoen'),
 };
 
 const clinchTexts = (language) => (T[language] || T.fr)(LEFT[language] || LEFT.fr);

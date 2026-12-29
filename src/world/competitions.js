@@ -6,6 +6,7 @@
 const DATA = require('../data/competitionAccounts.json');
 const { competitionMatches, leagueTable } = require('../save/blReader');
 const { realClubHandle } = require('./clubAccounts');
+const { tableCard } = require('./postCards');
 const { postTexts, deName } = require('./postTexts');
 const { roundEleven, seasonAwards, raceRankings, completeRounds } = require('./awards');
 const { winnerOf, scoreLabel } = require('./matchResult');
@@ -132,9 +133,13 @@ function scorersLine(m, nameOf) {
   return all.length ? `⚽ ${all.join(', ')}` : '';
 }
 
+// Une petite compétition d'un autre pays n'a rien à faire dans son fil (2026-12-27 : la coupe de Thaïlande chez un joueur de
+// National 1), sauf s'il suit son compte. near, follows : null = pas de tri.
+const farAway = (imp, g, near, follows) => Boolean(near) && imp < 60 && !near(g.matches) && !follows?.(g.acc.handle);
+
 // Posts des comptes de compétitions pour les matchs joués entre deux synchros.
 // Rend [{ author, text, importance }], au plus `max`, les plus importants d'abord.
-function competitionPosts({ career, snapshot, from, nameOf, max = 8, language = 'fr' }) {
+function competitionPosts({ career, snapshot, from, nameOf, max = 8, language = 'fr', near = null, follows = null }) {
   const L = postTexts(language);
   const to = snapshot.gameDate;
   const clubRef = snapshot.club.ref;
@@ -171,6 +176,7 @@ function competitionPosts({ career, snapshot, from, nameOf, max = 8, language = 
     // Compétition inventée par PES (aucune équipe réelle) : pas de compte.
     if (!g.acc.real && !g.matches.some((m) => realTeam(m.home) || realTeam(m.away))) continue;
     const imp = importance(g.acc, ctx);
+    if (farAway(imp, g, near, follows)) continue;
     const isLeague = g.league;
     const mine = g.matches.find((m) => m.home.ref === clubRef || m.away.ref === clubRef);
     // Le match du joueur : un post à part, avec les buteurs.
@@ -187,10 +193,11 @@ function competitionPosts({ career, snapshot, from, nameOf, max = 8, language = 
     // Son championnat : le classement après la journée, et les buteurs toutes les 3 journées.
     if (g.acc.key === leagueKey && isLeague) {
       const table = seasonTable(career.matches, g.competitionId, g.gameName);
+      const caption = `📊 ${L.tableAfter(L.round(g.round + 1))}`;
       const top = table.slice(0, 5).map((r, i) => `${i + 1}. ${r.team} · ${L.pts(r.pts)}`);
       const myRow = table.findIndex((r) => r.ref === clubRef);
       const extra = myRow >= 5 ? `\n…\n${myRow + 1}. ${table[myRow].team} · ${L.pts(table[myRow].pts)}` : '';
-      posts.push({ author: author(g.acc), importance: imp - 1, text: `📊 ${L.tableAfter(L.round(g.round + 1))}\n\n${top.join('\n')}${extra}` });
+      posts.push({ author: author(g.acc), importance: imp - 1, text: `${caption}\n\n${top.join('\n')}${extra}`, media: tableCard({ competition: g.acc.name, rows: table, club: table[myRow]?.team, caption }) });
       const race = (snapshot.scorerRace?.top || []).filter((r) => r.name).slice(0, 5);
       if ((g.round + 1) % 3 === 0 && race.length) {
         posts.push({ author: author(g.acc), importance: imp - 2, text: `👟 ${L.scorers(g.acc.name)}\n\n${race.map((r, i) => `${i + 1}. ${r.name}${r.team ? ` (${r.team})` : ''} · ${r.goals}`).join('\n')}` });
@@ -244,7 +251,7 @@ const fixtureLine = (m, L) => `${m.home.name} – ${m.away.name}${hourOf(m, L) ?
 // Posts d'avant-match pour les matchs des 3 prochains jours (journée de championnat repérée par sa date médiane,
 // coupes par jour de match), et un post « jour de match » pour le sien. `done` : avant-matchs déjà publiés.
 // Rend [{ author, text, importance, key }], au plus `max`.
-function previewPosts({ career, snapshot, done = new Set(), max = 4, language = 'fr' }) {
+function previewPosts({ career, snapshot, done = new Set(), max = 4, language = 'fr', near = null, follows = null }) {
   const L = postTexts(language);
   const today = snapshot.gameDate, until = addDays(today, 3);
   const clubRef = snapshot.club.ref;
@@ -285,6 +292,7 @@ function previewPosts({ career, snapshot, done = new Set(), max = 4, language = 
     const median = medianOf(g);
     if (median < today || median > until) continue;
     const imp = importance(g.acc, ctx) - 3;
+    if (farAway(imp + 3, g, near, follows)) continue;
     // Son match : « jour de match » le jour même, « demain » la veille.
     const mine = g.matches.find((m) => (m.home.ref === clubRef || m.away.ref === clubRef) && (m.date === today || m.date === addDays(today, 1)));
     const mineKey = mine && `${mine.date === today ? 'jour' : 'veille'}|${mine.date}|${mine.home.ref}|${mine.away.ref}`; // la veille, puis le jour même

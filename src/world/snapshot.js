@@ -18,11 +18,21 @@ const BIG_LEAGUES = [0x11, 0x12, 0x13, 0x14, 0x32, 0x15, 0x16];
 
 // Note officielle du jeu (sur 10, par pas de 0,5) : la valeur brute vaut environ note × 5
 // (calibré sur un 7,5 en jeu = 37 dans la sauvegarde ; 22/25/27/30/32/35 = 4,5…7,0).
-const ratingFromRaw = (raw) => raw / 10; // note en dixièmes (blReader : 58 = 5,8)
+// Note en dixièmes (blReader : 58 = 5,8). 0 : le jeu n'a pas noté ce joueur, entré trop tard (vu le 2026-12-27 : 4 minutes
+// et moins) ; ce n'est pas une note, et elle ne compte dans aucune moyenne.
+const ratingFromRaw = (raw) => (raw > 0 ? raw / 10 : null);
+// La moyenne d'une ligne de statistiques ; rated n'est gardé que si des matchs n'ont pas été notés.
+function closeRating(s) {
+  if (s.rated) s.avgRating = Math.round((s.ratingSum / s.rated) * 100) / 100;
+  if (s.rated === s.apps) delete s.rated;
+  delete s.ratingSum;
+  return s;
+}
 // Postes de la feuille de match (bits 14-17 de la composition, lus par blReader), en toutes lettres pour l'IA.
 const LINEUP_POSITIONS = ['gardien', 'défenseur central', 'arrière latéral', 'milieu défensif', 'milieu central', 'milieu latéral', 'milieu offensif', 'second attaquant', 'ailier', 'avant-centre'];
 
 function ratingWord(rating) {
+  if (rating == null) return null;
   if (rating >= 8.5) return 'exceptionnel';
   if (rating >= 7.5) return 'excellent';
   if (rating >= 7) return 'très bon';
@@ -319,19 +329,16 @@ function buildSnapshot(career, names = null) {
   if (next) next.odds = odds(table, next.homeRef, next.awayRef);
 
   // Statistiques de la saison, totales et par compétition.
-  const blank = () => ({ apps: 0, starts: 0, minutes: 0, goals: 0, assists: 0, avgRating: null, ratingSum: 0 });
+  const blank = () => ({ apps: 0, starts: 0, minutes: 0, goals: 0, assists: 0, avgRating: null, rated: 0, ratingSum: 0 });
   const stats = { total: blank(), byCompetition: {} };
   for (const f of played) {
     if (!f.me) continue;
     for (const s of [stats.total, (stats.byCompetition[f.competition] ||= blank())]) {
       s.apps++; s.starts += f.me.starter ? 1 : 0; s.minutes += f.me.minutes; s.goals += f.me.goals; s.assists += f.me.assists;
-      s.ratingSum += f.me.rating;
+      if (f.me.rating !== null) { s.rated++; s.ratingSum += f.me.rating; }
     }
   }
-  for (const s of [stats.total, ...Object.values(stats.byCompetition)]) {
-    if (s.apps) s.avgRating = Math.round((s.ratingSum / s.apps) * 100) / 100;
-    delete s.ratingSum;
-  }
+  for (const s of [stats.total, ...Object.values(stats.byCompetition)]) closeRating(s);
 
   // Sélection nationale : groupe convoqué (effectif de la sélection), matchs et statistiques de la saison.
   let nationalTeam = null;
@@ -342,10 +349,10 @@ function buildSnapshot(career, names = null) {
     const ntStats = blank();
     for (const f of ntFixtures) {
       if (!f.played || !f.me) continue;
-      ntStats.apps++; ntStats.starts += f.me.starter ? 1 : 0; ntStats.minutes += f.me.minutes; ntStats.goals += f.me.goals; ntStats.assists += f.me.assists; ntStats.ratingSum += f.me.rating;
+      ntStats.apps++; ntStats.starts += f.me.starter ? 1 : 0; ntStats.minutes += f.me.minutes; ntStats.goals += f.me.goals; ntStats.assists += f.me.assists;
+      if (f.me.rating !== null) { ntStats.rated++; ntStats.ratingSum += f.me.rating; }
     }
-    if (ntStats.apps) ntStats.avgRating = Math.round((ntStats.ratingSum / ntStats.apps) * 100) / 100;
-    delete ntStats.ratingSum;
+    closeRating(ntStats);
     const ntPlayed = ntFixtures.filter((f) => f.played);
     // Titres de la sélection (La Licence : « un titre avec son pays »), comme les coupes du club : tous les matchs de la
     // compétition joués, une finale seule ce jour-là, gagnée. Ni les matchs amicaux ni les qualifications.
@@ -395,13 +402,13 @@ function buildSnapshot(career, names = null) {
   for (const m of clubMatches) {
     if (!m.played) continue;
     for (const e of m.home.ref === club.ref ? m.homeLineup : m.awayLineup) {
-      const r = squadMap.get(e.playerId) || { name: nameOf(e.playerId), me: e.playerId === player.id, apps: 0, starts: 0, minutes: 0, goals: 0, assists: 0, ratingSum: 0 };
-      r.apps++; r.starts += e.starter ? 1 : 0; r.minutes += e.minutes; r.goals += e.goals; r.assists += e.assists; r.ratingSum += ratingFromRaw(e.ratingRaw);
+      const r = squadMap.get(e.playerId) || { name: nameOf(e.playerId), me: e.playerId === player.id, apps: 0, starts: 0, minutes: 0, goals: 0, assists: 0, avgRating: null, rated: 0, ratingSum: 0 };
+      r.apps++; r.starts += e.starter ? 1 : 0; r.minutes += e.minutes; r.goals += e.goals; r.assists += e.assists;
+      if (e.ratingRaw > 0) { r.rated++; r.ratingSum += ratingFromRaw(e.ratingRaw); }
       squadMap.set(e.playerId, r);
     }
   }
-  const squad = [...squadMap.values()]
-    .map(({ ratingSum, ...r }) => ({ ...r, avgRating: Math.round((ratingSum / r.apps) * 100) / 100 }))
+  const squad = [...squadMap.values()].map(closeRating)
     .sort((a, b) => b.minutes - a.minutes);
 
   // Dernière journée jouée du championnat et prochaine journée (avec cotes).
@@ -433,7 +440,7 @@ function buildSnapshot(career, names = null) {
     competitionNames: competitionNames(career),
     gameDate: gameDay(career, played),
     season: seasonLabel(seasonMatches),
-    player: { id: player.id, name: player.name, nationality: player.nationality, contractUntil: player.contractUntil || null, salary: player.salary || null, history: player.history || null, record: recordOf(career), offers: player.offers || [], interests: player.interests || [], profile: player.profile || null, training: player.training || null, positionPrefs: player.positionPrefs || null, careerStart: player.careerStart || null, shirt: shirtOf(career, club.ref, player.id) },
+    player: { id: player.id, name: player.name, nationality: player.nationality, contractUntil: player.contractUntil || null, salary: player.salary || null, history: player.history || null, record: recordOf(career), offers: player.offers || [], interests: player.interests || [], profile: player.profile || null, training: player.training || null, positionPrefs: player.positionPrefs || null, boots: player.boots ?? null, careerStart: player.careerStart || null, shirt: shirtOf(career, club.ref, player.id) },
     club: { ref: club.ref, name: club.name, short: club.short, stadium: club.stadium, coach: club.coach },
     league: { id: leagueId, name: career.competitions.get(leagueId) || career.save.league || null },
     stats,

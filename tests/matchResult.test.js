@@ -21,8 +21,9 @@ test('le score écrit, dans chaque langue', () => {
   assert.strictEqual(scoreLabel({ score: [2, 2], pens: [3, 1] }, 'fr'), '2-2 (t.a.b. 3-1)');
   assert.strictEqual(scoreLabel({ score: [2, 2], pens: [3, 1] }, 'en'), '2-2 (pens 3-1)');
   assert.strictEqual(scoreLabel({ score: [2, 1], aet: true }, 'de'), '2-1 n.V.');
+  assert.strictEqual(scoreLabel({ score: [2, 2], pens: [3, 1] }, 'nl'), '2-2 (n.s. 3-1)');
   assert.strictEqual(scoreLabel({ score: [1, 0] }, 'it'), '1-0');
-  assert.strictEqual(Object.keys(MARKS).length, 8);
+  assert.strictEqual(Object.keys(MARKS).length, 9);
 });
 
 test('le post du club : une séance gagnée est une victoire, avec le score de la séance', () => {

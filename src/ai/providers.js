@@ -53,7 +53,7 @@ const PROVIDERS = {
     label: 'Groq — gratuit',
     keyHint: 'gsk_…',
     baseUrl: 'https://api.groq.com/openai/v1',
-    models: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b'],
+    models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'], // llama-3.3-70b-versatile : arrêté par Groq le 2026-08-16
   },
   // Ollama (2026-12-13, sa demande « gemma4:12b ») : le modèle tourne sur le PC du joueur, sans clé ni quota. Un seul
   // modèle proposé : un modèle léger ou de secours qu'il n'aurait pas téléchargé ferait échouer la synchro.

@@ -1,5 +1,5 @@
 'use strict';
-// Posts écrits par LifeLegend pour sa retraite (src/world/retirement.js), dans les 8 langues : le merci de son dernier
+// Posts écrits par LifeLegend pour sa retraite (src/world/retirement.js), dans les 9 langues : le merci de son dernier
 // club et l'hommage de son club de cœur (plaque, maillot retiré, statue).
 // v : { player, apps, goals, seasons, trophies, shirt }
 
@@ -62,6 +62,13 @@ const T = {
     shirt: (v) => (v.shirt ? `Số áo ${v.shirt} sẽ không bao giờ được sử dụng lại ở câu lạc bộ: nó mãi thuộc về ${v.player}.` : `Số áo của ${v.player} được treo vĩnh viễn: không ai ở câu lạc bộ mặc lại số áo ấy.`),
     plaque: (v) => `Tên của ${v.player} sẽ được khắc trên một tấm biển trong đường hầm sân vận động.`,
     tail: (v) => `${v.seasons} mùa giải${v.trophies ? ` và ${v.trophies} danh hiệu` : ''} cùng chúng tôi. Cảm ơn.`,
+  },
+  nl: {
+    thanks: (v) => (v.apps ? `Bedankt voor alles, ${v.player}.\n\n${pl(v.apps, 'wedstrijd', 'wedstrijden')}, ${pl(v.goals, 'doelpunt', 'doelpunten')}${v.seasons > 1 ? ` en ${v.seasons} seizoenen` : ''} in onze kleuren. Geniet van je pensioen, en tot ziens in het stadion.` : `Bedankt voor alles, ${v.player}. Geniet van je pensioen.`),
+    statue: (v) => `Er komt een standbeeld van ${v.player} voor ons stadion.`,
+    shirt: (v) => (v.shirt ? `Rugnummer ${v.shirt} wordt bij de club nooit meer gedragen: het blijft van ${v.player}.` : `Het shirt van ${v.player} gaat met pensioen: niemand draagt zijn nummer nog bij de club.`),
+    plaque: (v) => `De naam van ${v.player} komt op een plaquette in de spelerstunnel van het stadion.`,
+    tail: (v) => `${pl(v.seasons, 'seizoen', 'seizoenen')}${v.trophies ? ` en ${pl(v.trophies, 'prijs', 'prijzen')}` : ''} bij ons. Bedankt.`,
   },
 };
 

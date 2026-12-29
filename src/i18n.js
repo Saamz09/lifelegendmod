@@ -7,7 +7,7 @@ const path = require('path');
 const vm = require('vm');
 
 const DIR = path.join(__dirname, '..', 'lifelegend', 'i18n');
-const LANGS = ['en', 'es', 'it', 'pt', 'de', 'ru', 'vi'];
+const LANGS = ['en', 'es', 'it', 'pt', 'de', 'ru', 'vi', 'nl'];
 const cache = {};
 
 function dict(lang) {

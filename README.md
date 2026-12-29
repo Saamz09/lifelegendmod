@@ -4,8 +4,8 @@
 *The internet of your Become a Legend career — English below.*
 
 LifeLegend lit ta sauvegarde Become a Legend et en tire un monde qui réagit à chaque match. Les faits viennent de la
-sauvegarde, le style vient de l'IA, avec ta propre clé. En huit langues : français, English, español, italiano,
-português, Deutsch, русский, Tiếng Việt.
+sauvegarde, le style vient de l'IA, avec ta propre clé. En neuf langues : français, English, español, italiano,
+português, Deutsch, русский, Tiếng Việt, Nederlands.
 
 | Site | Ce que c'est |
 |---|---|
@@ -23,13 +23,13 @@ compétitions et visages des joueurs sont lus dans les fichiers de ton jeu à ch
 aucun. Un souci ? Réglages › À propos › « Préparer le rapport » (un fichier à relire, sans clé ni données
 personnelles ; rien ne part tout seul).
 
-> **Version 1.4.6.** LifeLegend est une fiction : les vrais joueurs, entraîneurs et clubs viennent de ton jeu,
+> **Version 1.4.7.** LifeLegend est une fiction : les vrais joueurs, entraîneurs et clubs viennent de ton jeu,
 > mais tout ce qu'on leur fait dire est écrit par l'IA. Ce ne sont pas leurs propos ; ne les leur attribue pas hors de
 > LifeLegend. Mod de fan non officiel, sans lien avec Konami, les auteurs de Football Life, les clubs ni les joueurs.
 
 ## Installer (joueurs)
 
-Télécharge le dossier portable de la dernière version (`LifeLegend-1.4.6-win-x64.zip`, page **Releases** du dépôt), décompresse-le
+Télécharge le dossier portable de la dernière version (`LifeLegend-1.4.7-win-x64.zip`, page **Releases** du dépôt), décompresse-le
 où tu veux et lance `LifeLegend.exe`. Le mode d'emploi complet est dans [docs/LISEZMOI.txt](docs/LISEZMOI.txt) (copié
 dans le dossier portable). Ce qui change d'une version à l'autre : [CHANGELOG.md](CHANGELOG.md).
 
@@ -98,7 +98,7 @@ Editor » d'AlexDelPiero23. Idée d'origine : TyNet (College Football 27), réé
 
 LifeLegend reads your SP Football Life 2027 Become a Legend save and builds a world that reacts to every match. Facts
 come from the save, the writing comes from the AI, with your own key. Available in French, English, Spanish, Italian,
-Portuguese, German, Russian and Vietnamese (Settings › Appearance).
+Portuguese, German, Russian, Vietnamese and Dutch (Settings › Appearance).
 
 - **La Transversale**: the football daily: your match and career, the big leagues and European cups, the player of the
   month and of the year, and in every edition an editorial on the life of one league.
@@ -120,11 +120,11 @@ Portuguese, German, Russian and Vietnamese (Settings › Appearance).
 Light or dark theme on every site, your own colours (five palettes or a colour picker). Crests, competition logos and
 player faces are read from your game files at each sync: LifeLegend ships none of them.
 
-**Version 1.4.6.** LifeLegend is fiction: real players, coaches and clubs come from your game, but everything
+**Version 1.4.7.** LifeLegend is fiction: real players, coaches and clubs come from your game, but everything
 they say here is written by AI and is not their words; never attribute it to them outside LifeLegend. Unofficial fan
 mod, not affiliated with Konami, the makers of Football Life, any club or player.
 
-Players: download the latest build (`LifeLegend-1.4.6-win-x64.zip`, **Releases** page), unzip it anywhere and run
+Players: download the latest build (`LifeLegend-1.4.7-win-x64.zip`, **Releases** page), unzip it anywhere and run
 `LifeLegend.exe`; see [docs/README.txt](docs/README.txt). By default LifeLegend only reads your save. It writes to it only with the game closed and a backup each time: when you click
 "Apply in the game" under an email from your club or coach (suspension, rest or bench, training-point bonus), and with
 two options in Settings › Save file: Influence effects (a formation or tactic agreed with your coach, verified in

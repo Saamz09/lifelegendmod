@@ -166,6 +166,7 @@ table { width: 100%; border-collapse: collapse; }
 .avatar.t-betting { background: #3f5e2a; } .avatar.t-highlights { background: #111111; } .avatar.t-fan { background: #5b5750; }
 .avatar.t-player { background: #2c4f86; } .avatar.t-coach { background: #4a4741; } .avatar.t-agent { background: #6b4e2e; }
 .avatar.t-competition { background: #6b5313; } .avatar.t-national { background: #23335c; }
+.avatar.t-brand { background: #17181d; }
 :root[data-theme="dark"] .avatar.t-highlights { background: #2a2a2e; }
 .avatar.emblem { overflow: hidden; padding: 4px; border-radius: var(--r-m); background: #fff; box-shadow: inset 0 0 0 1px rgba(17, 17, 17, .08); }
 .avatar.emblem img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -447,7 +448,7 @@ table { width: 100%; border-collapse: collapse; }
 .gz-frame-is-duel .gz-frame-face:last-child { --gz-mc: var(--gz-c2, var(--gz-c1, #6b7280)); }
 .gz-frame-is-duel .gz-frame-vs { align-self: center; }
 .gz-feature .gz-frame-is-duel .gz-frame-face { width: auto; height: clamp(90px, 12vw, 170px); }
-.gz-feature .gz-frame-is-person .gz-frame-crests { position: absolute; inset: 0; display: block; padding: 0; }
+.gz-feature .gz-frame-is-person .gz-frame-crests { display: block; padding: 0; }
 .gz-feature .gz-frame-is-person .gz-frame-face { position: absolute; top: 11%; left: 50%; height: 40%; max-height: 210px; transform: translateX(-50%); }
 .gz-frame-mark { position: absolute; top: 8%; right: 7%; display: grid; place-items: center; width: clamp(20px, 11cqw, 60px); aspect-ratio: 1; }
 .gz-frame-mark .gz-crest { width: 100%; height: 100%; filter: drop-shadow(0 0 1px rgba(255, 255, 255, .9)) drop-shadow(0 3px 8px rgba(0, 0, 0, .4)); }
@@ -457,11 +458,9 @@ table { width: 100%; border-collapse: collapse; }
 @container (max-width: 170px) { .gz-frame-crests.has-mid { gap: 2%; } .gz-frame-crests.has-mid .gz-crest--big { width: 25%; } .gz-frame-form { padding: .2em .4em; font-size: 9.5px /* hors échelle */; } }
 .gz-feature .gz-frame-cap { display: none; }
 .gz-frame:has(> .gz-frame-cap) .gz-frame-crests.has-mid { padding-bottom: 6%; }
-/* La grande bannière garde ses écussons en haut : le score, le « vs » ou le micro restent à leur hauteur. */
-.gz-feature .gz-frame-crests.has-mid { padding-bottom: 0; }
-.gz-feature .gz-frame-mid { align-self: flex-start; margin-top: calc(clamp(90px, 12vw, 170px) / 2 - .5em); }
-.gz-feature .gz-frame-form { margin-top: calc(clamp(90px, 12vw, 170px) / 2 - .78em); }
-.gz-feature .gz-frame-badge { align-self: flex-start; margin-top: calc((clamp(90px, 12vw, 170px) - clamp(24px, 15cqw, 76px)) / 2); }
+/* La grande bannière : les écussons, et ce qu'il y a entre eux, au milieu de la place libre au-dessus du titre. --gz-txt : la
+   hauteur du texte, mesurée par gzFit (app.js). Un texte long : les écussons rapetissent au lieu de passer sous le titre. */
+.gz-feature .gz-feature-art .gz-frame .gz-frame-crests { align-items: center; padding-block: 18px calc(var(--gz-txt, 46%) + 4px); }
 /* Les cartes larges : la place de ce qu'il y a entre les écussons. */
 .gz-wide-cards .gz-frame-crests.has-mid .gz-crest--big { width: 30%; height: auto; max-height: 66%; }
 .gz-framelink { display: block; }
@@ -593,8 +592,9 @@ table { width: 100%; border-collapse: collapse; }
 /* Dernières infos : le plus récent en grand, le titre posé sur l'illustration, et quatre autres dessous. */
 .gz-feature { position: relative; display: flex; align-items: flex-end; min-height: clamp(300px, 34vw, 440px); overflow: hidden; border-radius: var(--gz-r); background: var(--tv); color: #fff; isolation: isolate; }
 .gz-feature-art { position: absolute; inset: 0; z-index: -1; display: block; }
-.gz-feature .gz-frame-crests { align-items: flex-start; padding-top: clamp(1.2rem, 3%, 2.2rem); gap: clamp(2rem, 7vw, 6rem); }
-.gz-feature .gz-crest--big { width: auto; height: clamp(90px, 12vw, 170px); max-height: none; }
+/* Deux écussons et le micro tiennent toujours dans la largeur de la carte (cqw : un centième de cette largeur). */
+.gz-feature .gz-frame-crests, .gz-feature .gz-frame-crests.has-mid { gap: clamp(1rem, 7cqw, 6rem); }
+.gz-feature .gz-frame-crests .gz-crest--big { width: auto; max-width: 30%; height: clamp(90px, 12vw, 170px); max-height: 100%; }
 .gz-feature::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgba(0, 0, 0, .9) 0%, rgba(0, 0, 0, .62) 40%, transparent 72%); pointer-events: none; }
 /* Le texte laisse la place du coin découpé, en bas à droite. */
 .gz-feature-text { display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; max-width: 920px; padding: clamp(1.1rem, 2.4vw, 1.9rem); padding-right: calc(74px + clamp(1.1rem, 2.4vw, 1.9rem)); }
@@ -1207,6 +1207,9 @@ table { width: 100%; border-collapse: collapse; }
 .tw-poll-edit label { display: flex; align-items: center; gap: 8px; margin: 0; }
 .tw-poll-edit input { flex: 1; min-width: 0; height: var(--btn-m); padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-m); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
 .tw-poll-edit input:focus { border-color: var(--gold); outline: none; }
+.tw-media-edit .tw-photo, .tw-media-edit .post-video { margin: 0; }
+.tw-media-edit .tw-photo img, .tw-media-edit .post-video { max-height: 260px; }
+.tw-media-edit .fineprint { margin: 0; }
 .tw-poll-edit-foot { display: flex; justify-content: space-between; gap: 8px; }
 .tw .tw-linkbtn { padding: 0; border: 0; background: none; color: var(--gold-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .tw .tw-poll-x { display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-3); cursor: pointer; }
@@ -1299,6 +1302,42 @@ table { width: 100%; border-collapse: collapse; }
 .tw .tw-quote.tw-quote-gone { color: var(--ink-3); font-size: 14px; background: var(--surface-2); cursor: default; }
 .tw-post-text { margin: 0 0 16px; color: var(--ink); font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tw .promise, .tw .replay-card, .tw .post-video, .tw .liked-by { margin: -4px 0 12px; }
+/* Les images des comptes de Kop (kcScoreHtml, kcLineupHtml, kcTableHtml) : des affiches sombres dans les deux thèmes, comme
+   les terrains de Scoreline. Deux liserés en haut, aux couleurs des clubs (cmPaintColors). */
+.kc { position: relative; margin: -2px 0 12px; overflow: hidden; border-radius: var(--r-l); background: #15171d; color: #fff; }
+.kc-bar { position: absolute; top: 0; left: 0; z-index: 1; width: 50%; height: 4px; background: var(--cm-c1, #6b7280); }
+.kc-bar.away { right: 0; left: auto; }
+.kc .kc-top { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 16px 0; color: rgba(255, 255, 255, .72); font-size: 12px; font-weight: 600; line-height: 1.3; }
+.kc-top > span { min-width: 0; }
+.kc-top > i { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: auto; font-style: normal; font-weight: 500; }
+.kc-duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 12px; padding: 16px; }
+.kc-team { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; text-align: center; }
+.kc-team b { font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.kc-mid { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 6px; }
+.kc-mid b { font-size: var(--fs-h2); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kc-mid b i { margin-inline: .14em; font-style: normal; opacity: .45; }
+.kc-mid small { padding: 2px 10px; border-radius: var(--r-pill); background: rgba(255, 255, 255, .12); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.kc-mid small.on { background: #f0c24b; color: #17181d; }
+.kc-goals { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 0 16px 16px; }
+.kc .kc-goals ul { display: grid; align-content: start; gap: 2px; margin: 0; padding: 0; color: rgba(255, 255, 255, .84); font-size: 13px; line-height: 1.35; list-style: none; text-align: center; }
+.kc-goals li { overflow-wrap: anywhere; }
+.kc-goals li i { color: rgba(255, 255, 255, .6); font-style: normal; font-variant-numeric: tabular-nums; }
+.kc-pitch { position: relative; display: flex; flex-direction: column; justify-content: space-around; gap: 8px; margin-top: 12px; padding: 14px 8px 16px; }
+.kc .sc-pf { background: #2a2d36; color: rgba(255, 255, 255, .8); }
+.kc .sc-ppl.me .sc-pf { box-shadow: 0 0 0 2px #f0c24b; }
+.kc ol { margin: 0; padding: 8px 8px 10px; list-style: none; }
+.kc-table li { display: grid; grid-template-columns: 22px 22px minmax(0, 1fr) 28px 36px 34px; align-items: center; gap: 8px; margin: 0; padding: 5px 8px; border-radius: var(--r-s); font-size: 13px; font-variant-numeric: tabular-nums; }
+.kc-table li > i { color: rgba(255, 255, 255, .6); font-style: normal; text-align: right; }
+.kc-table li > b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.kc-table li > span:not(.sc-crest) { color: rgba(255, 255, 255, .72); text-align: right; }
+.kc-table li > strong { font-weight: 700; text-align: right; }
+.kc-table li.kc-head > b { grid-column: span 2; }
+.kc-table li.kc-head > * { color: rgba(255, 255, 255, .6); font-size: 12px; font-weight: 500; }
+.kc-table li.me { background: rgba(240, 194, 75, .16); }
+.kc-table li.me > b, .kc-table li.me > i { color: #f6d27a; font-weight: 700; }
+.kc-table li.kc-gap { display: block; height: 0; margin: 4px 8px; padding: 0; border-top: 1px dashed rgba(255, 255, 255, .22); border-radius: 0; }
+.tw .tw-photo { margin: -2px 0 12px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-l); background: #8c8e92; }
+.tw .tw-photo img { display: block; width: 100%; max-height: 420px; object-fit: contain; }
 /* Rumeur mercato : son niveau de fiabilité, puis confirmée ou démentie. */
 .tw .tw-rumor { display: inline-block; align-self: flex-start; margin: -4px 0 12px; padding: 3px 9px; border-radius: var(--r-s); background: var(--surface-2); color: var(--ink-2); font-size: 13px; font-weight: 700; }
 .tw .tw-rumor.t-confirmed { background: var(--win-soft); color: var(--win); }
@@ -1858,7 +1897,9 @@ table { width: 100%; border-collapse: collapse; }
 .sm-field select, .sm-field input { flex: 1; min-width: 0; height: var(--btn-s); padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-m); background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
 .sm-field select:focus, .sm-field input:focus { outline: 2px solid color-mix(in srgb, var(--gold) 45%, transparent); outline-offset: 1px; }
 .sm-compose-note { margin-left: 14px; color: var(--ink-3); font-size: 13px; }
-.sm-footer { display: flex; align-items: center; padding: 4px 0 0 52px; }
+.sm-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 4px 0 0 52px; }
+.sm-footer .gz-mic { flex: none; white-space: nowrap; }
+.sm-footer .gz-mic-note { text-align: end; }
 .sm-btn { display: inline-flex; align-items: center; gap: 8px; height: var(--btn-m); padding: 0 16px; border: 1px solid transparent; border-radius: var(--btn-r); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; transition: filter .15s; }
 .sm-btn .ri { font-size: 17px /* hors échelle */; }
 .sm-btn-primary { background: var(--gold); color: var(--on-gold); }
@@ -3988,7 +4029,7 @@ button:active:not(:disabled), .btn:active:not(:disabled) { transform: scale(.97)
 /* =====================================================================
    LE CONTRAT D'ÉQUIPEMENTIER — une carte dans le fil de MailBox et dans le dossier : la paire du jeu, le logo de la marque, les conditions.
    ===================================================================== */
-.sp-offer { display: grid; grid-template-columns: 190px minmax(0, 1fr); grid-template-rows: auto auto; margin: 4px 0 12px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.sp-offer { display: grid; grid-template-columns: 190px minmax(0, 1fr); grid-template-rows: auto 1fr; margin: 4px 0 12px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
 .sp-art { grid-row: 1; aspect-ratio: 1; overflow: hidden; background: #8c8e92; }
 /* L'image du jeu a un cadre rouge : on le coupe. */
 .sp-art img { display: block; width: 100%; height: 100%; object-fit: contain; clip-path: inset(6%); transform: scale(1.12); }
@@ -4009,6 +4050,41 @@ button:active:not(:disabled), .btn:active:not(:disabled) { transform: scale(.97)
 .sp-earned small { flex-basis: 100%; }
 .sp-earned b { color: var(--m-tx, var(--ink)); font-size: 20px; font-weight: 700; }
 .sp-earned span { color: var(--ink-3); font-size: 12px; }
+.sp-model { margin: -4px 0 0; color: var(--ink); font-size: 15px; font-weight: 600; }
+.sp-pair { display: grid; gap: 8px; }
+.sp-btns .sm-btn { height: auto; min-height: var(--btn-m); }
+/* Dans la colonne étroite d'un mail, la photo passe au-dessus. */
+.sm-msg:has(> .sp-offer) { container-type: inline-size; }
+@container (max-width: 560px) {
+  .sm-msg > .sp-offer { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .sm-msg > .sp-offer .sp-art { grid-row: auto; aspect-ratio: 2 / 1; }
+  .sm-msg > .sp-offer .sp-band { grid-row: auto; }
+  .sm-msg > .sp-offer .sp-main { grid-column: auto; grid-row: auto; }
+}
+/* Ses objectifs avec la marque, et ce qui se passe avec elle. */
+.sp-goals { display: grid; gap: 8px; width: 100%; max-width: 520px; }
+.sp-goals > small { color: var(--ink-3); font-size: 12px; }
+.sp-goal { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; align-items: baseline; font-size: 14px; }
+.sp-goal b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sp-goal progress { appearance: none; grid-column: 1 / -1; width: 100%; height: 6px; border: 0; }
+.sp-goal progress::-webkit-progress-bar { border-radius: var(--r-pill); background: var(--line); }
+.sp-goal progress::-webkit-progress-value { border-radius: var(--r-pill); background: var(--ink); }
+.sp-goal.done progress::-webkit-progress-value { background: #2f9e62; }
+.sp-goal em { grid-column: 1 / -1; color: var(--ink-3); font-size: 12px; font-style: normal; }
+.sp-goal.done em, .sp-goal.done b { color: var(--m-tx, var(--ink)); font-weight: 700; }
+.sp-notice, .sp-duel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; width: 100%; padding: 10px 12px; border-left: 3px solid var(--line); border-radius: 0 var(--r-m) var(--r-m) 0; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.sp-notice p, .sp-duel p { flex: 1 1 220px; margin: 0; font-size: 13px; line-height: 1.4; }
+.sp-notice.bad { border-left-color: #d9534a; } .sp-notice.good { border-left-color: #2f9e62; }
+.sp-worn { margin: 0; color: var(--ink-2); font-size: 13px; }
+.sp-worn.on { color: var(--m-tx, var(--ink)); font-weight: 600; }
+.sp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.sp-tile { display: grid; grid-template-rows: auto 1fr; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: var(--r-l); background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sp-tile:hover { border-color: var(--line); }
+.sp-tile.on { border-color: currentColor; }
+.sp-tile:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.sp-shot { display: block; aspect-ratio: 1; overflow: hidden; background: #8c8e92; }
+.sp-shot img { display: block; width: 100%; height: 100%; object-fit: contain; clip-path: inset(6%); transform: scale(1.12); }
+.sp-tile b { padding: 7px 9px 9px; font-size: 12px; font-weight: 600; line-height: 1.3; }
 .sp-none { margin: 0 0 6px; color: var(--ink-3); font-size: 14px; }
 .sp-offer--ds { margin-bottom: 8px; }
 @media (max-width: 620px) {
@@ -4099,6 +4175,22 @@ html, body { height: 100%; overflow: hidden; background: var(--sh-back); }
 .ll-menu small { padding: 6px 10px 5px; color: var(--sh-ink-2); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .ll-menu button { padding: 8px 10px; border: 0; border-radius: var(--r-m); background: none; color: var(--sh-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .ll-menu button:hover { background: var(--sh-rail); color: #fff; }
+/* Changer de carrière : l'écusson du club, le nom, où elle en est. */
+.ll-menu { width: 320px; max-width: calc(100vw - 32px); max-height: calc(100vh - 96px); overflow-y: auto; }
+.ll-menu hr { width: auto; margin: 6px 10px; border: 0; border-top: 1px solid var(--sh-ink-2); opacity: .22; }
+.ll-cars { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; }
+.ll-cars p { margin: 0; padding: 8px 10px; color: var(--sh-ink-2); font-size: 13px; }
+.ll-menu .ll-car { display: flex; flex: none; align-items: center; gap: 10px; min-height: 44px; padding: 5px 10px; }
+.ll-car-c { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #fff; color: #16171b; font-size: 11px /* hors échelle */; font-weight: 700; }
+.ll-car-c img { width: 22px; height: 22px; object-fit: contain; }
+.ll-car-t { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.3; }
+.ll-car-n { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ll-car-t b, .ll-menu .ll-car-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-car-t b { font-weight: 600; }
+.ll-menu .ll-car-t small { padding: 0; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.ll-car em { flex: none; padding: 1px 7px; border-radius: var(--r-pill); background: var(--gold-soft); color: var(--ink); font-size: 10px; font-style: normal; font-weight: 600; }
+.ll-car > .hi { flex: none; width: 16px; height: 16px; }
+.ll-menu .ll-car:hover small { color: inherit; opacity: .8; }
 .ll-sheet { display: flex; flex: 1; min-height: 0; padding: 7px; border-radius: 22px /* hors échelle */; background: var(--sh-sheet); }
 .ll-view { flex: 1; min-width: 0; overflow: hidden auto; border-radius: 16px /* hors échelle */; background: var(--bg); overscroll-behavior: contain; }
 /* Les sites en carte remplissent la feuille : c'est elle, maintenant, qui flotte. */

@@ -60,7 +60,7 @@ test('à la synchro : rien d’annoncé la première fois, puis chaque nouveau s
   assert.deepStrictEqual(achievementsFacts(fresh.slice(1, 2)), [{ achievement: 'first hat-trick', date: '2027-03-03', opponent: 'Adversaire 3' }]);
 });
 
-test('les noms : 8 langues pour chaque succès, et le même catalogue que Panthéon', () => {
+test('les noms : 9 langues pour chaque succès, et le même catalogue que Panthéon', () => {
   assert.strictEqual(ACHIEVEMENTS.length, 26);
   for (const id of IDS) for (const l of LANGS) assert.ok(LABELS[id]?.[l], `${id} ${l}`);
   assert.strictEqual(achievementPost('fr', 'William Marshall (@wm9)', 'hat_trick', { opponent: 'Toronto FC', date: '18 avril 2027' }), '🏅 Succès débloqué pour William Marshall (@wm9) : « Triplé » (contre Toronto FC, 18 avril 2027).');

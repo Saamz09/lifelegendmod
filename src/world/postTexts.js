@@ -3,7 +3,7 @@
 // clubs et des compétitions, ralentis et vidéos, réponses types des joueurs mentionnés, promesses, brief du matin.
 // Une table par langue, avec la grammaire de chacune (élision, ordinaux, genre) ; le français est la référence.
 
-const LOCALES = { fr: 'fr-FR', en: 'en-GB', es: 'es-ES', it: 'it-IT', pt: 'pt-BR', de: 'de-DE', ru: 'ru-RU', vi: 'vi-VN' };
+const LOCALES = { fr: 'fr-FR', en: 'en-GB', es: 'es-ES', it: 'it-IT', pt: 'pt-BR', de: 'de-DE', ru: 'ru-RU', vi: 'vi-VN', nl: 'nl-NL' };
 const langOf = (l) => (LOCALES[l] ? l : 'fr');
 const dateOf = (iso) => { const [y, m, d] = String(iso).split('-').map(Number); return new Date(y, m - 1, d); };
 const hh = (h) => `${String(h).padStart(2, '0')}:00`;
@@ -1278,6 +1278,159 @@ const T = {
       yourClub: 'CLB của bạn',
     },
     agentSubject: { offer: 'Đã nhận lời đề nghị', open: 'Kỳ chuyển nhượng đã mở', eve: 'Ngày cuối của kỳ chuyển nhượng' },
+  },
+  nl: {
+    win: '✅ GEWONNEN!', draw: '🤝 Gelijkspel.', loss: '❌ Nederlaag.', fullTime: 'EINDSTAND',
+    feat: { hat: 'HATTRICK', brace: 'TWEE GOALS', goal: 'DOELPUNT', assist: 'ASSIST' },
+    featLine: (what, who, both, opp) => `${what} van ${who}${both} tegen ${opp}!`,
+    alsoAssists: (a) => (a > 1 ? ` en ${a} assists` : ' en een assist'),
+    seasonGoal: (n) => `Zijn ${n}e doelpunt van het seizoen.`,
+    motm: (who, r) => `⭐ Man van de wedstrijd: ${who}${r ? `, cijfer ${r}` : ''}.`,
+    fanVote: (month, who, pct) => `🗳️ Speler van de maand ${month}: jullie hebben gestemd!\n\n🏆 ${who}, gekozen met ${pct}% van de stemmen. Gefeliciteerd!`,
+    joins: (name, club, from) => `✍️ OFFICIEEL | ${name} tekent bij ${club}${from ? ` en komt over van ${from}` : ''}. Welkom!`,
+    leavesFor: (name, from, to) => `👋 ${name} verlaat ${from} voor ${to}. Bedankt en veel succes!`,
+    leaves: (name, club, to) => `👋 ${name} verlaat ${club}${to ? ` voor ${to}` : ''}. Bedankt en veel succes!`,
+    extends: (who, club, date) => `✍️ OFFICIEEL | ${who} verlengt zijn contract bij ${club} tot ${date}!`,
+    ended: 'AFGELOPEN',
+    round: (n) => `Speelronde ${n}`,
+    resultsRound: (round) => `Uitslagen ${round.charAt(0).toLowerCase()}${round.slice(1)}`,
+    resultsDay: (acc, day) => `${acc} · uitslagen van ${day}`,
+    more: (n) => `… en nog ${n} ${plural(n, 'wedstrijd', 'wedstrijden')}`,
+    tableAfter: (round) => `De stand na ${round.charAt(0).toLowerCase()}${round.slice(1)}`,
+    pts: (n) => `${n} ptn`,
+    scorers: (acc) => `Topscorers · ${acc}`,
+    playerRace: (acc) => `Strijd om speler van het seizoen · ${acc}`,
+    ntList: (team, match) => `Selectie ${team}${match ? ` voor ${match}` : ''}`,
+    huddle: {
+      nextMatch: (opp, day, hour, place) => `Volgende wedstrijd: ${opp}, ${day}${hour != null ? ` om ${hour}:00` : ''}${place ? `, ${place}` : ''}. Wees op tijd.`,
+    },
+    conduct: {
+      warningSubject: () => 'Over je gedrag',
+      warning: ({ quote, target }) => `Wat je ${{ press: 'op de persconferentie', kop: 'op Kop', huddle: 'in de groepschat' }[quote.source]} hebt gezegd: “${quote.quote}”. ${{ coach: 'Je mag het oneens zijn met mijn keuzes, maar je toont wel respect.', teammates: 'We vallen onze eigen ploeggenoten niet aan.', club: 'Zo praat je niet over de club waarvoor je speelt.' }[target]} Dit handel ik één keer onder ons af. De volgende keer treft de club een maatregel.`,
+      leftOutSubject: (n) => (n > 1 ? 'Disciplinaire beslissing: twee wedstrijden buiten de selectie' : 'Disciplinaire beslissing: één wedstrijd buiten de selectie'),
+      leftOut: ({ quote, labels }) => `Na je uitspraken ${{ press: 'op de persconferentie', kop: 'op Kop', huddle: 'in de groepschat' }[quote.source]} (“${quote.quote}”) en ondanks de waarschuwingen heeft de club besloten je buiten de selectie te laten voor ${labels.length > 1 ? `de volgende twee wedstrijden: ${labels.join(' en ')}` : `de volgende wedstrijd: ${labels[0]}`}. Deze beslissing staat vast, wat er ook op het spel staat. Daarna praten we verder.`,
+      warningLife: ({ quote }) => `Ik heb gehoord wat er buiten het veld gebeurt: “${quote.quote}”. Een speler van deze club gedraagt zich, op en naast het veld. Dit handel ik één keer onder ons af. De volgende keer treft de club een maatregel.`,
+      leftOutLife: ({ quote, labels }) => `Na je gedrag buiten het veld (“${quote.quote}”) en ondanks de waarschuwingen heeft de club besloten je buiten de selectie te laten voor ${labels.length > 1 ? `de volgende twee wedstrijden: ${labels.join(' en ')}` : `de volgende wedstrijd: ${labels[0]}`}. Over deze beslissing valt niet te praten, wat er ook op het spel staat. Daarna spreken we elkaar weer.`,
+    },
+    objectives: {
+      item: (it, set) => {
+        const n = it.target, x = ((v) => String(v).replace('.', ','))(it.target);
+        if (it.kind === 'apps') return set.window ? `Speel minstens ${n} van de volgende ${set.window} wedstrijden` : `Speel minstens ${n} competitiewedstrijden`;
+        if (it.kind === 'goals') return `Maak ${n} ${plural(n, 'doelpunt', 'doelpunten')} in de competitie`;
+        if (it.kind === 'ga') return `Wees ${n} keer beslissend in de competitie (doelpunten en assists)`;
+        if (it.kind === 'clean') return `${n} ${plural(n, 'competitiewedstrijd', 'competitiewedstrijden')} zonder tegendoelpunt als je speelt`;
+        return set.window ? `Een gemiddeld cijfer van minstens ${x} in die wedstrijden` : `Een gemiddeld cijfer van minstens ${x} in de competitie`;
+      },
+      value: (it) => (it.kind === 'rating' ? (it.value == null ? '–' : ((v) => String(v).replace('.', ','))(it.value)) : String(it.value ?? 0)),
+      setSubject: (kind) => ({ season: 'Je doelen voor het seizoen', second_half: 'Je doelen voor de rest van het seizoen', comeback: 'Je doelen voor je terugkeer' }[kind]),
+      setBody: ({ kind, lines }) => `${{ season: 'Dit verwacht ik dit seizoen van je:', second_half: 'Dit verwacht ik van je in de rest van het seizoen:', comeback: 'Fijn dat je er weer bent. Dit verwacht ik van je terugkeer:' }[kind]}\n\n${lines.map((l) => `• ${l}`).join('\n')}\n\n${kind === 'comeback' ? 'Kom terug in je eigen tempo, maar kom sterk terug. Na die wedstrijden praten we verder.' : 'Je kunt dit. Aan het einde van de competitie maken we de balans op.'}`,
+      reviewSubject: (kind) => (kind === 'comeback' ? 'Je terugkeer: de balans' : 'Je doelen: de balans'),
+      review: ({ lines, verdict }) => `Zo sta je ervoor met je doelen:\n\n${lines.map((l) => `${l.met ? '✓' : '✗'} ${l.text} (${l.value})`).join('\n')}\n\n${{ all: 'Alles is gehaald: precies wat ik van je verwachtte.', most: 'Een groot deel is gehaald. Ga zo door.', some: 'Het is een begin, maar het is niet genoeg.', none: 'We zijn er nog lang niet. Ik verwacht een reactie.' }[verdict]}`,
+    },
+    dmInbound: {
+      teammateGoal: (opp) => `Mooie goal tegen ${opp}. Ga zo door, we hebben je nodig.`,
+      teammateAssist: (opp) => `Geweldige assist tegen ${opp}. Blijf ons zo aanspelen.`,
+      fanGood: (opp) => `Wat een wedstrijd tegen ${opp}! Bedankt voor alles wat je de club geeft.`,
+      fanAngry: (opp) => `Eerlijk gezegd was dat niet goed genoeg tegen ${opp}. We verwachten veel meer van je.`,
+    },
+    coachAdvice: {
+      subject: (area) => `Training: ${{ shooting: 'afwerken', stamina: 'uithoudingsvermogen', passing: 'passing', defending: 'verdedigend werk', dribbling: 'dribbelen', goalkeeping: 'keeperswerk' }[area]}`,
+      body: ({ area, reason: r }) => (r.form != null ? 'Je vorm loopt terug en dat zie je op het veld. Werk aan je uithoudingsvermogen in je trainingsprogramma, dan komen je benen wel terug.' : r.rating != null ? `Gemiddeld een ${r.rating} over je laatste ${r.matches} wedstrijden: dat is niet het niveau dat ik verwacht. Steek meer punten in dit onderdeel van je trainingsprogramma, dan komt het snel terug.` : {
+        shooting: `Je komt in goede posities, maar ${r.goals} ${plural(r.goals, 'doelpunt', 'doelpunten')} in je laatste ${r.matches} wedstrijden is te weinig voor een aanvaller. Ik wil je aan je afwerking zien werken: steek meer punten in schieten in je trainingsprogramma. Over een paar weken praten we verder.`,
+        stamina: `Als je in de basis staat, ga je er gemiddeld rond de ${r.minutes}e minuut af. Ik heb een speler nodig die 90 minuten meegaat: werk aan je uithoudingsvermogen in je trainingsprogramma.`,
+        passing: `Geen enkele assist in je laatste ${r.matches} wedstrijden. Op het middenveld moet jij de anderen in het spel betrekken: werk op de training aan je passing.`,
+        defending: `We kregen ${r.conceded} ${plural(r.conceded, 'tegendoelpunt', 'tegendoelpunten')} in onze laatste ${r.matches} wedstrijden, en verdedigen begint bij iedereen. Leg de nadruk op verdedigen in je trainingsprogramma.`,
+      }[area]),
+      replyFollow: 'Begrepen, trainer. Ik pas mijn programma deze week aan.',
+      replyIgnore: 'Bedankt voor het advies, trainer, maar ik houd mijn programma voorlopig liever zo.',
+    },
+    trainingBonus: {
+      subjectUp: (n) => `Training: +${n} ${plural(n, 'punt', 'punten')}`,
+      subjectDown: (n) => `Training: −${n} ${plural(n, 'punt', 'punten')}`,
+      reason: {
+        objectives_all: 'je haalt al je doelen',
+        objectives_some: ({ met, of }) => `je hebt al ${met} van je ${of} doelen gehaald`,
+        objectives_most: 'je hebt dit seizoen de meeste van je doelen gehaald',
+        objectives_none: 'je hebt geen enkel van je laatste doelen gehaald',
+        coach_good: 'je houding tegenover mij is onberispelijk',
+        coach_tense: 'onze band staat onder spanning',
+        coach_broken: 'onze band is verbroken',
+        left_out: 'de club heeft je buiten de selectie gelaten',
+        influence_high: ({ score }) => `je invloed bij de club is groot, ${score} van de 100`,
+        influence_low: ({ score }) => `je invloed bij de club is klein, ${score} van de 100`,
+        life_good: 'je leven buiten het veld is op orde: gedisciplineerd en goedgehumeurd',
+        life_discipline: 'je discipline buiten het veld laat te wensen over',
+        life_moral: 'je moreel is tot een dieptepunt gezakt, en dat zie je op de training',
+      },
+      body: ({ reasons, from, to, delta }) => `Ik heb met de staf naar je afgelopen maand gekeken:\n\n${reasonList(reasons, 'niets bijzonders deze maand')}\n\nJe trainingsbonus gaat van ${signed(from)} naar ${signed(to)}. ${delta > 0 ? `Je krijgt er ${delta} ${plural(delta, 'trainingspunt', 'trainingspunten')} bij: verdeel ${delta > 1 ? 'ze' : 'het'} zoals je wilt in je programma.` : `Je verliest ${-delta} ${plural(-delta, 'trainingspunt', 'trainingspunten')}. ${to < 0 ? 'Laat me zien dat je beter kunt.' : 'Niets is definitief: volgende maand kun je dat terugverdienen.'}`}`,
+    },
+    // Conférence d'avant-match annoncée par le coach (src/world/world.js, schedulePrePress).
+    press: {
+      preSubject: ({ opponent }) => `Persconferentie voor ${opponent}`,
+      preWith: ({ match, date }) => `Voor de wedstrijd ${match} (${date}) doen we de persconferentie samen. Ik zit naast je: antwoord eerlijk, de vragen over de ploeg neem ik.\n\nDe perszaal wacht op je in La Transversale.`,
+      preAlone: ({ match, date }) => `Voor de wedstrijd ${match} (${date}) wil de pers jou horen: je doet de persconferentie voor de wedstrijd alleen. Blijf bij het voetbal en beloof niets wat je niet kunt waarmaken.\n\nDe perszaal wacht op je in La Transversale.`,
+    },
+    bench: {
+      restSubject: ({ opponent }) => `Rust tegen ${opponent}`,
+      restBody: ({ matches, days, next, target }) => `Je hebt ${matches.length} wedstrijden gespeeld in ${days} dagen:\n\n${matches.map((m) => `• ${m.day} – ${m.opponent}, ${m.minutes} min`).join('\n')}\n\nIk geef je even rust. De volgende wedstrijd (${next}) staat al vast. Maar voor ${target} begin je op de bank: ik heb je fris nodig voor wat er komt.\n\nHet is geen straf. Als je echt wilt spelen, zeg het me dan, maar ik houd er niet van als mijn keuzes ter discussie worden gesteld.`,
+      restBack: ({ back }) => `Zoals gepland begin je de volgende wedstrijd op de bank. Daarna wil ik je terug: zet je posities nu terug om weer in de basis te staan${back ? ` voor ${back}` : ''}.`,
+      restBecomesCoach: () => 'Je rust zou één wedstrijd duren. Door wat er tussen ons speelt, blijf je op de bank tot het beter gaat.',
+      coachSubject: () => 'Je begint op de bank',
+      coachBody: ({ target }) => `Ik zeg het je recht in je gezicht: het loopt niet tussen ons. Zolang dat zo is, begin je de wedstrijden op de bank${target ? `, vanaf ${target}` : ''}.\n\nVerander je houding, dan praten we verder.`,
+      liftedBack: ({ back }) => `Het gaat beter tussen ons. Je krijgt je kans terug: zet je posities nu terug om weer in de basis te staan${back ? ` voor ${back}` : ''}.`,
+      liftedUnwritten: () => 'Het gaat beter tussen ons: vergeet wat ik zei, je blijft gewoon in de ploeg.',
+      refuseMine: () => 'Trainer, ik voel me goed. Ik wil spelen.',
+      refuseCoach: () => 'Goed. Je speelt. Maar ik houd er niet van als mijn keuzes ter discussie worden gesteld, en ik onthoud het als je geblesseerd raakt.',
+    },
+    teamOfRound: (round) => `Elftal van ${round.charAt(0).toLowerCase()}${round.slice(1)}`,
+    playerOfRound: (name, club, rating) => `Speler van de speelronde: ${name} (${club}) · ${rating}`,
+    lines: { gk: 'DM', def: 'VER', mid: 'MID', att: 'AAN' },
+    awards: (acc, season) => `Prijzen ${acc} ${season}`,
+    awardNames: { bestPlayer: 'Speler van het seizoen', topScorer: 'Topscorer', topAssists: 'Beste aangever', bestKeeper: 'Doelman van het seizoen', xi: 'Elftal van het seizoen' },
+    matchday: 'WEDSTRIJDDAG', tomorrowCaps: 'MORGEN',
+    preview: (round, acc) => `${acc} · ${round}`,
+    today: 'Vandaag', tomorrow: 'Morgen', hour: hh,
+    replayPlain: (m) => `🎥 De herhaling: ${m}.`,
+    replay: [
+      (min, who, m) => `🎥 ${min}' — ${who} scoort! ${m}`,
+      (min, who, m) => `⚽ Bekijk het nog eens: het doelpunt van ${who} (${min}') in ${m}.`,
+    ],
+    clip: (who, min, m) => `📹 De video: het doelpunt van ${who} (${min}'), ${m}.`,
+    clipPlain: (m) => `📹 De beelden van ${m}.`,
+    canned: {
+      teammate: { praise: ['Dank je, broer 🙏', 'Samen 💪', 'Doorgaan!', '❤️', 'Altijd achter je 🤝', 'Hard werken loont 👊'], neutral: ['👊', '🙌', 'Weer aan het werk 💪'], question: ['We zullen zien 😉', 'Focus op de volgende.', 'Iedereen is er klaar voor 💪'], trash: [] },
+      opponent: { praise: ['Respect 🤝', 'Dank je, succes nog.', '🙏'], neutral: ['👊', 'Tot op het veld.'], question: ['Het antwoord komt op het veld.', 'De wedstrijd zal het uitwijzen.'], trash: ['Praat op het veld.', '😂😂', 'Tot aan de aftrap.', 'Minder praten, meer voetballen.', '🥱'] },
+    },
+    promise: {
+      goal: (c, opp) => `${c > 1 ? `${c} keer ` : ''}scoren tegen ${opp}`,
+      assist: (c, opp) => `${c > 1 ? `${c} assists` : 'een assist'} geven tegen ${opp}`,
+      goal_or_assist: (c, opp) => `beslissend zijn tegen ${opp}`,
+      win: (c, opp) => `winnen van ${opp}`,
+      unbeaten: (c, opp) => `niet verliezen van ${opp}`,
+      clean_sheet: (c, opp) => `de nul houden tegen ${opp}`,
+      season_goals: (c) => `${c} doelpunten maken dit seizoen`,
+      season_assists: (c) => `${c} assists geven dit seizoen`,
+      title: (c, opp, league) => `kampioen worden${league ? ` (${league})` : ''}`,
+    },
+    judge: {
+      otherClub: 'hij speelde niet meer voor deze club', didNotPlay: 'hij speelde deze wedstrijd niet', notTracked: 'seizoen niet gevolgd', noMatch: 'wedstrijd niet gevonden',
+      goals: (n) => `${n} ${plural(n, 'doelpunt', 'doelpunten')}`, assists: (n) => `${n} ${plural(n, 'assist', 'assists')}`,
+      either: (n) => `${n} doelpunt(en) of assist(s)`, season: (n) => `${n} dit seizoen`, champion: 'kampioen',
+      finalPos: (p) => `${p}e in de eindstand`, endOfSeason: (n) => `${n} aan het einde van het seizoen`,
+    },
+    brief: {
+      subject: (d) => `De ochtendbrief · ${d}`,
+      hello: 'Goedemorgen,',
+      intro: (d) => `Dit is het belangrijkste uit La Transversale van ${d}.`,
+      last: (m, comp) => `De laatste wedstrijd: ${m}${comp ? ` (${comp})` : ''}.`,
+      table: (club, pos, league, pts) => `De stand${league ? ` (${league})` : ''}: ${club} staat ${pos}e met ${pts} ${plural(pts, 'punt', 'punten')}.`,
+      next: (m, day, h) => `De volgende wedstrijd: ${m}, ${day}${h != null ? ` om ${hh(h)}` : ''}.`,
+      heads: (list) => `Het belangrijkste nieuws:\n${list}`,
+      signoff: 'Veel leesplezier,\nDe redactie van La Transversale',
+      footer: 'Je krijgt deze brief omdat je je hebt aangemeld op latransversale.foot. Wil je hem niet meer: “Afmelden”, onderaan de voorpagina.',
+      yourClub: 'je club',
+    },
+    agentSubject: { offer: 'Bod ontvangen', open: 'De transferperiode is open', eve: 'Laatste dag van de transferperiode' },
   },
 };
 

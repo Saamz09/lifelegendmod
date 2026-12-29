@@ -116,8 +116,8 @@ test('bilan du mois : rien sans l’écran Entraînement lu, sans coach, ni le j
   assert.deepStrictEqual(bonusFactors(none, snap('2027-05-30')).map((f) => f.key), ['objectives_none', 'coach_good']);
 });
 
-test('bilan du mois : le mail du coach dans les 8 langues', () => {
-  for (const l of ['fr', 'en', 'es', 'it', 'pt', 'de', 'ru', 'vi']) {
+test('bilan du mois : le mail du coach dans les 9 langues', () => {
+  for (const l of ['fr', 'en', 'es', 'it', 'pt', 'de', 'ru', 'vi', 'nl']) {
     const L = postTexts(l).trainingBonus;
     const reasons = Object.entries(L.reason).map(([, r]) => ({ text: typeof r === 'function' ? r({ met: 1, of: 3, score: 74 }) : r, points: 1 }));
     assert.ok(reasons.every((r) => r.text && !r.text.includes('undefined')), l);

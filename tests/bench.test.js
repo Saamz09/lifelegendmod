@@ -166,8 +166,8 @@ test('repos écrit puis relation rompue : il reste sur le banc ; banc du coach p
   assert.strictEqual(other.bench.history.at(-1).status, 'lifted');
 });
 
-test('repos : les mails du coach dans les 8 langues', () => {
-  for (const l of ['fr', 'en', 'es', 'it', 'pt', 'de', 'ru', 'vi']) {
+test('repos : les mails du coach dans les 9 langues', () => {
+  for (const l of ['fr', 'en', 'es', 'it', 'pt', 'de', 'ru', 'vi', 'nl']) {
     const L = postTexts(l).bench;
     const texts = [
       L.restSubject({ opponent: 'DC United' }),

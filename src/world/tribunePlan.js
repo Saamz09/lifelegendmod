@@ -1,7 +1,9 @@
 'use strict';
 const { winnerOf, scoreLabel } = require('./matchResult');
 const { NAMES: AWARD_NAMES } = require('./awardRace');
-const { ROMANI, crewOf } = require('./journalists');
+const { ROMANI, crewOf, personaOf } = require('./journalists');
+const { INSIDERS } = require('./rumors');
+const { FAMILIES, familyOf, ballOf, pagesOf, surnameOf } = require('./fanNames');
 // Plan des posts Kop d'une édition, décidé par le code comme celui de La Transversale : qui écrit, sur quoi et dans
 // quel style ; l'IA n'écrit que les textes. Les consignes seules ne suffisaient pas (synchro du 14/01/2021 : aucun post
 // sur le joueur, aucun nouveau compte, presque tout le monde écrivait pareil). Le plan garantit des posts sur lui (avec
@@ -139,6 +141,8 @@ const LAST_NAMES = {
   da: ['Jensen', 'Nielsen', 'Hansen', 'Pedersen', 'Andersen', 'Larsen', 'Sørensen', 'Rasmussen', 'Jørgensen', 'Petersen', 'Madsen', 'Kristensen', 'Olsen', 'Thomsen'],
   be: ['Peeters', 'Janssens', 'Maes', 'Jacobs', 'Willems', 'Claes', 'Goossens', 'Wouters', 'De Smet', 'Dubois', 'Lambert', 'Dupont', 'Simon', 'Laurent'],
 };
+// Les autres pays (fanNames.js) rejoignent les mêmes tables.
+for (const [k, f] of Object.entries(FAMILIES)) { FIRST_NAMES[k] = f.first; NICKNAMES[k] = f.nick; LAST_NAMES[k] = f.last; }
 // Comptes de mèmes inventés, par pays (les autres pays : ceux en anglais).
 const MEME_ACCOUNTS = {
   fr: [['HerosDuGazon', 'Héros du Gazon'], ['LucarneMdr', 'Lucarne Mdr'], ['CornerDuRire', 'Corner du Rire']],
@@ -152,20 +156,30 @@ const MEME_ACCOUNTS = {
 const BRAND_ACCOUNTS = { stats: { handle: 'Scoreline_FR', name: 'Scoreline' }, betting: { handle: 'CoteFoot', name: 'CoteFoot' } };
 // Combien de voix différentes de chaque métier Kop finit par avoir.
 const CAST = { journalist: 2, pundit: 2, meme: 1 };
+const INSIDER_HANDLES = new Set(Object.values(INSIDERS).map((x) => x.handle.toLowerCase())); // les insiders du mercato (rumors.js)
+const LOCAL_PRESS = 3; // journalistes locaux qui suivent son club
+// Des pays dont les prénoms ressemblent à ceux d'avant : leurs habitués restent.
+const SAME_NAMES = { us: 'en', ca: 'en', au: 'en', cb: 'en', sc: 'en', ie: 'en', at: 'de', ch: 'de', br: 'pt', ar: 'es', mx: 'es', la: 'es' };
+// Les mèmes d'un pays qui parle une de ces langues.
+const MEME_LANG = { br: 'pt', ao: 'pt', ar: 'es', mx: 'es', la: 'es', at: 'de', ch: 'de', be: 'fr', ma: 'fr', sn: 'fr', ci: 'fr', cm: 'fr' };
 
 // Le prénom (ou le pseudo) qu'affiche un compte : avant « | » et l'initiale (« Karim B. » → Karim).
-const firstOf = (name) => String(name || '').split(' | ')[0].replace(/\s+[A-Z]\.$/, '').trim();
+const firstOf = (name) => String(name || '').split(' | ')[0].replace(/\s+\p{Lu}\.$/u, '').trim();
+// Et le prénom seul d'un compte qui signe aussi de son nom (« Haruki Sato » → Haruki).
+const givenOf = (name) => firstOf(name).split(' ')[0];
 // Prénoms et pseudos déjà vus sur Kop : un nouveau compte en prend un autre tant qu'il en reste.
 function usedFirsts(state) {
   const out = new Set();
-  for (const a of Object.values(state.accounts || {})) out.add(firstOf(a.name));
-  for (const p of state.feed || []) for (const x of [p, ...(p.replies || [])]) if (x.author && !x.author.isMe) out.add(firstOf(x.author.name));
+  const note = (name) => { out.add(firstOf(name)); out.add(givenOf(name)); };
+  for (const a of Object.values(state.accounts || {})) note(a.name);
+  for (const p of state.feed || []) for (const x of [p, ...(p.replies || [])]) if (x.author && !x.author.isMe) note(x.author.name);
   out.delete('');
   return out;
 }
 // Pays du championnat d'après son nom (prénoms des supporters) ; français par défaut.
-// Un compte prend les prénoms du pays de SON club (clubLeague : club → son championnat, lu dans les scores du monde) ;
-// un supporter neutre, ceux du championnat du joueur.
+// Un compte prend les prénoms du pays de SON club : celui que donne le jeu (clubNation, src/world/nations.js), à défaut
+// celui que dit le nom de son championnat (clubLeague : club → championnat, lu dans les scores du monde) ; un supporter
+// neutre, ceux du club du joueur.
 function langOf(league) {
   const n = String(league || '');
   // Les noms précis d'abord : « Bundesliga », « Superliga » et « Premier Liga » contiennent « liga » (pas l'Espagne).
@@ -182,7 +196,13 @@ function langOf(league) {
   if (/LaLiga|\bLiga\b|Copa del Rey|Segunda/i.test(n)) return 'es';
   return 'fr';
 }
-const plain = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]/g, '');
+// La famille de noms (fanNames.js) d'un club, ou celle du club du joueur.
+function namesFor({ snapshot: s, clubLeague = null, clubNation = null }) {
+  const home = familyOf(clubNation?.get(s.club?.name)) || langOf(s.league?.name);
+  return (club) => (club && familyOf(clubNation?.get(club))) || (club && clubLeague?.get(club) ? langOf(clubLeague.get(club)) : home);
+}
+const LETTERS = { ı: 'i', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ø: 'o', Ø: 'O', æ: 'ae', Æ: 'Ae', œ: 'oe', ß: 'ss', ə: 'e', þ: 'th', ð: 'd' };
+const plain = (s) => String(s || '').replace(/[ıłŁđĐøØæÆœßəþð]/g, (c) => LETTERS[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]/g, '');
 const CLUB_WORDS = new Set(['fc', 'ac', 'as', 'sc', 'cf', 'afc', 'rc', 'ss', 'us', 'olympique', 'stade', 'club', 'sporting', 'real', 'athletic', 'calcio', 'football', 'futbol', 'de', 'la', 'le', 'du']);
 // Mot qui désigne un club dans un pseudo : le plus long hors mots génériques (« Olympique Lyonnais » → Lyonnais).
 function clubTag(name) {
@@ -198,29 +218,39 @@ function rng(seed) {
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 // Un compte qui n'a jamais posté : pseudo et nom crédibles, jamais celui d'un compte connu. firsts : prénoms et pseudos
-// déjà pris (sur Kop et dans ce plan) ; un prénom libre d'abord. Le nom affiché varie comme sur un vrai réseau : le
-// prénom, « prénom | club », « prénom + initiale » ou un pseudo de supporter.
-function newPersona({ rand, lang, club, type, taken, firsts = new Set() }) {
+// déjà pris (sur Kop et dans ce plan) ; un prénom libre d'abord. lang : sa famille de noms (namesFor). Le nom affiché et
+// le pseudo varient comme sur un vrai réseau : le prénom, « prénom | club », « prénom + initiale », prénom et nom, un
+// pseudo de supporter, ou une page de supporters (« Actu SR Colmar »).
+const shortClub = (club) => String(club).replace(/\s+(Football Club|Futbol Club|Soccer Club|FC|SC|CF|AFC)$/i, '').trim() || club;
+function newPersona({ rand, lang, club, type, taken, firsts = new Set(), page: pageOk = false }) {
   const pick = (list) => list[Math.floor(rand() * list.length)];
-  const names = FIRST_NAMES[lang] || FIRST_NAMES.fr, nicks = NICKNAMES[lang] || NICKNAMES.fr;
+  const names = FIRST_NAMES[lang] || FIRST_NAMES.fr, nicks = NICKNAMES[lang] || NICKNAMES.fr, lasts = LAST_NAMES[lang] || LAST_NAMES.fr;
   const tag = club ? clubTag(club) : null;
+  const persona = (handle, name) => { taken.add(handle.toLowerCase()); return { handle, name, type, new: true, style: styleOf(handle, type) || pick(FAN_STYLES) }; };
+  // Une page de supporters : une seule par club et par façon de la nommer.
+  if (pageOk && tag && type === 'fan' && rand() < 0.18) {
+    const page = pick(pagesOf(lang)), name = page.replace('{c}', shortClub(club));
+    const word = plain(page.replace('{c}', '')).slice(0, 15 - Math.min(tag.length, 9)), handle = (page.startsWith('{c}') ? tag.slice(0, 9) + word : word + tag.slice(0, 9)).slice(0, 15);
+    if (handle.length >= 5 && !taken.has(handle.toLowerCase()) && !firsts.has(name)) { firsts.add(name); return persona(handle, name); }
+  }
   for (let i = 0; i < 20; i++) {
-    const nick = rand() < 0.2;
+    const nick = rand() < 0.18;
     const pool = (nick ? nicks : names).filter((n) => !firsts.has(n));
-    const first = pick(pool.length ? pool : nick ? nicks : names);
-    const F = plain(first), f = F.toLowerCase();
+    const first = pick(pool.length ? pool : nick ? nicks : names), last = surnameOf(lang, first, names, lasts, pick);
+    const F = plain(first), f = F.toLowerCase(), L = plain(last || ''), B = pick(ballOf(lang));
     const nn = String(85 + Math.floor(rand() * 22)).slice(-2), n = 1 + Math.floor(rand() * 9);
+    // La moitié des supporters portent leur club dans leur pseudo ; les autres, leur nom, une année ou le mot « foot ».
+    const own = [...(L ? [`${F}${L}`, `${f}_${L.toLowerCase()}`, `${F}${L[0]}${nn}`, `${F[0]}${L}${n}`] : []), `${f}${nn}`, `${F}${B}`, `${F}${B}${nn}`, `${B.toLowerCase()}${F}${n}`];
     const handles = nick ? [F, `${F}${nn}`, `${F}_${n}`, ...(tag ? [`${F}${tag}`] : [])]
-      : tag ? [`${F}_${tag}`, `${f}${tag.toLowerCase()}${nn}`, `${tag}${F}${n}`, `${F}${tag}${nn}`] : [`${F}Foot${nn}`, `foot${f}${n}`, `${f}_ballon`, `${F}LeFoot${n}`];
+      : tag && rand() < 0.55 ? [`${F}_${tag}`, `${f}${tag.toLowerCase()}${nn}`, `${tag}${F}${n}`, `${F}${tag}${nn}`, `${tag}_${F}`] : own;
     // X limite les pseudos à 15 caractères : un format qui tient, plutôt qu'un nom coupé (« AntoineMontpell »).
     const fits = handles.filter((h) => h.length <= 15 && h.length >= 4);
     const handle = fits.length ? pick(fits) : `${(tag || F).slice(0, 13)}${nn}`.slice(0, 15);
     if (taken.has(handle.toLowerCase())) continue;
-    taken.add(handle.toLowerCase());
     firsts.add(first);
     const r = rand();
-    const name = nick ? first : tag && r < 0.35 ? `${first} | ${club}` : r < 0.6 ? `${first} ${'ABCDEFGHJKLMNPRSTV'[Math.floor(rand() * 18)]}.` : first;
-    return { handle, name, type, new: true, style: pick(FAN_STYLES) };
+    const name = nick ? first : tag && r < 0.3 ? `${first} | ${club}` : last && r < 0.45 ? `${first} ${L[0]}.` : last && r < 0.7 ? `${first} ${last}` : first;
+    return persona(handle, name);
   }
   return null;
 }
@@ -246,17 +276,16 @@ const dayPart = (h) => (!Number.isInteger(h) ? '' : h < 12 ? `${h}h, « ce matin
 
 // Rend [{ handle, name, type, new?, style, angle, tag?, supports? }] : une douzaine de posts.
 // world : le football mondial depuis la dernière édition ({ stories: [{ competition, teams, story }], take }), ou null.
-function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, clubLeague = null, rival = null, derby = null, reunion = null, teammate = null, recall = null, race = null, live = [] }) {
+function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, clubLeague = null, clubNation = null, standing = null, rival = null, derby = null, reunion = null, teammate = null, recall = null, race = null, live = [] }) {
   const rand = rng(`${state.careerId}|${s.gameDate}|${state.editions?.length || 0}`);
-  const lang = langOf(s.league?.name);
-  const langFor = (club) => (club && clubLeague?.get(club) ? langOf(clubLeague.get(club)) : lang);
+  const langFor = namesFor({ snapshot: s, clubLeague, clubNation }), lang = langFor(null);
   const taken = new Set([...Object.keys(state.accounts || {}), ...state.feed.flatMap((p) => [p, ...(p.replies || [])]).map((x) => x.author.handle)].map((h) => h.toLowerCase()));
   const used = new Set();
   const slots = [];
   const add = (who, angle, extra = {}) => {
     if (!who) return;
     used.add(who.handle.toLowerCase());
-    slots.push({ handle: who.handle, name: who.name, type: who.type, ...(who.new ? { new: true } : {}), ...(who.persona ? { persona: true, verified: true } : {}), ...(who.new && who.bio_hint ? { bio_hint: who.bio_hint } : {}), style: who.style || styleOf(who.handle, who.type), angle, ...extra });
+    slots.push({ handle: who.handle, name: who.name, type: who.type, ...(who.new ? { new: true } : {}), ...(who.persona ? { persona: true, verified: true } : {}), ...(who.new && who.bio_hint ? { bio_hint: who.bio_hint } : {}), ...(who.local ? { local: who.local } : {}), style: who.style || styleOf(who.handle, who.type), angle, ...extra });
   };
   const since = s.player?.history?.joinedClub || null;
   // Un supporter ou un rival marqué d'un autre club (@RennesMehdi2, @adamlyonnais95 après le départ de Rennes) : écarté.
@@ -270,11 +299,16 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
   const fresh0 = (a) => !since || (firstSeen.get(a.handle.toLowerCase()) || '') > since;
   const accountOf = (h) => { const k = Object.keys(state.accounts || {}).find((x) => x.toLowerCase() === h.toLowerCase()); return k ? state.accounts[k] : null; };
   const supports = (a) => accountOf(a.handle)?.supports || null;
-  const fitsFan = (a) => fresh0(a) && clubsIn(a).every((n) => n === s.club.name) && (!supports(a) || supports(a) === s.club.name);
-  const fitsRival = (a) => fresh0(a) && clubsIn(a).every((n) => league.has(n) && n !== s.club.name);
+  // Une carrière commencée quand son pays n'était pas connu (des prénoms français en Égypte) : le plan ne rappelle plus les
+  // comptes aux prénoms d'ailleurs, de nouveaux prennent leur place. Leurs anciens posts restent.
+  const legacy = langOf(s.league?.name);
+  const known = lang === legacy || SAME_NAMES[lang] === legacy ? null : new Set([...FIRST_NAMES[lang], ...NICKNAMES[lang]]);
+  const fromHere = (a) => !known || known.has(givenOf(a.name)) || known.has(firstOf(a.name));
+  const fitsFan = (a) => fromHere(a) && fresh0(a) && clubsIn(a).every((n) => n === s.club.name) && (!supports(a) || supports(a) === s.club.name);
+  const fitsRival = (a) => fromHere(a) && fresh0(a) && clubsIn(a).every((n) => league.has(n) && n !== s.club.name);
   const regular = (type) => regulars(state, type, used, type === 'fan' || type === 'rival' ? since : null, type === 'fan' ? fitsFan : type === 'rival' ? fitsRival : undefined)[0] || null;
   const firsts = usedFirsts(state);
-  const fresh = (type, club) => newPersona({ rand, lang: langFor(club), club, type, taken, firsts });
+  const fresh = (type, club, page = false) => newPersona({ rand, lang: langFor(club), club, type, taken, firsts, page });
   const leagueRival = () => { const others = (s.table || []).filter((r) => !r.mine).map((r) => r.team); return others.length ? others[Math.floor(rand() * others.length)] : null; };
   // Consultants, journalistes, mèmes : un habitué ; un nouveau quand il en manque (CAST) et que l'habitué a déjà parlé
   // à la dernière édition, ou quand il n'y en a aucun de libre (avant : la place sautait, aucun compte de ce type).
@@ -299,8 +333,25 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
     if (r && !(castOf(type) < (CAST[type] || 1) && spokeLast(r.handle))) return r;
     return newPro({ rand, lang, type, taken }) || r;
   };
+  // La couverture suit sa notoriété (2026-12-27, un joueur : « un manque de cohérence en termes de couverture médiatique ») :
+  // tant que son nom ne porte guère au-delà de son championnat (src/world/standing.js), les personnalités nationales ne
+  // parlent pas de lui ni de son club ; ce sont les journalistes locaux qui le suivent, trois au plus, toujours les mêmes.
+  const local = Boolean(standing) && /^in his league/.test(standing.name_carries || '') && !['star', 'superstar', 'legend'].includes(standing.level);
+  const said = new Map();
+  const localPress = () => {
+    const known0 = Object.entries(state.accounts || {}).filter(([h, a]) => a.type === 'journalist' && !personaOf(h) && !INSIDER_HANDLES.has(h.toLowerCase()) && !/\s\p{Lu}\.$/u.test(a.name || '')
+      && (a.local ? a.local === s.club.name : fromHere(a) && (lastPost.get(h.toLowerCase()) || '') > (since || ''))).map(([handle, a]) => ({ handle, name: a.name, type: 'journalist', local: s.club.name }));
+    const list = [...known0, ...slots.filter((x) => x.local && !known0.some((k) => k.handle === x.handle))];
+    const free = list.filter((x) => !said.get(x.handle)).sort((a, b) => ((lastPost.get(a.handle.toLowerCase()) || '') < (lastPost.get(b.handle.toLowerCase()) || '') ? -1 : 1))[0];
+    const made = !free && list.length < LOCAL_PRESS ? newPro({ rand, lang, type: 'journalist', taken }) : null;
+    const j = free || (made && { ...made, local: s.club.name, style: PRO_STYLES.journalist[1], bio_hint: `covers ${s.club.name} for the local press` }) || list.filter((x) => said.get(x.handle) < 2)[0] || null;
+    if (j) said.set(j.handle, (said.get(j.handle) || 0) + 1);
+    return j && { handle: j.handle, name: j.name, type: 'journalist', local: s.club.name, ...(made && !free ? { new: true, bio_hint: j.bio_hint } : {}), style: j.style || styleOf(j.handle, 'journalist') };
+  };
+  // Un journaliste ou un consultant pour parler de lui et de son club.
+  const press = (type = 'journalist') => (local ? localPress() : pro(type));
   // Les marques de ce monde (Scoreline, CoteFoot) : leur compte unique, même avant leur premier post.
-  const brand = (type) => regular(type) || (BRAND_ACCOUNTS[type] && !used.has(BRAND_ACCOUNTS[type].handle.toLowerCase()) ? { ...BRAND_ACCOUNTS[type], type } : null);
+  const brand = (type) => (BRAND_ACCOUNTS[type] && !used.has(BRAND_ACCOUNTS[type].handle.toLowerCase()) ? { ...BRAND_ACCOUNTS[type], type } : regular(type));
 
   const club = s.club.name;
   const res = (changes.newResults || []).at(-1) || null;
@@ -326,30 +377,35 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
     : `he is fit again after missing ${pt.of_which_missed_through_injury} club match(es) through injury: a fan who wants him back in the team`;
   else if (pt.club_matches_without_him_since >= 2) about = `he has not played for ${pt.club_matches_without_him_since} club matches (last appearance ${pt.last_appearance ? `${pt.last_appearance.date} against ${pt.last_appearance.opponent}` : 'none this season'}): a fan who wants to see him play again and asks why`;
   else about = next ? `what the fans expect from him in ${matchLabel(next)}` : 'what the fans expect from him';
-  add(fresh('fan', club), `${about}. Tag him (@${me}) in the text.`, { tag: me });
-  add(pro('journalist'), `his place in the squad and his future: playing time (FACTS.player.playing_time), contract until ${s.player.contractUntil || 'the date in FACTS'}${changes.window || /^(01|07|08)/.test(String(s.gameDate).slice(5)) ? ', the transfer window' : ''}; nothing that FACTS does not show.`);
+  add(fresh('fan', club, true), `${about}. Tag him (@${me}) in the text.`, { tag: me });
+  add(press(), `his place in the squad and his future: playing time (FACTS.player.playing_time), contract until ${s.player.contractUntil || 'the date in FACTS'}${changes.window || /^(01|07|08)/.test(String(s.gameDate).slice(5)) ? ', the transfer window' : ''}; nothing that FACTS does not show.`);
+
+  // Un exploit fait sortir son nom de son championnat : ce jour-là, une personnalité nationale le découvre.
+  const feat = !local ? null : (res?.me?.goals || 0) >= 3 ? `his ${res.me.goals} goals in ${result}` : changes.callUp?.first ? `his first call-up by ${changes.callUp.team}`
+    : (changes.clinched || []).some((c) => c.yours && c.what === 'title') ? 'the league title he has just won with his club' : null;
+  if (feat) add(pro('journalist'), `a national voice who has never mentioned him before discovers him because of ${feat}: who is this player? Only facts from FACTS, curious, no exaggeration`);
 
   // 2 bis. Un coéquipier dont on parle (src/world/teammates.js) : son concurrent, son partenaire d'un but, une recrue, ou
   // les mots d'un coéquipier sur lui, avec son caractère public.
-  if (teammate) add(rand() < 0.5 ? pro('journalist') : fresh('fan', club), `his teammate ${teammate.name}${teammate.character ? ` (public character: ${teammate.character})` : ''}: ${teammate.angle}; only facts from FACTS (club_squad, position_battle), nothing private`);
+  if (teammate) add(rand() < 0.5 ? press() : fresh('fan', club), `his teammate ${teammate.name}${teammate.character ? ` (public character: ${teammate.character})` : ''}: ${teammate.angle}; only facts from FACTS (club_squad, position_battle), nothing private`);
 
   // 3-5. Le match (avant, après, ou rien) : un habitué, un nouveau du coin, un supporter adverse.
   if (res) {
     // Pendant le match (src/world/liveMatch.js) : du onze de départ au coup de sifflet final, qui remplace la réaction au
     // résultat. Un habitué et un nouveau à tour de rôle.
-    live.forEach((x, i) => add(x.who === 'rival' ? fresh('rival', opp(res)) || regular('rival') : x.who === 'pundit' || x.who === 'meme' ? pro(x.who) || fresh('fan', club)
+    live.forEach((x, i) => add(x.who === 'rival' ? fresh('rival', opp(res)) || regular('rival') : x.who === 'pundit' || x.who === 'meme' ? (x.who === 'pundit' ? press('pundit') : pro('meme')) || fresh('fan', club)
       : (i % 2 ? null : regular('fan')) || fresh('fan', club), x.angle, { live: x.live }));
     if (!live.length) add(regular('fan') || fresh('fan', club), `reaction to ${result}`);
-    add(fresh('fan', club), `the best and the worst of his club in ${result}`, { community: true });
+    add(fresh('fan', club, true), `the best and the worst of his club in ${result}`, { community: true });
     add(fresh('rival', opp(res)) || regular('rival'), `banter from a fan of ${opp(res)} after ${result}`);
     // Leurs mots devant la presse (sa demande du 2026-12-12) : le coach en conférence, un coéquipier en zone mixte.
     const coachName = s.club?.coach || s.coaches?.mine;
-    if (coachName) add(pro('journalist'), `the post-match press conference of his coach ${coachName} after ${result}: one short spoken quote of the coach between quotation marks, attributed to him, about the match; only what FACTS supports (no injury, transfer or team news, no invented statistic)`);
-    add(pro('journalist'), `the mixed zone after ${result}: a few spoken words of one of his teammates who played (FACTS.last_match.clubLineup or FACTS.club_squad, never the user), quoted and attributed to him; only what FACTS supports`);
+    if (coachName) add(press(), `the post-match press conference of his coach ${coachName} after ${result}: one short spoken quote of the coach between quotation marks, attributed to him, about the match; only what FACTS supports (no injury, transfer or team news, no invented statistic)`);
+    if (!local) add(pro('journalist'), `the mixed zone after ${result}: a few spoken words of one of his teammates who played (FACTS.last_match.clubLineup or FACTS.club_squad, never the user), quoted and attributed to him; only what FACTS supports`);
     if (!next) add(fresh('fan', club), `a fan back from the stands after ${result}: the atmosphere, a chant, the way home; nothing about the match that FACTS does not give`, { community: true });
   } else if (next) {
     add(regular('fan') || fresh('fan', club), `build-up to ${matchLabel(next)} ${when}: a prediction or the line-up he wants`);
-    add(fresh('fan', club), `the mood before ${matchLabel(next)} ${when}`, { community: true });
+    add(fresh('fan', club, true), `the mood before ${matchLabel(next)} ${when}`, { community: true });
     add(fresh('rival', opp(next)) || regular('rival'), `provocation from a fan of ${opp(next)} before ${matchLabel(next)} ${when}`);
   } else {
     add(regular('fan') || fresh('fan', club), `his club's form and the table (${pos ? `${pos}e` : 'FACTS'})`);
@@ -367,9 +423,9 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
   }
   // La communauté des supporters (src/world/community.js) : un membre lance la discussion entre supporters.
   add(regulars(state, 'fan', used, since, fitsFan)[0] || fresh('fan', club), 'a member of the supporters\' community asks the others a question about the club: the line-up he wants, a player of the squad (FACTS.club_squad), the goal of the season; only FACTS', { community: true });
-  add(pro('meme'), 'a joke about the moment (the match, the table, his playing time)');
-  add(brand('stats'), 'one number from FACTS that matters right now (table, form, scorers, his season)');
-  add(fresh('fan', null), `${s.league?.name || 'the league'}: the title race, the relegation fight or another result of the round (FACTS.league_last_round, league_table)`);
+  add(pro('meme'), local ? 'a joke about football this week: the league, a result of the round or football elsewhere; not about him, this account does not know him' : 'a joke about the moment (the match, the table, his playing time)');
+  add(brand('stats'), `one number from FACTS that matters right now (table, form, scorers${local ? '; him only if he scored or assisted in the last match' : ', his season'})`);
+  add(fresh('fan', null), `${s.league?.name || 'the league'}: the title race, the relegation fight or another result of the round (FACTS.league_last_round, league_table)`, { about: 'table' });
   // 9 bis. Le football mondial (demande d'un testeur : « Mbappé plante un doublé en LdC ») : un supporter du club de la
   // plus grosse histoire, un autre sur la deuxième, une voix neutre sur la course au titre ou le joueur du mois. Le même
   // supporter revient quand son club refait l'actualité ; il ne devient jamais un supporter de son club.
@@ -382,7 +438,7 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
   }
   // 10. Un consultant ou journaliste sur le coach.
   const coach = s.club.coach || 'the coach';
-  add(pro('pundit'), res ? `${coach}'s choices in ${result}` : next ? `what ${coach} must do in ${matchLabel(next)}` : `${coach}'s situation`);
+  add(press('pundit'), res ? `${coach}'s choices in ${result}` : next ? `what ${coach} must do in ${matchLabel(next)}` : `${coach}'s situation`);
   // 10 quater. Les retrouvailles (src/world/reunion.js) : un ancien coéquipier encore là-bas (un vrai joueur, règle 29), ou un
   // supporter de l'ancien club ; avant le match, l'accueil qu'on lui prépare ; après, ce qu'on en a pensé.
   if (reunion) {
@@ -402,7 +458,7 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
   // 10 bis. Le rival (src/world/rival.js) : un consultant compare ; quand le rival vient de jouer contre son club, de
   // briller ou de le dépasser, ou qu'il l'a choisi lui-même, un supporter du club du rival en rajoute.
   if (rival) {
-    add(pro('pundit'), `the duel between him (@${me}) and his rival ${rival.name} (${rival.team}) this season, only from FACTS.rival: who is better right now? Take a side with their numbers. Tag him (@${me}) in the text.`, { tag: me });
+    add(local ? fresh('fan', club) : pro('pundit'), `the duel between him (@${me}) and his rival ${rival.name} (${rival.team}) this season, only from FACTS.rival: who is better right now? Take a side with their numbers. Tag him (@${me}) in the text.`, { tag: me });
     if (rival.moment === 'chosen') add(fresh('rival', rival.team) || regular('rival'), `a fan of ${rival.team} reacts to him (@${me}) naming ${rival.name} his rival himself (FACTS.rival.today): amused, proud or offended, banter with the numbers of FACTS.rival only. Tag him (@${me}) in the text.`, { tag: me });
     else if (['against_us', 'big_game', 'overtaken'].includes(rival.moment)) add(fresh('rival', rival.team) || regular('rival'), `a fan of ${rival.team} says ${rival.name} is better than him (@${me}): banter with the numbers of FACTS.rival only. Tag him (@${me}) in the text.`, { tag: me });
   }
@@ -410,20 +466,20 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
   // le point ; quand il vient d'y avoir du nouveau, un supporter de son club, et un du club du premier si ce n'est pas lui.
   if (race) {
     const t = race.news?.trophy || race.best, what = `the race for ${AWARD_NAMES[t]} in ${race.league}`, first = race.trophies[t].top[0];
-    add(pro(rival ? 'journalist' : 'pundit'), `${what} (FACTS.award_race): who deserves it today, him (@${me}) or another? The places and the numbers of FACTS.award_race only; nobody has won it yet. Tag him (@${me}) in the text.`, { tag: me });
+    add(press(rival ? 'journalist' : 'pundit'), `${what} (FACTS.award_race): who deserves it today, him (@${me}) or another? The places and the numbers of FACTS.award_race only; nobody has won it yet. Tag him (@${me}) in the text.`, { tag: me });
     if (race.news) add(fresh('fan', club), `${what} (FACTS.award_race.today): pride, nerves or disappointment about his place, with one number of FACTS.award_race; he has not won it yet`);
     if (race.news && first?.name && !first.me && first.club !== club) add(fresh('rival', first.club) || regular('rival'), `a fan of ${first.club} about ${what}: ${first.name} is the one who deserves it, banter with the numbers of FACTS.award_race only. Tag him (@${me}) in the text.`, { tag: me });
   }
   // 10 quinquies. Un souvenir qui revient (src/world/notebook.js, FACTS.recall) : raconté par ceux qui l'ont vécu. Les
   // retrouvailles avec un ancien club ont déjà leur supporter (10 quater).
   if (recall && !(reunion && recall.voice.former && recall.voice.club === reunion.club)) {
-    const who = recall.voice.type === 'fan' ? regular('fan') || fresh('fan', recall.voice.club) : recall.voice.type === 'rival' ? fresh('rival', recall.voice.club) || regular('rival') : pro('journalist');
+    const who = recall.voice.type === 'fan' ? regular('fan') || fresh('fan', recall.voice.club) : recall.voice.type === 'rival' ? fresh('rival', recall.voice.club) || regular('rival') : press();
     add(who, `an old memory about him (FACTS.recall), kept by ${recall.facts.who}: ${recall.facts.memory}. Why now: ${recall.facts.why_now}. He tells it as a memory, with its match or its date and how things stand today; nothing beyond FACTS.recall.memory`);
   }
   // 11. Les cotes avant son match (une seule fois, chiffres de FACTS).
   if (next && !res && s.next?.odds) add(brand('betting'), `the odds of ${matchLabel(next)} from FACTS.next_match.odds only; play responsibly`);
   // 12. Libre : le mercato pendant le mercato, sinon au choix (un vrai joueur ou coach peut parler, règle 29).
-  add(fresh('fan', club), changes.window || /^(01|07|08)/.test(String(s.gameDate).slice(5)) ? "the transfer window for his club: only the moves in FACTS.mercato, no invented rumour" : 'free: any topic of the moment');
+  add(fresh('fan', club, true), changes.window || /^(01|07|08)/.test(String(s.gameDate).slice(5)) ? "the transfer window for his club: only the moves in FACTS.mercato, no invented rumour" : 'free: any topic of the moment');
   return slots;
 }
 
@@ -432,7 +488,7 @@ function tribunePlan({ state, snapshot: s, changes, handle: me, world = null, cl
 function newPro({ rand, lang, type, taken }) {
   const pick = (list) => list[Math.floor(rand() * list.length)];
   if (type === 'meme') {
-    const free = (MEME_ACCOUNTS[lang] || MEME_ACCOUNTS.en).filter(([h]) => !taken.has(h.toLowerCase()));
+    const free = (MEME_ACCOUNTS[lang] || MEME_ACCOUNTS[MEME_LANG[lang]] || MEME_ACCOUNTS.en).filter(([h]) => !taken.has(h.toLowerCase()));
     if (!free.length) return null;
     const [handle, name] = free[0];
     taken.add(handle.toLowerCase());
@@ -440,7 +496,7 @@ function newPro({ rand, lang, type, taken }) {
   }
   const firsts = FIRST_NAMES[lang] || FIRST_NAMES.fr, lasts = LAST_NAMES[lang] || LAST_NAMES.fr;
   for (let i = 0; i < 20; i++) {
-    const first = pick(firsts), last = pick(lasts);
+    const first = pick(firsts), last = surnameOf(lang, first, firsts, lasts, pick) || pick(lasts);
     const F = plain(first), L = plain(last);
     const handles = [`${F}${L}`, `${F[0]}${L}`, `${F}_${L}`, `${F}${L}_`].filter((h) => h.length <= 15 && h.length >= 4);
     const handle = handles.find((h) => !taken.has(h.toLowerCase()));
@@ -451,11 +507,10 @@ function newPro({ rand, lang, type, taken }) {
   return null;
 }
 
-function newVoices({ state, snapshot: s, count = 6, clubLeague = null }) {
+function newVoices({ state, snapshot: s, count = 6, clubLeague = null, clubNation = null }) {
   const rand = rng(`${state.careerId}|${s.gameDate}|voix|${state.feed.length}`);
   const taken = new Set([...Object.keys(state.accounts || {}), ...state.feed.flatMap((p) => [p, ...(p.replies || [])]).map((x) => x.author.handle)].map((h) => h.toLowerCase()));
-  const lang = langOf(s.league?.name);
-  const langFor = (club) => (club && clubLeague?.get(club) ? langOf(clubLeague.get(club)) : lang);
+  const langFor = namesFor({ snapshot: s, clubLeague, clubNation }), lang = langFor(null);
   const next = s.next || s.last;
   const other = next ? (next.venue === 'domicile' ? next.away : next.home) : null;
   const firsts = usedFirsts(state);
@@ -476,10 +531,9 @@ function newVoices({ state, snapshot: s, count = 6, clubLeague = null }) {
 // « Pauline | Real Sociedad ») : renommés par le code avec un prénom libre du pays de leur club (lu après « | » dans le
 // nom ; sans club, celui du championnat du joueur). keep : les pseudos légitimes (comptes connus, nouvelles voix, vrais
 // joueurs et clubs). Rend pseudo inventé (minuscules) → { handle, name }.
-function renameInvented({ state, snapshot: s, clubLeague = null, authors, keep }) {
+function renameInvented({ state, snapshot: s, clubLeague = null, clubNation = null, authors, keep }) {
   const rand = rng(`${state.careerId}|${s.gameDate}|inventés|${state.feed.length}`);
-  const lang = langOf(s.league?.name);
-  const langFor = (club) => (club && clubLeague?.get(club) ? langOf(clubLeague.get(club)) : lang);
+  const langFor = namesFor({ snapshot: s, clubLeague, clubNation }), lang = langFor(null);
   const taken = new Set([...keep, ...Object.keys(state.accounts || {}).map((h) => h.toLowerCase())]);
   const firsts = usedFirsts(state);
   const out = new Map();
@@ -500,4 +554,4 @@ const normStyle = (s) => String(s || '').toLowerCase().replace(/[’']/g, "'").r
 const STYLE_TEXTS = [...FAN_STYLES, ...Object.values(PRO_STYLES).flat(), ...Object.values(STYLE_EN)].map(normStyle);
 const isStyleText = (bio) => { const b = normStyle(bio); return Boolean(b) && STYLE_TEXTS.some((st) => b.includes(st.slice(0, 24)) || st.includes(b)); };
 
-module.exports = { tribunePlan, newVoices, newPro, renameInvented, playingTime, styleOf, styleIn, STYLE_EN, isStyleText, FAN_STYLES, langOf, FIRST_NAMES, NICKNAMES, LAST_NAMES, MEME_ACCOUNTS };
+module.exports = { tribunePlan, newVoices, newPro, renameInvented, namesFor, givenOf, playingTime, styleOf, styleIn, STYLE_EN, isStyleText, FAN_STYLES, langOf, FIRST_NAMES, NICKNAMES, LAST_NAMES, MEME_ACCOUNTS };

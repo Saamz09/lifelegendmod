@@ -8,11 +8,13 @@ const { officialAuthor, realClubHandle } = require('./clubAccounts');
 const { clubHandle } = require('./mentions');
 const { postTexts } = require('./postTexts');
 const { winnerOf, scoreLabel } = require('./matchResult');
+const { scoreCard, firstLines } = require('./postCards');
 
 const clubAuthor = (club) => ({ ...officialAuthor({ handle: clubHandle(club), name: club.name, type: 'club' }), type: 'club', verified: true });
 const nationalAuthor = (name) => ({ ...officialAuthor({ handle: clubHandle({ name }), name, type: 'national' }), type: 'national', verified: true });
 
-// Rend [{ key, author, text, weight, importance }] : weight pour les likes, importance pour les réactions des supporters.
+// Rend [{ key, author, text, weight, importance, media? }] : weight pour les likes, importance pour les réactions des
+// supporters, media pour l'image (src/world/postCards.js).
 function clubPosts({ snapshot: s, changes, transfers = [], handle, max = 6, language = 'fr' }) {
   const L = postTexts(language);
   const mine = clubAuthor(s.club);
@@ -28,7 +30,8 @@ function clubPosts({ snapshot: s, changes, transfers = [], handle, max = 6, lang
     const head = !w ? L.draw : (w === 'home') === home ? L.win : L.loss;
     const scorers = (home ? r.events?.home : r.events?.away)?.scorers || [];
     const line = scorers.length ? `\n\n⚽ ${scorers.map((x) => `${x.name}${x.goals > 1 ? ` (x${x.goals})` : ''}`).join(', ')}` : '';
-    posts.push({ key: `ft|${r.id}`, author: mine, weight: 1.5, importance: 97, text: `⏱️ ${L.fullTime} | ${head}\n\n${r.home} ${scoreLabel(r, language)} ${r.away}${line}${r.competition ? `\n\n🏆 ${r.competition}` : ''}` });
+    const text = `⏱️ ${L.fullTime} | ${head}\n\n${r.home} ${scoreLabel(r, language)} ${r.away}${line}${r.competition ? `\n\n🏆 ${r.competition}` : ''}`;
+    posts.push({ key: `ft|${r.id}`, author: mine, weight: 1.5, importance: 97, text, media: scoreCard(r, { caption: firstLines(text) }) });
     // Ses buts et passes décisives (le total de la saison seulement pour le dernier match de la synchro : il est à jour).
     const g = r.me?.goals || 0, a = r.me?.assists || 0;
     if (g || a) {

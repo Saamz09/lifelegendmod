@@ -11,7 +11,6 @@ const STREAMER = false; // mode streamer en pause : voir lifelegend/app.js
 const { peekSave } = require('./src/save/blReader');
 const { setSaveKeys } = require('./src/save/pesCrypt');
 const { answerAdvice } = require('./src/world/coachAdvice');
-const { answerSponsor } = require('./src/world/sponsors');
 const lifestyle = require('./src/world/lifestyle');
 const { answerEvent } = require('./src/world/lifestyleEvents');
 const invest = require('./src/world/lifestyleInvest');
@@ -23,11 +22,13 @@ const { PROVIDERS, isDailyQuota } = require('./src/ai/providers');
 const { detectGameFolders, isGameDir } = require('./src/save/gameDb');
 const { defaultClipsDir } = require('./src/world/media');
 const world = require('./src/world/world');
+const postMedia = require('./src/world/postMedia');
 const { buildReport } = require('./src/report');
 const { playerFaces } = require('./src/world/playerFaces');
 const { dominantColors } = require('./src/world/clubColors');
 const { RELEASES_API, releaseInfo } = require('./src/update');
 const { pickNewerSlot } = require('./src/save/slots');
+const { careersView } = require('./src/careers');
 const { whatsNew } = require('./src/news');
 const syncStatus = require('./src/syncStatus');
 const { listModels } = require('./src/ai/modelList');
@@ -159,14 +160,16 @@ function detectSaves() {
 // emplacements), les synchros ne trouvent rien de nouveau, sans que rien ne le dise. On cherche donc un emplacement
 // enregistré après celui qu'on suit : ceux des dossiers du jeu, et ceux du dossier de la sauvegarde choisie à la main.
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+// Les emplacements du même dossier qu'une sauvegarde (choisie à la main, elle peut être hors des dossiers du jeu).
+function slotsNear(file) {
+  const dir = path.dirname(file);
+  try { return fs.readdirSync(dir).filter((f) => /^BL\d{8}$/.test(f)).map((f) => { const p = path.join(dir, f); let modified = 0; try { modified = fs.statSync(p).mtimeMs; } catch { /* disparu */ } return { path: p, modified }; }); } catch { return []; }
+}
 function newerSlot() {
   const s = store.getSettings();
   if (!s.savePath) return null;
   const at = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
-  const dir = path.dirname(s.savePath);
-  let near = [];
-  try { near = fs.readdirSync(dir).filter((f) => /^BL\d{8}$/.test(f)).map((f) => ({ path: path.join(dir, f), modified: at(path.join(dir, f)) })); } catch { /* dossier disparu */ }
-  return pickNewerSlot([...near, ...saveSlots()], { followed: s.savePath, followedAt: at(s.savePath), muted: s.slotMuted || [], same: samePath });
+  return pickNewerSlot([...slotsNear(s.savePath), ...saveSlots()], { followed: s.savePath, followedAt: Math.max(at(s.savePath), s.slotSince || 0), muted: s.slotMuted || [], same: samePath });
 }
 // Le même, avec qui est dedans ; null tant que le jeu l'écrit encore.
 function otherSlot() {
@@ -174,6 +177,35 @@ function otherSlot() {
   if (!c) return null;
   try { return { ...c, ...peekSave(c.path), followed: store.getSettings().savePath }; } catch { return null; }
 }
+// Ses carrières et la sauvegarde de chacune (src/careers.js). Ouvrir un fichier de 150 Mo prend 0,1 s : on ne relit que
+// ceux qui ont changé.
+const slotRead = new Map();
+function myCareers() {
+  const s = store.getSettings(), careers = store.listCareers(), found = new Map();
+  const near = [s.savePath, ...careers.map((c) => c.savePath)].filter(Boolean).flatMap(slotsNear);
+  for (const x of [...near, ...saveSlots()]) if (x.modified) found.set(path.resolve(x.path).toLowerCase(), x);
+  const slots = [...found].map(([key, x]) => {
+    const known = slotRead.get(key);
+    if (known?.modified === x.modified) return known;
+    try { const r = { ...x, ...peekSave(x.path) }; slotRead.set(key, r); return r; } catch (err) { return { ...x, error: err.message }; }
+  });
+  return { ...careersView({ careers, slots, active: store.activeId(), followed: s.savePath, same: samePath }), reading: store.isReading() };
+}
+function openCareer(id) {
+  if (syncing) throw new Error('Une synchro est en cours : attends la fin, puis réessaie.');
+  const c = myCareers().careers.find((x) => x.id === id);
+  if (!c) throw new Error('Cette carrière est introuvable.');
+  clearTimeout(pending); // la synchro automatique prévue était pour l'autre sauvegarde
+  store.setActiveCareer(c.id, { reading: !c.save });
+  if (c.save) {
+    const s = store.getSettings();
+    store.saveSettings({ savePath: c.save.path, slotSince: Date.now(), slotMuted: (s.slotMuted || []).filter((p) => !samePath(p, c.save.path)) });
+    setupAutoSync();
+  }
+  logActivity(`carrière ouverte : ${c.id}${c.save ? ` (${c.save.path})` : ' (sans sauvegarde, en lecture)'}`);
+  return { ahead: c.ahead, save: Boolean(c.save) };
+}
+
 let slotSeen = '';
 function watchSlots() {
   setInterval(() => {
@@ -384,7 +416,9 @@ app.whenReady().then(() => {
     return { settings, providers: PROVIDERS, version: app.getVersion(), news };
   });
   handle('settings:save', async (update) => {
+    const before = store.getSettings().savePath;
     const saved = store.saveSettings(update);
+    if (saved.savePath !== before && store.isReading()) store.setActiveCareer(store.activeId()); // une autre sauvegarde choisie : fini la relecture
     setupAutoSync();
     await applyStream({ on: STREAMER && saved.streamer, port: saved.streamerPort });
     return saved;
@@ -473,7 +507,13 @@ app.whenReady().then(() => {
   handle('scores:get', () => world.loadScores({ store }));
   handle('mentions:list', () => world.mentionDirectory(store.activeCareer()));
   handle('sync', () => runSync(), { hint: true });
-  handle('feed:post', (arg) => { const { text, quote, poll, community } = typeof arg === 'string' ? { text: arg } : arg || {}; return world.post({ store, settings: store.getSettings(), text, quote, poll, community, progress }); });
+  handle('feed:post', (arg) => { const { text, quote, poll, community, media } = typeof arg === 'string' ? { text: arg } : arg || {}; return world.post({ store, settings: store.getSettings(), text, quote, poll, community, media, progress }); });
+  // La photo ou la vidéo de son post : il la choisit ; elle n'est copiée qu'au moment de poster (src/world/postMedia.js).
+  handle('feed:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: tr(lang0(), 'Ajouter une photo ou une vidéo'), filters: [{ name: tr(lang0(), 'Photos et vidéos'), extensions: [...postMedia.PHOTO, ...postMedia.VIDEO] }], properties: ['openFile'] });
+    const file = r.canceled ? null : r.filePaths[0];
+    return file && postMedia.kindOf(file) ? { kind: postMedia.kindOf(file), path: file } : null;
+  });
   handle('feed:like', ({ postId, replyId }) => world.likePost({ store, postId, replyId }));
   handle('feed:repost', ({ postId, replyId }) => world.repostPost({ store, postId, replyId }));
   handle('feed:delete', ({ postId, replyId }) => world.deletePost({ store, postId, replyId }));
@@ -524,6 +564,14 @@ app.whenReady().then(() => {
     return r;
   });
   handle('bench:refuse', () => world.benchRefuse({ store, settings: store.getSettings() }));
+  // Ses crampons sous contrat : les modèles de la marque, son choix, puis la paire écrite dans la sauvegarde (jeu fermé, copie gardée).
+  handle('boots:list', () => world.bootsList({ store, settings: store.getSettings() }));
+  handle('boots:choose', (id) => world.bootsChoose({ store, settings: store.getSettings(), id }));
+  handle('boots:apply', () => {
+    const r = world.bootsApply({ store, settings: store.getSettings() });
+    logActivity(`crampons écrits dans la sauvegarde : ${r.result.changes.join(', ')}`);
+    return r;
+  });
   handle('mail:reply', ({ threadId, text }) => world.replyMail({ store, settings: store.getSettings(), threadId, text, progress }));
   handle('mail:contacts', () => world.mailContacts(store.activeCareer()));
   handle('mail:send', ({ to, subject, text }) => world.sendMail({ store, settings: store.getSettings(), to, subject, text, progress }));
@@ -552,13 +600,7 @@ app.whenReady().then(() => {
     store.saveCareer(state);
     return state;
   });
-  handle('sponsor:answer', (choice) => {
-    const state = store.activeCareer();
-    if (!state) throw new Error('Synchronise ta sauvegarde une première fois.');
-    answerSponsor(state, choice, { language: lang0(), gameDate: state.snapshot?.gameDate });
-    store.saveCareer(state);
-    return state;
-  });
+  handle('sponsor:answer', ({ choice, id }) => world.sponsorAnswer({ store, settings: store.getSettings(), choice, id }));
   // La retraite racontée (src/world/retirement.js) : l'annoncer, revenir dessus avant l'édition d'adieu, reprendre.
   const careerDo = (fn) => {
     const state = store.activeCareer();
@@ -594,6 +636,8 @@ app.whenReady().then(() => {
     return world.newCareerInfo({ store, settings: savePath ? { ...store.getSettings(), savePath: String(savePath) } : store.getSettings() });
   });
   handle('career:list', () => store.listCareers());
+  handle('career:all', () => myCareers());
+  handle('career:open', (id) => openCareer(String(id || '')));
   handle('bio:save', ({ text, kind }) => {
     const state = store.activeCareer();
     if (!state) throw new Error('Synchronise ta sauvegarde une première fois.');

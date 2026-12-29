@@ -71,7 +71,7 @@ test('valeurs du code dans FACTS : en anglais hors français, intactes en franç
 });
 
 test('réponses aux décisions LifeStyle : exemple dans la langue du joueur, boutons en français repérés', () => {
-  const label = { en: 'I\'m going', es: 'Voy', it: 'Ci vado', pt: 'Eu vou', de: 'Ich gehe hin', ru: 'Я пойду', vi: 'Tôi sẽ đi' };
+  const label = { en: 'I\'m going', es: 'Voy', it: 'Ci vado', pt: 'Eu vou', de: 'Ich gehe hin', ru: 'Я пойду', vi: 'Tôi sẽ đi', nl: 'Ik ga erheen' };
   assert.ok(prompts.editionSystem({ language: 'fr' }, { lifestyle: true }).includes('« J\'y vais »'));
   for (const [language, example] of Object.entries(label)) {
     const s = prompts.editionSystem({ language }, { lifestyle: true }), lang = prompts.LANGUAGES[language];
@@ -80,14 +80,16 @@ test('réponses aux décisions LifeStyle : exemple dans la langue du joueur, bou
     assert.ok(s.includes(`every label of "choices" are in ${lang}`), language);
     assert.ok(prompts.labelsSystem({ language }).includes(`in ${lang}`) && !prompts.labelsSystem({ language }).includes('J\'y'), language);
   }
-  for (const labels of [['J\'y vais', 'Je reste chez moi'], ['J’accepte l’interview', 'Je décline poliment'], ['Rester à la maison', 'Go to the party'], ['Non merci', 'Je signe']]) {
-    for (const l of ['en', 'es', 'it', 'pt', 'de', 'ru', 'vi']) assert.ok(prompts.wrongLabels(labels, l), `${l} : ${labels[0]}`);
+  for (const labels of [['J\'y vais', 'Je reste chez moi'], ['J’accepte l’interview', 'Je décline poliment'], ['Rester à la maison', 'Go to the party'], ['Non merci', 'Je signe'], ['Je m’en occupe', 'Je refuse'], ['Je reste ici', 'Go']]) {
+    for (const l of ['en', 'es', 'it', 'pt', 'de', 'ru', 'vi', 'nl']) assert.ok(prompts.wrongLabels(labels, l), `${l} : ${labels[0]}`);
     assert.ok(!prompts.wrongLabels(labels, 'fr'), 'en français, rien à redire');
   }
   const good = {
     en: ['I\'m going', 'I stay home and rest', 'I just want to rest', 'No thanks'], es: ['Voy a la fiesta', 'Me quedo en casa', 'No, gracias'],
     it: ['Ci vado', 'Resto a casa a riposare', 'Non ci vado', 'No, grazie'], pt: ['Eu vou', 'Fico em casa', 'Já assino o contrato'],
     de: ['Ich gehe hin', 'Ich bleibe zu Hause', 'Je eher, desto besser', 'Ja, ich mache es'].filter((x) => !x.startsWith('Je ')), ru: ['Я пойду', 'Я останусь дома'], vi: ['Tôi sẽ đi', 'Tôi ở nhà nghỉ ngơi'],
+    // « je » veut dire « tu » ou « ton » en néerlandais : pas un bouton français
+    nl: ['Ik ga erheen', 'Je moeder bellen', 'Je les overslaan', 'Thuisblijven', 'Nee, bedankt'],
   };
   for (const [l, labels] of Object.entries(good)) assert.ok(!prompts.wrongLabels(labels, l), l);
 });

@@ -45,6 +45,18 @@ test('écrit en minutes du match (aucune minute plus petite que le début de sa 
   assert.deepStrictEqual(readLastMatchEvents(d, L, matches).goals.map((g) => g.minute), [12, 67]);
 });
 
+// Relevé le 2026-12-26 (2-2, égalisation à la 97e au chrono) : 39, 42 en période 0, puis 47, 53 en période 1.
+test('deux buts dans le temps additionnel de la 2e mi-temps : 90+2 et 90+8, pas 47 et 53', () => {
+  const d = save([[0, 39, 0, ME, 0, MATE, 0x50b], [0, 42, 0, OPP, 0x2a0], [0, 47, 1, OPP, 0x2a0], [0, 53, 1, MATE, 0x50b, ME, 0xda4e0000]]);
+  const read = (sheet) => readLastMatchEvents(d, L, sheet).goals.map((g) => g.minute);
+  assert.deepStrictEqual(read(matches), [39, 42, 92, 98]);
+  // Un seul but, à la dernière seconde.
+  assert.deepStrictEqual(readLastMatchEvents(save([[0, 48, 1, ME, 0]]), L, matches).goals.map((g) => g.minute), [93]);
+  // Le buteur du 53 est sorti à la 60e : ce ne peut être que la minute du match.
+  const left = [{ ...matches[0], homeLineup: [line(ME), { ...line(MATE), minutes: 60 }, line(MATE2)] }];
+  assert.deepStrictEqual(read(left), [39, 42, 47, 53]);
+});
+
 test('match inconnu ou pas joué : aucun but ; pas de compte rendu : null', () => {
   assert.deepStrictEqual(readLastMatchEvents(save([[0, 3, 0, ME, 0]], { key: 9 }), L, matches), { matchKey: 9, goals: [] });
   const empty = save([]); empty.writeUInt32LE(0xFFFF, LAST); empty.writeUInt16LE(0xFFFF, LAST + 4);

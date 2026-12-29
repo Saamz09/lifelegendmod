@@ -11,6 +11,7 @@ const { readPhase } = require('./formations');
 const { readStyle } = require('./playStyle');
 const { readTraining } = require('./training');
 const { readPreferredPositions } = require('./preferredPositions');
+const { readBoots } = require('./playerBoots');
 const { saveLayout, DAY_TAIL } = require('./layout');
 
 const TEAM_STRIDE = 0x690;      // bloc équipe : ref u32 à +0x50, nom à +0x54, sigle à +0x9A, stade à +0xA0
@@ -419,10 +420,13 @@ function scorers(matches, competitionId) {
 // et le joueur créé a le numéro 0 et l'id 0x80000000 + n, si bien qu'aucun but n'y avait jamais été lu (relevé le
 // 2026-12-07 : 8 buts dans le compte rendu d'un 8-0, 0 retenu).
 // La minute compte depuis le début de sa période (le 8-0 : 3, 26, 37 en période 0, puis 5, 18, 23, 29, 37 en
-// période 1, dans l'ordre des buts) : on ajoute le début de la période (45, 90, 105). Le jeu sans patch n'a pas été
-// revu : si aucun but d'une période après la première n'a une minute plus petite que son début, le compte rendu est
-// pris comme écrit en minutes du match.
+// période 1, dans l'ordre des buts) : on ajoute le début de la période (45, 90, 105). Le temps additionnel aussi : 47 et 53
+// en période 1 sont 90+2 et 90+8 (Sedan 2-2 Colmar, 2026-12-26 : lus 47 et 53 jusqu'à la 1.4.6, alors que le buteur du
+// 53 était entré à la 75e). Le jeu sans patch n'a pas été revu : le compte rendu n'est pris comme écrit en minutes du match
+// que si c'est la seule lecture possible (plus de 60 en 2e mi-temps, plus de 90 en prolongation, ou un buteur ou un passeur
+// sorti avant la fin du temps réglementaire).
 const PERIOD_START = [0, 45, 90, 105];
+const LONGEST_HALF = 60; // 45 minutes et 15 de temps additionnel
 function readLastMatchEvents(d, L, matches = null) {
   const LAST = L.player + (LAST_MATCH - PLAYER_REC);
   if (LAST + LAST_MATCH_SPAN > d.length) return null;
@@ -431,7 +435,7 @@ function readLastMatchEvents(d, L, matches = null) {
   if (matchKey >= matchEnd(L) || year < 2000 || year > 2100) return null;
   const m = matches?.find((x) => x.key === matchKey);
   if (!m?.played) return { matchKey, goals: [] };
-  const onSheet = new Set([...m.homeLineup, ...m.awayLineup].map((e) => e.playerId));
+  const onSheet = new Map([...m.homeLineup, ...m.awayLineup].map((e) => [e.playerId, e]));
   const goals = [];
   for (let o = LAST + 8; o + 40 <= LAST + LAST_MATCH_SPAN; o += 4) {
     const [first, minute, period, type, , sId, aSlot, aId] = [0, 4, 8, 12, 16, 20, 24, 28].map((k) => d.readUInt32LE(o + k));
@@ -445,7 +449,11 @@ function readLastMatchEvents(d, L, matches = null) {
     o += 36; // enregistrement suivant
   }
   const start = (p) => PERIOD_START[p] ?? 0;
-  if (goals.some((g) => g.period > 0 && g.minute < start(g.period))) for (const g of goals) g.minute += start(g.period);
+  const later = goals.filter((g) => g.period > 0);
+  const leftEarly = (id) => { const e = id == null ? null : onSheet.get(id); return Boolean(e?.starter && e.minutes < 90); };
+  const matchClock = later.length > 0 && later.every((g) => g.minute >= start(g.period))
+    && later.some((g) => g.period > 1 || g.minute > LONGEST_HALF || leftEarly(g.scorerId) || leftEarly(g.assistId));
+  if (!matchClock) for (const g of goals) g.minute += start(g.period);
   goals.sort((a, b) => a.period - b.period || a.minute - b.minute); // la période d'abord (45+3 avant 46) ; tri stable : l'ordre du jeu à minute égale
   return { matchKey, goals };
 }
@@ -753,6 +761,8 @@ function readCareer(savePath) {
       training: readTraining(d, P - 48),
       // Écran « Poste préféré » du jeu (13 postes : 0 aucune préférence, 1 souhaité, 2 non souhaité) ; null si introuvable.
       positionPrefs: readPreferredPositions(d, P),
+      // Le numéro de ses crampons (table Boots.bin) ; 0 s'il n'en a jamais choisi, null si introuvable.
+      boots: readBoots(d, P),
       careerStart: L.careerStart != null && d.readUInt32LE(L.careerStart + 0x1C) === d.readUInt32LE(P) ? readDate(d, L.careerStart + 4) : null,
     },
     club: teams.get(clubRef) || { ref: clubRef, name: null },

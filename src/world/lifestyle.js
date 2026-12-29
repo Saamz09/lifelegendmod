@@ -243,7 +243,7 @@ function tierOf(salary) {
 }
 const tierOpen = (tier, salary) => TIER_ORDER.indexOf(tier) <= TIER_ORDER.indexOf(tierOf(salary));
 
-// Ses contrats d'équipementier, en cours ou finis : { id, fee, bonus, since, end, contributions }.
+// Ses contrats d'équipementier, en cours ou finis : { id, fee, bonus, since, end, contributions, prizes }.
 function sponsorDeals(state) {
   const sp = state.sponsor || {};
   const list = (sp.history || []).filter((h) => h.status === 'ended' && h.since).map((h) => ({ ...h, end: h.on || h.until }));
@@ -320,6 +320,7 @@ function startLifestyle(state, snapshot, { language = 'fr' } = {}) {
     v: 1, since: today, paidUpTo: today, cash: 0, ledger: [], log: [], owned: [], bought: [],
     relatives: makeRelatives(state, snapshot, language), gauges: { moral: 50, discipline: 75, vestiaire: 50 },
     sponsorPaid: Object.fromEntries(sponsorDeals(state).map((d) => [d.id, d.contributions || 0])),
+    prizePaid: Object.fromEntries(sponsorDeals(state).map((d) => [d.id, d.prizes || 0])),
     seen: (state.conduct?.incidents || []).map(incidentKey).slice(-KEEP_SEEN), last: null, paused: false,
   };
   book(ls, { on: today, kind: 'start', amount: cash });
@@ -391,6 +392,9 @@ function lifestyleTick(state, snapshot, { enabled = true, language = 'fr' } = {}
     const paid = ls.sponsorPaid[d.id] ?? 0, now = d.contributions || 0;
     if (now > paid && d.bonus) { const amount = (now - paid) * d.bonus; book(ls, { on: today, kind: 'bonus', amount, brand: d.brand, count: now - paid }); income += amount; }
     ls.sponsorPaid[d.id] = Math.max(paid, now);
+    // Ses objectifs atteints (src/world/sponsorLife.js).
+    const got = (ls.prizePaid ||= {})[d.id] ?? 0, prizes = d.prizes || 0;
+    if (prizes > got) { book(ls, { on: today, kind: 'bonus', amount: prizes - got, brand: d.brand }); income += prizes - got; ls.prizePaid[d.id] = prizes; }
   }
   // Ses écarts (src/world/conduct.js) : la discipline en prend un coup, le vestiaire aussi quand il visait ses coéquipiers.
   const seen = new Set(ls.seen || []);

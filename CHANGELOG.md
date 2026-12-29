@@ -1,5 +1,73 @@
 # Journal des changements
 
+## 1.4.7 — 2026-12-30
+
+### Changer de carrière
+- Un clic sur son nom, en haut à droite : toutes ses carrières sont là, avec l'écusson du club et la date dans le jeu. Un clic
+  sur l'une d'elles l'ouvre, avec sa sauvegarde ; la page affichée reste la même.
+- « À synchroniser » : la partie a avancé depuis la dernière synchro. « Nouvelle » : une carrière du jeu pas encore suivie.
+- « À relire » : la sauvegarde n'est plus sur le PC. Tout se relit, la synchro est bloquée.
+- Avant d'écrire dans une sauvegarde, LifeLegend vérifie aussi le nom du joueur : tous les joueurs créés portent le même
+  numéro dans le jeu.
+
+### Langues
+- **Le néerlandais** : neuvième langue de LifeLegend, pour l'interface, les textes écrits sans IA (posts des clubs, mails
+  du club et des équipementiers, brief du matin) et tout ce que l'IA écrit (journaux, Kop, Vestiaire, conférences de
+  presse). Le journal s'appelle De Dwarslat. Traduction faite sans relecture d'un néerlandophone : une phrase bizarre se
+  signale dans Réglages › À propos.
+
+### Le contrat d'équipementier
+- Corrigé : avec certains packs de crampons, le nom du modèle passait pour la marque (« Nike Mercurial Vapor 16 Prism » au
+  lieu de « Nike »). Une marque refusée revenait donc sous un autre nom, et les plus grandes n'étaient plus réservées aux
+  joueurs connus. Les contrats, mails et revenus déjà enregistrés sont réparés à la prochaine synchro.
+- Dossier › Équipementier : sous contrat, le joueur choisit sa paire parmi les modèles de la marque, avec leurs photos.
+- « Mettre cette paire dans le jeu » l'écrit dans la sauvegarde (jeu fermé, copie gardée). LifeLegend lit aussi la paire que
+  le joueur porte vraiment.
+- Deux marques peuvent écrire en même temps. « Faire jouer la concurrence », une fois par marque : elle monte, reste sur son
+  offre, ou se retire. Signer avec l'une ferme l'autre.
+- Deux objectifs avec prime par saison, selon le poste, le rythme du joueur et les matchs qui restent, comptés sur ses vrais
+  matchs. La prime est versée dans LifeStyle. Les contrats déjà en cours en reçoivent à la prochaine synchro.
+- Environ deux mois et demi avant la fin, la marque propose de prolonger s'il a été bon ; sinon elle annonce son départ.
+- La marque parle de lui sur Kop : signature (avec la photo de la paire), objectif atteint, grand match, prolongation.
+- S'il joue avec une autre marque dans le jeu, elle lui écrit ; trois semaines plus tard, elle bloque ses primes jusqu'à ce
+  qu'il remette ses crampons.
+- Dossier : les onglets arrivent juste sous la barre, au lieu de s'arrêter trop bas depuis le haut de la page.
+
+### Kop : des noms et une couverture à sa mesure
+- Les comptes ont des noms du pays de leur club, lu dans le jeu : Égypte, Japon, Sénégal, Pologne, Brésil… 47 familles de
+  prénoms s'ajoutent à celles d'avant. Jusqu'ici, un championnat inconnu de LifeLegend donnait des prénoms français.
+- Pseudos plus variés : prénom et nom, année, initiales, mot « foot » du pays, page de supporters. Le nom de famille va avec
+  le prénom (Tereza Nováková, Harjit Singh).
+- Les tendances suivent le vrai public de chaque sujet : un débutant ne fait plus des dizaines de milliers de posts et n'est
+  plus en tête. Il monte avec sa notoriété.
+- Un joueur connu dans son seul championnat est suivi par ses supporters et trois journalistes locaux. Une voix nationale le
+  découvre pour un exploit : triplé, première sélection, titre.
+- Les « j'aime » d'un grand compte qui parle de lui suivent sa notoriété. Un post de lui touche au plus un quart de ses abonnés.
+- Une photo ou une vidéo peut accompagner son post, avec une courte description. Le fichier reste sur le PC : l'IA ne lit que
+  la description.
+- Les petites compétitions étrangères ne passent plus dans son fil, sauf s'il suit leur compte.
+- Si l'IA rend une édition sans aucun post, LifeLegend la redemande une fois au lieu de laisser Kop vide.
+- Des comptes publient des images, faites avec les vrais chiffres de la sauvegarde : le onze de départ et le score final (son
+  club), le classement (son championnat), le score affiché à la télé après un but ou à la pause (un supporter ou un
+  journaliste). Un chiffre inconnu : pas d'image.
+
+### La Transversale
+- Grande carte de la une : les écussons sont au milieu de la place libre au-dessus du titre, au lieu d'être collés en haut. Ils
+  rapetissent quand le titre est long, et tiennent toujours dans la largeur de la carte.
+
+### Mails
+- « Dicter » dans la réponse et dans « Nouveau message », comme en conférence de presse (avec Google Gemini).
+
+### Corrigé
+- Minutes des buts : quand tous les buts de la 2e mi-temps tombaient dans le temps additionnel, 90+8 s'affichait 53. Les
+  matchs déjà enregistrés sont réparés à la prochaine synchro quand leur feuille de match prouve l'erreur, avec leurs posts.
+- Un joueur entré trop tard pour être noté par le jeu comptait pour 0 dans les moyennes. Il n'a plus de note, et les saisons
+  déjà rangées sont recalculées.
+- Kop : un post qui dévoile un but « à la 90+2 » est écarté pendant le match.
+- Russe : « [object Object] » s'affichait à la place de « dans n jours », à trois endroits.
+- Une carrière au nom illisible n'est plus proposée dans la liste des anciennes carrières.
+- Groq : le modèle llama-3.3-70b-versatile, arrêté par Groq en août 2026, n'est plus proposé.
+
 ## 1.4.6 — 2026-12-25
 
 ### Le film du match

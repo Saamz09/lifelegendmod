@@ -1,6 +1,6 @@
 'use strict';
 // Crampons du jeu, lus dans les fichiers déjà installés sur ce PC (rien n'est téléchargé, rien n'est modifié, rien n'est livré
-// avec la mod) : la table common/etc/pesdb/Boots.bin (numéro, marque) et les images common/render/thumbnail/spike/k<numéro>_t.dds
+// avec la mod) : la table common/etc/pesdb/Boots.bin (numéro, marque ou modèle entier) et les images common/render/thumbnail/spike/k<numéro>_t.dds
 // (la paire) et k<numéro>_l.dds (le logo de la marque).
 
 const fs = require('fs');
@@ -15,7 +15,26 @@ const THUMB_DIR = 'common/render/thumbnail/spike';
 const THUMB_RE = /(?:^|\/)common\/render\/thumbnail\/spike\/(k\d+_[tl])\.dds$/i;
 const BRAND_FIX = { 'New Balace': 'New Balance' }; // une faute de frappe de la table
 
-// Le catalogue : [{ id, brand }]. Une table d'une autre forme (un autre patch) ne donne rien plutôt que des marques fausses.
+// La table du jeu ne donne que la marque ; celle de certains packs de crampons donne le modèle entier (« Nike Mercurial
+// Vapor 16 Prism ») : chaque modèle passait alors pour une marque (2026-12-27). Les marques de football connues d'abord,
+// pour les couper au bon endroit ; sinon ce que les noms d'une même marque ont en commun.
+const BRANDS = ['Adidas', 'Nike', 'Puma', 'New Balance', 'Under Armour', 'Mizuno', 'Skechers', 'Lotto', 'Kelme', 'Joma', 'Umbro', 'Diadora', 'Asics', 'Hummel', 'Kappa', 'Reebok', 'Le Coq Sportif', 'Pantofola d’Oro', 'Pantofola d\'Oro', 'Concave', 'Penalty', 'Topper', 'Olympikus', 'Munich', 'Warrior', 'Li-Ning', 'Peak', 'Patrick', 'Uhlsport', 'Macron', 'Jordan', 'Sokito', 'Capelli', 'Legea', 'Givova', 'Erima', 'Jako', 'Fila', 'Errea', 'Erreà'];
+const startsWithBrand = (name, brand) => name.length >= brand.length && name.slice(0, brand.length).toLowerCase() === brand.toLowerCase() && (name.length === brand.length || name[brand.length] === ' ');
+// names : tous les noms de la table, pour les marques qui ne sont pas dans la liste. Rend { brand, model } (model null
+// quand la table ne donne que la marque).
+function splitBrand(name, names = []) {
+  const s = String(name || '').replace(/\s+/g, ' ').trim();
+  const known = BRANDS.find((b) => startsWithBrand(s, b));
+  if (known) return { brand: known, model: s.slice(known.length).trim() || null };
+  const words = s.split(' ');
+  const others = names.map((n) => String(n).replace(/\s+/g, ' ').trim()).filter((n) => n !== s && n.split(' ')[0].toLowerCase() === words[0].toLowerCase());
+  if (!others.length || words.length < 2) return { brand: s, model: null };
+  let n = 1;
+  while (n < words.length - 1 && others.every((o) => o.split(' ').slice(0, n + 1).join(' ').toLowerCase() === words.slice(0, n + 1).join(' ').toLowerCase())) n++;
+  return { brand: words.slice(0, n).join(' '), model: words.slice(n).join(' ') };
+}
+
+// Le catalogue : [{ id, brand, model }] (model seulement si la table le donne). Une table d'une autre forme (un autre patch) ne donne rien plutôt que des marques fausses.
 function parseBoots(data) {
   if (!data || !data.length || data.length % RECORD) return [];
   const out = [];
@@ -26,7 +45,8 @@ function parseBoots(data) {
     const brand = raw.subarray(0, end < 0 ? raw.length : end).toString('utf8').trim();
     if (id && brand) out.push({ id, brand: BRAND_FIX[brand] || brand });
   }
-  return out;
+  const names = [...new Set(out.map((b) => b.brand))];
+  return out.map((b) => { const { brand, model } = splitBrand(b.brand, names); return model ? { id: b.id, brand, model } : { id: b.id, brand }; });
 }
 function bootCatalog(gameDir) {
   try { return parseBoots(loadDbTable(gameDir, 'Boots.bin')?.data); } catch { return []; }
@@ -83,4 +103,4 @@ function ensureBootImages({ gameDir, id, outDir }) {
   return out;
 }
 
-module.exports = { parseBoots, bootCatalog, ensureBootImages, bootCode };
+module.exports = { parseBoots, splitBrand, bootCatalog, ensureBootImages, bootCode };

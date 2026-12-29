@@ -74,8 +74,18 @@ function trackedFromStart(state) {
 }
 
 // Met l'archive à jour avec l'instantané ; renvoie les nouveautés à signaler aux journalistes.
+// Une saison archivée avant le 2026-12-27 comptait 0 pour un match non noté (entré trop tard) : sa moyenne, recalculée.
+function fixUnrated(x) {
+  if (!x?.stats || !x.log?.some((m) => m.rating === 0) || x.log.length !== x.stats.apps) return;
+  for (const m of x.log) if (m.rating === 0) m.rating = null;
+  const notes = x.log.map((m) => m.rating).filter(Number.isFinite);
+  x.stats.rated = notes.length;
+  x.stats.avgRating = notes.length ? Math.round((notes.reduce((a, b) => a + b, 0) / notes.length) * 100) / 100 : null;
+}
+
 function archiveSeason(state, snapshot) {
   state.seasons ||= {};
+  Object.values(state.seasons).forEach(fixUnrated);
   const before = totals(Object.values(state.seasons)), firstTime = !before.seasons;
   const previous = state.seasons[seasonKey(snapshot)];
   // Une saison remplacée par la suivante dans la sauvegarde est close.

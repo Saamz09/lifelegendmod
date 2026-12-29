@@ -19,6 +19,7 @@ const shootoutWinner = (m) => (m?.pens && m.pens[0] !== m.pens[1] ? (m.pens[0] >
 const MARKS = {
   fr: ['a.p.', 't.a.b.'], en: ['a.e.t.', 'pens'], es: ['pr.', 'pen.'], it: ['d.t.s.', 'rig.'],
   pt: ['a.p.', 'g.p.'], de: ['n.V.', 'i.E.'], ru: ['д.в.', 'пен.'], vi: ['sau hiệp phụ', 'luân lưu'],
+  nl: ['n.v.', 'n.s.'],
 };
 // « 2-2 (t.a.b. 4-3) », « 2-1 a.p. », « 1-0 ».
 function scoreLabel(m, language = 'fr') {

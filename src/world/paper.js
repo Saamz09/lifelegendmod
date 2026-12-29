@@ -5,7 +5,7 @@
 // consignes gardent « La Transversale » ; le nom choisi le remplace dans ce qui part vers l'IA (providers.js) et dans
 // ce qu'affiche l'interface (lifelegend/app.js, même table et même remplacement).
 const DEFAULT = 'La Transversale';
-const BY_LANG = { fr: 'La Transversale', en: 'The Crossbar', es: 'El Travesaño', it: 'La Traversa', pt: 'O Travessão', de: 'Der Querpass', ru: 'Перекладина', vi: 'Xà Ngang' };
+const BY_LANG = { fr: 'La Transversale', en: 'The Crossbar', es: 'El Travesaño', it: 'La Traversa', pt: 'O Travessão', de: 'Der Querpass', ru: 'Перекладина', vi: 'Xà Ngang', nl: 'De Dwarslat' };
 
 const cleanPaper = (s) => String(s || '').replace(/[\u0000-\u001f<>{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
 const paperName = (settings = {}) => cleanPaper(settings?.paperName) || BY_LANG[settings?.language] || DEFAULT;

@@ -14,6 +14,7 @@ const { liveTexts } = require('./liveTexts');
 const { scoreLabel } = require('./matchResult');
 const { percentsOf } = require('./fanVote');
 const { filmLines } = require('./matchFilm');
+const { lineupCard } = require('./postCards');
 
 const hash = (v) => { let h = 2166136261; for (const c of String(v)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
 const LINES = [['🧤', ['gardien']], ['🛡️', ['défenseur central', 'arrière latéral']], ['⚙️', ['milieu défensif', 'milieu central', 'milieu latéral', 'milieu offensif']], ['🎯', ['second attaquant', 'ailier', 'avant-centre']]];
@@ -32,7 +33,7 @@ function livePosts({ film, result: r, snapshot: s, handle = null, language = 'fr
   const tag = (n) => (n === me && handle ? `${n} (@${handle})` : n);
   const at = (score) => (score ? `\n\n${r.home} ${score[0]}-${score[1]} ${r.away}` : '');
   const out = [];
-  const post = (key, author, text, live, { weight = 1, importance = 60, poll } = {}) => out.push({ key: `live|${r.id}|${key}`, author, text, live, weight, importance, ...(poll ? { poll } : {}) });
+  const post = (key, author, text, live, { weight = 1, importance = 60, poll, media } = {}) => out.push({ key: `live|${r.id}|${key}`, author, text, live, weight, importance, ...(poll ? { poll } : {}), ...(media ? { media } : {}) });
 
   // Le onze, ligne par ligne ; lui, titulaire ou sur le banc (rien s'il n'est pas sur la feuille).
   const eleven = (r.clubLineup || []).filter((p) => p.starter && p.name);
@@ -41,7 +42,7 @@ function livePosts({ film, result: r, snapshot: s, handle = null, language = 'fr
     const placed = rows.reduce((n, [, l]) => n + l.length, 0);
     const list = placed === eleven.length ? rows.map(([icon, l]) => `${icon} ${l.join(', ')}`).join('\n') : eleven.map((p) => p.name).join(', ');
     const him = r.me ? `\n\n${r.me.starter ? T.starts(tag(me)) : T.bench(tag(me))}` : '';
-    post('lineup', mine, `${T.lineup(opp)}\n\n${list}${him}`, mark(r, LINEUP_AT, 'lineup'), { weight: 1.3, importance: 84 });
+    post('lineup', mine, `${T.lineup(opp)}\n\n${list}${him}`, mark(r, LINEUP_AT, 'lineup'), { weight: 1.3, importance: 84, media: lineupCard(r, { team: club, caption: `${T.lineup(opp)}${him}` }) });
   }
   post('kickoff', mine, `${T.kickoff}\n\n${r.home} – ${r.away}${r.stadium ? `\n📍 ${r.stadium}` : ''}`, mark(r, 0, 'kickoff', { score: film.timed ? [0, 0] : null }), { importance: 40 });
 
@@ -157,12 +158,12 @@ const liveOfPost = (live) => (live ? mark({ id: live.m }, live.at, live.k, live)
 
 // ---------- Le garde-fou ----------
 const SCORE = /(?<![\d-])(\d{1,2})\s?[-–:]\s?(\d{1,2})(?![\d-])/g; // « 2-1 » ; pas « 4-3-3 » ni une date
-const MINUTE = /(?<!\d)(\d{1,3})(?:\s?\+\s?\d+)?\s?(?:['’′](?![\p{L}])|(?:e|è|ème|th|st|nd|rd|\.|º|ª|-?я)?\s?(?:minute|minuto|мин\S*)(?![\p{L}]))/giu;
+const MINUTE = /(?<!\d)(\d{1,3})(?:e|è|th|\.|º)?(?:\s?\+\s?(\d+))?\s?(?:['’′](?![\p{L}])|(?:e|è|ème|th|ste|st|nd|rd|de|\.|º|ª|-?я)?\s?(?:minute|minuto|minuut|мин\S*)(?![\p{L}]))/giu;
 const word = (list) => new RegExp(`(?<![\\p{L}])(?:${list})(?![\\p{L}])`, 'iu');
-const FINAL = word('score final|final score|full[- ]time|resultado final|marcador final|risultato finale|placar final|endstand|endergebnis|итогов\\p{L}+ сч[её]т\\p{L}*|tỷ số chung cuộc');
-const DRAW = word('(?:match )?nul|draw|empate|empatamos|pareggio|unentschieden|ничь\\p{L}+|hòa');
+const FINAL = word('score final|final score|full[- ]time|resultado final|marcador final|risultato finale|placar final|endstand|endergebnis|итогов\\p{L}+ сч[её]т\\p{L}*|tỷ số chung cuộc|eindstand|einduitslag');
+const DRAW = word('(?:match )?nul|draw|empate|empatamos|pareggio|unentschieden|ничь\\p{L}+|hòa|gelijkspel|puntendeling');
 // Ce que la sauvegarde ne dit pas d'un match : écrit dans un post, c'est inventé.
-const UNSEEN = word('possession|posesión|possesso palla|posse de bola|ballbesitz|владени\\p{L}+ мячом|kiểm soát bóng|domin\\p{L}+|доминир\\p{L}+');
+const UNSEEN = word('possession|posesión|possesso palla|posse de bola|ballbesitz|владени\\p{L}+ мячом|kiểm soát bóng|balbezit|domin\\p{L}+|доминир\\p{L}+');
 const invents = (text) => UNSEEN.test(String(text || ''));
 // Pendant le match, les comptes de chiffres et de paris parlent de tout le match (note, cote perdue) : pas sous ces posts.
 const quietNow = (type, live) => !!live && !['lineup', 'end', 'after'].includes(live.k) && ['stats', 'betting'].includes(type);
@@ -172,8 +173,9 @@ function spoils(text, live, film) {
   if (!live || !film || live.k === 'end' || live.k === 'after') return false;
   const t = String(text || '');
   const past = film.moments.filter((x) => x.at <= live.at), later = film.moments.filter((x) => x.at > live.at);
-  const now = Math.max(0, ...past.map((x) => x.minute || (x.k === 'half' ? 45 : x.k === 'extra' ? 90 : 0)));
-  for (const [, n] of t.matchAll(MINUTE)) if (Number(n) > now && later.some((x) => x.minute === Number(n))) return true;
+  // La minute comme la frise l'écrit (« 90+2′ »), ou comptée d'un trait (« 92e »).
+  const told = (x, n, plus) => x.label === `${n}${plus ? `+${plus}` : ''}′` || (!plus && Number(n) > 90 && x.minute === Number(n));
+  for (const [, n, plus] of t.matchAll(MINUTE)) if (later.some((x) => told(x, n, plus)) && !past.some((x) => told(x, n, plus))) return true;
   if (live.k === 'lineup') return false;
   // « Le nul était écrit » sous un but qui donne l'avantage : la fin est déjà connue.
   const now2 = past.filter((x) => x.score).at(-1)?.score, end = film.moments.findLast((x) => x.k === 'end').score;

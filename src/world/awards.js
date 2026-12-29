@@ -3,7 +3,7 @@
 // classement des meilleurs joueurs et, la saison finie, ses trophées (meilleur joueur, buteur, passeur, gardien,
 // équipe type de la saison). Les matchs sont ceux de la sauvegarde (compositions avec note, minutes et poste joué).
 
-const ratingFromRaw = (raw) => raw / 10; // note en dixièmes (blReader : 58 = 5,8)
+const ratingFromRaw = (raw) => (raw > 0 ? raw / 10 : null); // note en dixièmes (blReader : 58 = 5,8) ; 0 : pas noté (snapshot.js)
 // Ligne du poste joué dans le match (0 gardien, 1-2 défenseurs, 3-6 milieux, 7-9 attaquants) ; équipe type en 4-3-3.
 const lineOf = (pos) => (pos === 0 ? 'gk' : pos <= 2 ? 'def' : pos <= 6 ? 'mid' : 'att');
 const SHAPE = [['gk', 1], ['def', 4], ['mid', 3], ['att', 3]];
@@ -23,7 +23,7 @@ const bestEleven = (perfs) => SHAPE.flatMap(([line, n]) => perfs.filter((p) => p
 
 // Équipe type et joueur d'une journée (ses matchs, tous joués).
 function roundEleven(matches) {
-  const perfs = matches.flatMap(performances).filter((p) => p.minutes >= MIN_MINUTES);
+  const perfs = matches.flatMap(performances).filter((p) => p.minutes >= MIN_MINUTES && p.rating !== null);
   return { xi: bestEleven(perfs), best: [...perfs].sort(byPerformance)[0] || null };
 }
 
@@ -49,7 +49,7 @@ function playerRanking(matches, { minApps = 1 } = {}) {
     for (const p of performances(m)) {
       const a = acc.get(p.id) || { id: p.id, ref: p.ref, club: p.club, apps: 0, rated: 0, sum: 0, goals: 0, assists: 0, minutes: 0, lines: {} };
       a.apps++; a.goals += p.goals; a.assists += p.assists; a.minutes += p.minutes; a.ref = p.ref; a.club = p.club;
-      if (p.minutes >= MIN_MINUTES) { a.rated++; a.sum += p.rating; a.lines[p.line] = (a.lines[p.line] || 0) + 1; }
+      if (p.minutes >= MIN_MINUTES && p.rating !== null) { a.rated++; a.sum += p.rating; a.lines[p.line] = (a.lines[p.line] || 0) + 1; }
       acc.set(p.id, a);
     }
   }

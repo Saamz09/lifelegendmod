@@ -1,5 +1,5 @@
 'use strict';
-// Traductions : les cinq dictionnaires (lifelegend/i18n) ont les mêmes textes, les mêmes paramètres {x}, et couvrent
+// Traductions : les huit dictionnaires (lifelegend/i18n) ont les mêmes textes, les mêmes paramètres {x}, et couvrent
 // tout ce que l'interface et le moteur affichent (textes passés à tr()/trn(), tables de libellés, erreurs, étapes).
 
 const test = require('node:test');
@@ -10,7 +10,7 @@ const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
-const LANGS = ['en', 'es', 'it', 'pt', 'de', 'ru', 'vi'];
+const LANGS = ['en', 'es', 'it', 'pt', 'de', 'ru', 'vi', 'nl'];
 const unq = (s) => s.replace(/\\(['"\\])/g, '$1').replace(/\\n/g, '\n');
 const params = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
 
@@ -106,7 +106,7 @@ function expectedKeys() {
   return keys;
 }
 
-test('les cinq dictionnaires ont exactement les mêmes textes', () => {
+test('les huit dictionnaires ont exactement les mêmes textes', () => {
   const en = Object.keys(dicts.en).sort();
   for (const l of LANGS) assert.deepStrictEqual(Object.keys(dicts[l]).sort(), en, `${l} diffère de en`);
 });
@@ -141,4 +141,14 @@ test('les messages d’erreur avec un nom sont traduits par leur motif', () => {
   // Restés en français dans toutes les langues jusqu'au 2026-12-22, alors que ce sont les plus vus avec une clé gratuite.
   assert.strictEqual(trError('en', 'Quota du jour épuisé chez Google : 5 modèles essayés.'), 'Today’s quota is used up at Google: 5 models tried.');
   assert.strictEqual(trError('en', 'Google ne répond pas pour le moment : 5 modèles essayés, tous surchargés ou limités.'), 'Google is not responding right now: 5 models tried, all overloaded or limited.');
+});
+
+test('un texte dont le pluriel change selon le nombre (russe) passe par trn, jamais par tr', () => {
+  const dir = require('path').join(__dirname, '..', 'lifelegend'), fs2 = require('fs'), box = {};
+  for (const f of fs2.readdirSync(dir + '/i18n').filter((x) => x.endsWith('.js'))) new Function('window', fs2.readFileSync(dir + '/i18n/' + f, 'utf8'))(box);
+  const plural = new Set(Object.values(box.LL_I18N).flatMap((d) => Object.entries(d).filter(([, v]) => v && typeof v === 'object').map(([k]) => k)));
+  assert.ok(plural.size > 20);
+  const code = fs2.readFileSync(dir + '/app.js', 'utf8');
+  const wrong = [...code.matchAll(/(?<![\w.])tr\('((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'")).filter((k) => plural.has(k));
+  assert.deepStrictEqual(wrong, []);
 });

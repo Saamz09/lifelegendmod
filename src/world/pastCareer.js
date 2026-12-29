@@ -31,7 +31,7 @@ function pastCareer(state) {
       for (const x of mine) {
         const s = x.stats || {};
         t.apps += s.apps || 0; t.goals += s.goals || 0; t.assists += s.assists || 0;
-        if (Number.isFinite(s.avgRating)) { t.rated += s.apps || 0; t.ratingSum += s.avgRating * (s.apps || 0); }
+        if (Number.isFinite(s.avgRating)) { const n = s.rated ?? s.apps ?? 0; t.rated += n; t.ratingSum += s.avgRating * n; }
       }
       left.set(row.ref, t);
     }

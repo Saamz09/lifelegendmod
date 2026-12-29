@@ -54,7 +54,8 @@ function sum(list) {
   let n = 0, total = 0;
   for (const x of list) {
     for (const k of Object.keys(t)) t[k] += x?.[k] || 0;
-    if (Number.isFinite(x?.avgRating) && x.apps) { total += x.avgRating * x.apps; n += x.apps; }
+    const rated = x?.rated ?? x?.apps;
+    if (Number.isFinite(x?.avgRating) && rated) { total += x.avgRating * rated; n += rated; }
   }
   return { ...t, avgRating: n ? total / n : null };
 }

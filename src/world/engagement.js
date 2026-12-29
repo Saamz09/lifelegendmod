@@ -5,10 +5,11 @@
 
 // Abonnés par type de compte : ordre de grandeur stable tiré du pseudo (lifelegend/app.js, ACCOUNT_SCALE, le même).
 const ACCOUNT_SCALE = {
-  national: [80000, 7000000], competition: [150000, 9000000], club: [60000, 2500000], player: [20000, 3000000], coach: [10000, 800000],
+  national: [80000, 7000000], competition: [150000, 9000000], club: [60000, 2500000], brand: [300000, 6000000], player: [20000, 3000000], coach: [10000, 800000],
   journalist: [6000, 150000], pundit: [20000, 600000], stats: [30000, 900000], meme: [20000, 700000], highlights: [50000, 1500000],
   betting: [8000, 120000], rival: [80, 6000], fan: [60, 9000],
 };
+const LOCAL_SCALE = [1500, 20000];
 function hashOf(str) {
   let h = 2166136261;
   for (const c of String(str).toLowerCase()) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
@@ -20,21 +21,36 @@ function followersOf(author, state = null) {
   if (author.isMe) return state?.profile?.followers || 1000;
   const page = author.type === 'club' ? state?.clubPages?.[String(author.handle).toLowerCase()] : null;
   if (Number.isFinite(page?.followers)) return page.followers;
-  const [lo, hi] = ACCOUNT_SCALE[author.type] || ACCOUNT_SCALE.fan;
+  const local = author.type === 'journalist' && state?.accounts?.[author.handle]?.local; // la presse locale (tribunePlan.js)
+  const [lo, hi] = (local && LOCAL_SCALE) || ACCOUNT_SCALE[author.type] || ACCOUNT_SCALE.fan;
   return Math.round(lo * (hi / lo) ** ((hashOf(author.handle) % 10007) / 10007));
 }
 
 // Tirage log-normal de médiane 1 : la dispersion d'un vrai fil.
 const lognormal = (sigma) => Math.exp(sigma * Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()));
 
+// Un post de média qui parle de lui intéresse à la mesure de sa notoriété (2026-12-27, un joueur : « tu viens de commencer ta
+// carrière, tu peux pas avoir 60k tweets ») : un compte à 900 000 abonnés qui cite un inconnu ne fait pas ses likes
+// habituels. Plein effet à partir de FAMOUS abonnés. Ses supporters, son club et sa sélection le connaissent déjà.
+const FAMOUS = 150000;
+const OUTSIDERS = new Set(['stats', 'meme', 'pundit', 'journalist', 'competition', 'brand', 'highlights', 'betting', 'player', 'coach']);
+function aboutHim(state, text) {
+  const surname = String(state?.snapshot?.player?.name || '').trim().split(/\s+/).at(-1), s = String(text || '');
+  if (state?.profile?.handle && s.toLowerCase().includes(`@${String(state.profile.handle).toLowerCase()}`)) return true;
+  return surname.length > 2 && new RegExp(`(?<!\\p{L})${surname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'iu').test(s);
+}
+const fameShare = (state) => Math.min(1, Math.max(0.12, Math.sqrt((state?.profile?.followers || 1000) / FAMOUS)));
+
 // Likes d'un post. weight = importance du moment (1 = post ordinaire ; son but, une signature : plus).
 // Les vraies personnes (lui, joueurs, coachs) touchent une plus grande part de leurs abonnés que les autres comptes.
-function postLikes(author, state, weight = 1) {
+function postLikes(author, state, weight = 1, text = null) {
   const rate = author.isMe ? 0.3 : author.type === 'player' || author.type === 'coach' ? 0.08 : 0.025;
   const followers = followersOf(author, state);
-  let likes = followers ** 0.85 * rate * weight * lognormal(0.8);
+  const share = text && !author.isMe && OUTSIDERS.has(author.type) && aboutHim(state, text) ? fameShare(state) : 1;
+  // Plafond : même parti en viral, un post touche au plus un quart de ses abonnés (un cinquième pour les autres comptes).
+  let likes = followers ** 0.85 * rate * weight * share * lognormal(0.8);
   if (Math.random() < 0.04) likes *= 4 + Math.random() * 6; // de temps en temps, un post qui part en viral
-  return Math.round(Math.min(likes, followers * (author.isMe ? 0.5 : 0.2) + 20));
+  return Math.round(Math.min(likes, (followers * (author.isMe ? 0.25 : 0.2)) * share + 20));
 }
 const repostsFor = (likes) => Math.round(likes * (0.04 + Math.random() * 0.12));
 
@@ -44,4 +60,4 @@ function replyLikes(author, parentLikes, state) {
   return Math.round(((parentLikes || 0) * 0.015 + own) * lognormal(1));
 }
 
-module.exports = { ACCOUNT_SCALE, followersOf, postLikes, repostsFor, replyLikes };
+module.exports = { ACCOUNT_SCALE, FAMOUS, aboutHim, fameShare, followersOf, postLikes, repostsFor, replyLikes };

@@ -92,8 +92,8 @@ test('posts des clubs : le match dans l’ordre, son but à sa minute, le vote d
   assert.ok(!plain.some((p) => p.live.k === 'goal' || /\d-\d/.test(p.text)));
 });
 
-test('posts des clubs : les 8 langues, sans texte manquant', () => {
-  assert.strictEqual(Object.keys(LIVE).length, 8);
+test('posts des clubs : les 9 langues, sans texte manquant', () => {
+  assert.strictEqual(Object.keys(LIVE).length, 9);
   for (const language of Object.keys(LIVE)) {
     assert.deepStrictEqual(Object.keys(LIVE[language]), Object.keys(LIVE.fr), language);
     for (const p of posts({ language, huge: true })) assert.doesNotMatch(p.text, /undefined|null|NaN|\[object/, `${language} : ${p.key}`);
@@ -130,6 +130,14 @@ test('garde-fou : un post du match qui connaît la suite est écarté', () => {
   assert.ok(spoils('Le score final fait mal', lead, nul));
   assert.ok(!spoils('On va pas prendre un nul, si ?', level, nul));
   assert.ok(!spoils('Nulle part ailleurs !', lead, nul));
+  const late = { moments: [{ k: 'kickoff', at: 0, score: [0, 0] }, { k: 'goal', minute: 60, label: '60′', at: 77, score: [1, 0] }, { k: 'goal', minute: 92, label: '90+2′', at: 109, score: [1, 1] }, { k: 'end', at: 112, score: [1, 1] }] };
+  const then = { at: 78, k: 'goal' };
+  for (const said of ['Ce but à la 90+2′ fait mal', 'Égalisation à la 90e+2 minute', 'À la 92e minute, terrible']) assert.ok(spoils(said, then, late), said);
+  assert.ok(!spoils('Il reste 30 minutes, tenez bon', then, late));
+  // en néerlandais
+  for (const said of ['Die goal in de 92e minuut doet pijn', 'In de 92ste minuut, verschrikkelijk']) assert.ok(spoils(said, then, late), said);
+  assert.ok(!spoils('Nog 30 minuten, hou vol', then, late));
+  assert.ok(spoils('Het gelijkspel hing in de lucht.', lead, nul) && spoils('De eindstand doet pijn', lead, nul));
   assert.ok(invents('Le Pacific domine la possession') && invents('Forge dominated the first half') && !invents('Dommage, dimanche on gagne'));
   assert.ok(quietNow('betting', lead) && quietNow('stats', level) && !quietNow('fan', lead) && !quietNow('betting', { at: -57, k: 'lineup' }) && !quietNow('stats', { at: 200, k: 'end' }) && !quietNow('stats', undefined));
 });

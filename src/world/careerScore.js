@@ -17,8 +17,9 @@ function careerScore(state, s) {
   const seasons = Object.values(state.seasons || {});
   const tot = careerTotals(state), past = state.pastCareer;
   const rated = [...seasons, ...(past?.clubs || []).map((c) => ({ stats: c }))].filter((x) => x.stats?.apps && Number.isFinite(x.stats.avgRating));
-  const ratedApps = rated.reduce((n, x) => n + x.stats.apps, 0);
-  const avg = ratedApps ? rated.reduce((n, x) => n + x.stats.avgRating * x.stats.apps, 0) / ratedApps : null;
+  const notes = (x) => x.stats.rated ?? x.stats.apps; // les matchs notés seulement (entré trop tard : pas de note)
+  const ratedApps = rated.reduce((n, x) => n + notes(x), 0);
+  const avg = ratedApps ? rated.reduce((n, x) => n + x.stats.avgRating * notes(x), 0) / ratedApps : null;
   const trophies = [...seasons.flatMap((x) => x.trophies || []), ...(past?.clubs || []).flatMap((c) => c.titles)];
   const leagues = trophies.filter((t) => t.kind === 'league').length, cups = trophies.length - leagues;
   const aw = state.awards || {};

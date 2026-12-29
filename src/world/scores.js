@@ -10,7 +10,7 @@ const { teamOfRound, playerRanking, rankingMinApps, periodEleven, raceRankings }
 const { cupRounds } = require('./cupRound');
 const DATA = require('../data/competitionAccounts.json');
 
-const ratingFromRaw = (raw) => raw / 10; // note en dixièmes (blReader : 58 = 5,8)
+const ratingFromRaw = (raw) => (raw > 0 ? raw / 10 : null); // note en dixièmes (blReader : 58 = 5,8) ; 0 : pas noté (snapshot.js)
 const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const validHour = (h) => (Number.isInteger(h) && h >= 0 && h <= 23 ? h : null);
 const LINEUP_DAYS = 45; // compositions gardées pour les matchs des 45 derniers jours (et tous ceux du club)

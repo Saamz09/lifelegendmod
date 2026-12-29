@@ -82,8 +82,8 @@ test('un autre club champion : le compte du championnat seulement ; sa relégati
   assert.deepStrictEqual(clinchTick({}, snap(PTS), { clubAuthor }).posts.map((p) => p.author.handle), ['club']);
 });
 
-test('les textes dans les 8 langues, avec ou sans matchs restants', () => {
-  assert.strictEqual(LANGS.length, 8);
+test('les textes dans les 9 langues, avec ou sans matchs restants', () => {
+  assert.strictEqual(LANGS.length, 9);
   for (const l of LANGS) {
     const L = clinchTexts(l);
     for (const n of [0, 1, 3, 5, 21]) {

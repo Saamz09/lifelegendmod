@@ -1,4 +1,4 @@
-LifeLegend 1.4.6 — how to use
+LifeLegend 1.4.7 — how to use
 ====================================
 
 LifeLegend reads your SP Football Life 2027 Become a Legend save and builds a world that reacts to every match: a national
@@ -16,6 +16,18 @@ Life, any club, competition or player.
 
 NEW IN THIS VERSION
 -------------------
+- Your boots (Career file › Boot sponsor): two brands can compete for your signature, with goals and bonuses based on your
+  real matches. Under contract, choose your pair: "Put this pair in the game" writes it into your save, with the game
+  closed and a copy kept.
+- Kop at your real level: names from each club's country, trends and press that follow how well known you are, pictures
+  (line-up, score, table), and a photo or a video in your posts.
+- Switch career by clicking your name at the top right. An old career whose save is gone can still be read.
+- "Dictate" in Mails, with Google Gemini.
+- Stoppage-time goals show the right minute, and an unrated player no longer counts as 0 in the averages.
+- LifeLegend in Dutch (Settings › Appearance).
+
+SINCE 1.4.6
+-----------
 - Match timeline: in Scoreline, the timeline of each match of your club; on Kop, your club posts the match live, and
   "Relive the match" shows it all in order. Sync after every match: the game only keeps the goal minutes of the last one.
 - The right cup round: LifeLegend reads the real round from your save. Before, the AI could announce a club in the
@@ -74,7 +86,7 @@ WHAT YOU NEED
 
 INSTALL
 -------
-1. Unzip the LifeLegend-1.4.6-win-x64 folder anywhere (Documents, Desktop, a USB stick…), but not in "Program Files".
+1. Unzip the LifeLegend-1.4.7-win-x64 folder anywhere (Documents, Desktop, a USB stick…), but not in "Program Files".
    Nothing is installed in Windows.
 2. Run LifeLegend.exe.
 3. Windows may show "Windows protected your PC": LifeLegend is not digitally signed. Click "More info", then
@@ -129,8 +141,9 @@ YOUR SAVE AND YOUR DATA
   PC and is never sent anywhere.
 - At each sync, LifeLegend sends that provider the facts of your career (matches, stats, player and club names) and
   your posts, so it can write. What you write on Kop, in Mails, in Vestiaire and in La Licence is sent too, so that
-  people can answer. With Ollama, everything stays on your PC. If you dictate an answer at a press conference, your
-  voice goes to Google (Gemini) to be transcribed, only when you use the microphone. When it opens, LifeLegend also
+  people can answer. With Ollama, everything stays on your PC. If you dictate an answer at a press conference or a
+  mail, your voice goes to Google (Gemini) to be transcribed, only when you use the microphone. A photo or a video
+  attached to a post stays on your PC: the AI only reads your description. When it opens, LifeLegend also
   asks its GitHub page for the latest version number, without sending anything about you (can be turned off in
   Settings › About). Nothing else leaves your computer.
 - LifeLegend contains no game file: names, crests, faces and boots are read from your game and stay on your computer.
@@ -145,7 +158,7 @@ stay: they are kept in %APPDATA%\LiveTweet, not in the LifeLegend folder.
 
 UNINSTALL
 ---------
-Delete the LifeLegend-1.4.6-win-x64 folder and, to erase your careers, the %APPDATA%\LiveTweet folder.
+Delete the LifeLegend-1.4.7-win-x64 folder and, to erase your careers, the %APPDATA%\LiveTweet folder.
 
 
 IF SOMETHING GOES WRONG

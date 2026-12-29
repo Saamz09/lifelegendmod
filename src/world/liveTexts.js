@@ -1,5 +1,5 @@
 'use strict';
-// Les posts des comptes officiels pendant un match (src/world/liveMatch.js), dans les 8 langues, sans IA.
+// Les posts des comptes officiels pendant un match (src/world/liveMatch.js), dans les 9 langues, sans IA.
 // Les joueurs sont toujours nommés sans accord qui dépendrait d'eux ; le score suit sur sa propre ligne.
 const { deWho } = require('./postTexts');
 
@@ -115,6 +115,20 @@ const LIVE = {
     redOpp: (min, opp, who) => `🟥 ${min} | Thẻ đỏ cho ${opp}${who ? ` (${who})` : ''}.`,
     end: '🏁 HẾT GIỜ',
     vote: (who, pct) => `🗳️ Cầu thủ hay nhất trận do bạn chọn: ${who}, với ${pct}% số phiếu.`,
+  },
+  nl: {
+    lineup: (opp) => `📋 Onze basiself tegen ${opp}`,
+    starts: (who) => `${who} staat in de basis.`, bench: (who) => `${who} begint op de bank.`,
+    kickoff: '🟢 WE ZIJN BEGONNEN!',
+    goal: (min, who) => `⚽ ${min} | GOOOAL! ${who}!`, goalNoName: (min) => `⚽ ${min} | GOOOAL!`,
+    assist: (who) => `🅰️ Assist: ${who}`,
+    conceded: (min, opp, who) => `${min} | Doelpunt voor ${opp}${who ? ` (${who})` : ''}.`,
+    half: '⏸️ RUST', extra: '⏱️ WE GAAN VERLENGEN',
+    sub: (min, n) => `🔁 ${min} | ${n > 1 ? 'Wissels' : 'Wissel'}`,
+    red: (min, who) => `🟥 ${min} | Rode kaart voor ${who || 'een van onze spelers'}.`,
+    redOpp: (min, opp, who) => `🟥 ${min} | Rode kaart voor ${opp}${who ? ` (${who})` : ''}.`,
+    end: '🏁 AFGELOPEN',
+    vote: (who, pct) => `🗳️ Jullie man van de wedstrijd: ${who}, met ${pct}% van de stemmen.`,
   },
 };
 

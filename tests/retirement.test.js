@@ -98,8 +98,8 @@ test('le retour : la carrière close se rouvre, la synchro suivante le raconte, 
   assert.strictEqual(R.comebackFacts(state, state.snapshot), null);
 });
 
-test('les posts du club existent dans les 8 langues, avec et sans numéro de maillot', () => {
-  assert.strictEqual(LANGS.length, 8);
+test('les posts du club existent dans les 9 langues, avec et sans numéro de maillot', () => {
+  assert.strictEqual(LANGS.length, 9);
   for (const l of LANGS) {
     const L = retirementTexts(l);
     for (const t of [L.thanks({ player: 'W', apps: 1, goals: 0, seasons: 1 }), L.thanks({ player: 'W', apps: 0, goals: 0, seasons: 1 }), L.statue({ player: 'W' }), L.shirt({ player: 'W', shirt: 9 }), L.shirt({ player: 'W' }), L.plaque({ player: 'W' }), L.tail({ seasons: 3, trophies: 0 })]) {

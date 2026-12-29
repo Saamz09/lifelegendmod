@@ -1,5 +1,5 @@
 'use strict';
-// Les noms des succès de carrière (src/world/achievements.js) dans les 8 langues, et l'annonce de Scoreline sur Kop.
+// Les noms des succès de carrière (src/world/achievements.js) dans les 9 langues, et l'annonce de Scoreline sur Kop.
 // Fichier écrit depuis les traductions de l'interface : mêmes noms dans Panthéon et sur Kop.
 
 const LABELS = {
@@ -11,7 +11,8 @@ const LABELS = {
     pt: "Primeiro golo",
     de: "Erstes Tor",
     ru: "Первый гол",
-    vi: "Bàn thắng đầu tiên"
+    vi: "Bàn thắng đầu tiên",
+    nl: "Eerste doelpunt"
   },
   brace: {
     fr: "Doublé",
@@ -21,7 +22,8 @@ const LABELS = {
     pt: "Bis",
     de: "Doppelpack",
     ru: "Дубль",
-    vi: "Cú đúp"
+    vi: "Cú đúp",
+    nl: "Twee doelpunten"
   },
   hat_trick: {
     fr: "Triplé",
@@ -31,7 +33,8 @@ const LABELS = {
     pt: "Hat-trick",
     de: "Dreierpack",
     ru: "Хет-трик",
-    vi: "Hat-trick"
+    vi: "Hat-trick",
+    nl: "Hattrick"
   },
   poker: {
     fr: "Quadruplé",
@@ -41,7 +44,8 @@ const LABELS = {
     pt: "Póquer",
     de: "Viererpack",
     ru: "Покер",
-    vi: "Cú poker"
+    vi: "Cú poker",
+    nl: "Vier in één wedstrijd"
   },
   goals_50: {
     fr: "50 buts",
@@ -51,7 +55,8 @@ const LABELS = {
     pt: "50 golos",
     de: "50 Tore",
     ru: "50 голов",
-    vi: "50 bàn thắng"
+    vi: "50 bàn thắng",
+    nl: "50 doelpunten"
   },
   goals_100: {
     fr: "100 buts",
@@ -61,7 +66,8 @@ const LABELS = {
     pt: "100 golos",
     de: "100 Tore",
     ru: "100 голов",
-    vi: "100 bàn thắng"
+    vi: "100 bàn thắng",
+    nl: "100 doelpunten"
   },
   season_20: {
     fr: "20 buts en une saison",
@@ -71,7 +77,8 @@ const LABELS = {
     pt: "20 golos numa temporada",
     de: "20 Tore in einer Saison",
     ru: "20 голов за сезон",
-    vi: "20 bàn trong một mùa"
+    vi: "20 bàn trong một mùa",
+    nl: "20 doelpunten in één seizoen"
   },
   first_assist: {
     fr: "Première passe décisive",
@@ -81,7 +88,8 @@ const LABELS = {
     pt: "Primeira assistência",
     de: "Erste Vorlage",
     ru: "Первая голевая передача",
-    vi: "Kiến tạo đầu tiên"
+    vi: "Kiến tạo đầu tiên",
+    nl: "Eerste assist"
   },
   assists_3: {
     fr: "Trois passes décisives",
@@ -91,7 +99,8 @@ const LABELS = {
     pt: "Três assistências",
     de: "Drei Vorlagen",
     ru: "Три голевые передачи",
-    vi: "Ba kiến tạo"
+    vi: "Ba kiến tạo",
+    nl: "Drie assists"
   },
   assists_50: {
     fr: "50 passes décisives",
@@ -101,7 +110,8 @@ const LABELS = {
     pt: "50 assistências",
     de: "50 Vorlagen",
     ru: "50 голевых передач",
-    vi: "50 kiến tạo"
+    vi: "50 kiến tạo",
+    nl: "50 assists"
   },
   apps_50: {
     fr: "50 matchs",
@@ -111,7 +121,8 @@ const LABELS = {
     pt: "50 jogos",
     de: "50 Spiele",
     ru: "50 матчей",
-    vi: "50 trận"
+    vi: "50 trận",
+    nl: "50 wedstrijden"
   },
   apps_100: {
     fr: "100 matchs",
@@ -121,7 +132,8 @@ const LABELS = {
     pt: "100 jogos",
     de: "100 Spiele",
     ru: "100 матчей",
-    vi: "100 trận"
+    vi: "100 trận",
+    nl: "100 wedstrijden"
   },
   apps_300: {
     fr: "300 matchs",
@@ -131,7 +143,8 @@ const LABELS = {
     pt: "300 jogos",
     de: "300 Spiele",
     ru: "300 матчей",
-    vi: "300 trận"
+    vi: "300 trận",
+    nl: "300 wedstrijden"
   },
   rating_8: {
     fr: "Grand match",
@@ -141,7 +154,8 @@ const LABELS = {
     pt: "Grande jogo",
     de: "Starkes Spiel",
     ru: "Большой матч",
-    vi: "Trận đấu lớn"
+    vi: "Trận đấu lớn",
+    nl: "Topwedstrijd"
   },
   rating_9: {
     fr: "Match parfait",
@@ -151,7 +165,8 @@ const LABELS = {
     pt: "Jogo perfeito",
     de: "Perfektes Spiel",
     ru: "Идеальный матч",
-    vi: "Trận đấu hoàn hảo"
+    vi: "Trận đấu hoàn hảo",
+    nl: "Perfecte wedstrijd"
   },
   motm: {
     fr: "Homme du match",
@@ -161,7 +176,8 @@ const LABELS = {
     pt: "Homem do jogo",
     de: "Spieler des Spiels",
     ru: "Лучший игрок матча",
-    vi: "Cầu thủ hay nhất trận"
+    vi: "Cầu thủ hay nhất trận",
+    nl: "Man van de wedstrijd"
   },
   motm_10: {
     fr: "10 fois homme du match",
@@ -171,7 +187,8 @@ const LABELS = {
     pt: "Homem do jogo ×10",
     de: "Spieler des Spiels ×10",
     ru: "Лучший игрок матча ×10",
-    vi: "Cầu thủ hay nhất trận ×10"
+    vi: "Cầu thủ hay nhất trận ×10",
+    nl: "10 keer man van de wedstrijd"
   },
   team_of_round: {
     fr: "Équipe type de la journée",
@@ -181,7 +198,8 @@ const LABELS = {
     pt: "Equipa da jornada",
     de: "Elf des Spieltags",
     ru: "Сборная тура",
-    vi: "Đội hình tiêu biểu vòng đấu"
+    vi: "Đội hình tiêu biểu vòng đấu",
+    nl: "Elftal van de speelronde"
   },
   fans_player: {
     fr: "Chouchou des supporters",
@@ -191,7 +209,8 @@ const LABELS = {
     pt: "Preferido dos adeptos",
     de: "Liebling der Fans",
     ru: "Любимец болельщиков",
-    vi: "Người hùng của CĐV"
+    vi: "Người hùng của CĐV",
+    nl: "Publiekslieveling"
   },
   season_award: {
     fr: "Distinction de la saison",
@@ -201,7 +220,8 @@ const LABELS = {
     pt: "Prémio da temporada",
     de: "Saisonauszeichnung",
     ru: "Награда сезона",
-    vi: "Giải thưởng mùa giải"
+    vi: "Giải thưởng mùa giải",
+    nl: "Onderscheiding van het seizoen"
   },
   first_trophy: {
     fr: "Premier trophée",
@@ -211,7 +231,8 @@ const LABELS = {
     pt: "Primeiro troféu",
     de: "Erster Titel",
     ru: "Первый трофей",
-    vi: "Danh hiệu đầu tiên"
+    vi: "Danh hiệu đầu tiên",
+    nl: "Eerste trofee"
   },
   league_title: {
     fr: "Champion",
@@ -221,7 +242,8 @@ const LABELS = {
     pt: "Campeão",
     de: "Meister",
     ru: "Чемпион",
-    vi: "Nhà vô địch"
+    vi: "Nhà vô địch",
+    nl: "Kampioen"
   },
   promotion: {
     fr: "Montée",
@@ -231,7 +253,8 @@ const LABELS = {
     pt: "Subida",
     de: "Aufstieg",
     ru: "Повышение в классе",
-    vi: "Thăng hạng"
+    vi: "Thăng hạng",
+    nl: "Promotie"
   },
   first_cap: {
     fr: "Première sélection",
@@ -241,7 +264,8 @@ const LABELS = {
     pt: "Primeira internacionalização",
     de: "Erstes Länderspiel",
     ru: "Первый матч за сборную",
-    vi: "Lần đầu khoác áo ĐTQG"
+    vi: "Lần đầu khoác áo ĐTQG",
+    nl: "Eerste interland"
   },
   nt_goal: {
     fr: "But en sélection",
@@ -251,7 +275,8 @@ const LABELS = {
     pt: "Golo pela seleção",
     de: "Länderspieltor",
     ru: "Гол за сборную",
-    vi: "Bàn thắng cho ĐTQG"
+    vi: "Bàn thắng cho ĐTQG",
+    nl: "Doelpunt voor je land"
   },
   club_legend: {
     fr: "Légende du club",
@@ -261,7 +286,8 @@ const LABELS = {
     pt: "Lenda do clube",
     de: "Vereinslegende",
     ru: "Легенда клуба",
-    vi: "Huyền thoại CLB"
+    vi: "Huyền thoại CLB",
+    nl: "Clubicoon"
   }
 };
 
@@ -275,10 +301,11 @@ const POST = {
   de: (p, l, m) => `🏅 Erfolg freigeschaltet für ${p}: „${l}“${m ? ` (gegen ${m.opponent}, ${m.date})` : ''}.`,
   ru: (p, l, m) => `🏅 Новое достижение — ${p}: «${l}»${m ? ` (против ${m.opponent}, ${m.date})` : ''}.`,
   vi: (p, l, m) => `🏅 Thành tích mới của ${p}: “${l}”${m ? ` (gặp ${m.opponent}, ${m.date})` : ''}.`,
+  nl: (p, l, m) => `🏅 Prestatie behaald door ${p}: “${l}”${m ? ` (tegen ${m.opponent}, ${m.date})` : ''}.`,
 };
 
 const achievementLabel = (id, language = 'fr') => LABELS[id]?.[language] || LABELS[id]?.fr || id;
 // match : { opponent, date } avec la date déjà écrite dans la langue.
 const achievementPost = (language, player, id, match = null) => (POST[language] || POST.fr)(player, achievementLabel(id, language), match);
 
-module.exports = { LABELS, achievementLabel, achievementPost, LANGS: ["fr","en","es","it","pt","de","ru","vi"] };
+module.exports = { LABELS, achievementLabel, achievementPost, LANGS: ["fr","en","es","it","pt","de","ru","vi","nl"] };

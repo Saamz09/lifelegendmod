@@ -1,5 +1,5 @@
 'use strict';
-// Les mails des contrats d'équipementier (src/world/sponsors.js), écrits sans IA, dans les huit langues de l'interface.
+// Les mails des contrats d'équipementier (src/world/sponsors.js), écrits sans IA, dans les neuf langues de l'interface.
 // o : { first, club, brand, person, agent, fee, bonus, until, deadline } ; les montants et les dates sont déjà mis en forme.
 
 const T = {
@@ -92,6 +92,18 @@ const T = {
     no: { direct: (o) => `${o.agent} đã liên hệ với chúng tôi, nhưng chúng tôi không thể đi xa hơn. Đề nghị vẫn có hiệu lực đến ${o.deadline}.\n\n${o.person}`, agent: (o) => `Tôi đã cố, nhưng ${o.brand} không nhượng bộ. Đề nghị có hiệu lực đến ${o.deadline}.\n\n${o.agent}` },
     lapsed: { direct: (o) => `Không nhận được phản hồi, chúng tôi rút lại đề nghị. Cánh cửa vẫn rộng mở cho sau này.\n\n${o.person}`, agent: (o) => `${o.brand} đã rút lại đề nghị vì không có câu trả lời. Họ sẽ quay lại nếu cậu giữ được phong độ này.\n\n${o.agent}` },
     ended: { direct: (o) => `Hợp đồng của chúng ta đã kết thúc. Cảm ơn bạn vì những mùa giải vừa qua, ${o.first}.\n\n${o.person}`, agent: (o) => `Hợp đồng của cậu với ${o.brand} đã kết thúc. Tôi đang để mắt đến các thương hiệu tiếp theo.\n\n${o.agent}` },
+  },
+
+  nl: {
+    subject: (o) => `${o.brand}: voorstel voor een schoenencontract`,
+    direct: (o) => `Hallo ${o.first},\n\nIk begeleid de spelers bij ${o.brand}. Je wedstrijden voor ${o.club} zijn niet onopgemerkt gebleven, en we willen je graag van schoenen voorzien.\n\nOns voorstel: ${o.fee} per seizoen en ${o.bonus} per doelpunt of assist, tot ${o.until}. Het blijft geldig tot ${o.deadline}.\n\nJe kunt ons rechtstreeks antwoorden, of ${o.agent} over de voorwaarden laten praten.\n\n${o.person}\n${o.brand}`,
+    agent: (o) => `${o.first},\n\n${o.brand} heeft contact met me opgenomen: ze willen je van schoenen voorzien. ${o.person} regelt het aan hun kant.\n\nHun voorstel: ${o.fee} per seizoen en ${o.bonus} per doelpunt of assist, tot ${o.until}. Ze willen vóór ${o.deadline} een antwoord.\n\nZeg me of we akkoord gaan, of ik onderhandel of dat we het laten gaan.\n\n${o.agent}`,
+    accepted: { direct: (o) => `Bedankt ${o.first}, het is getekend. Welkom bij ${o.brand}! Het contract loopt tot ${o.until}.\n\n${o.person}`, agent: (o) => `Er is getekend met ${o.brand}, tot ${o.until}. Ik regel het papierwerk.\n\n${o.agent}` },
+    declined: { direct: (o) => `Begrepen, bedankt dat je de tijd nam om te antwoorden. Succes met de rest van het seizoen.\n\n${o.person}`, agent: (o) => `Begrepen, ik laat ${o.brand} weten dat het nee is.\n\n${o.agent}` },
+    up: { direct: (o) => `${o.agent} heeft contact met ons opgenomen. We kunnen gaan tot ${o.fee} per seizoen en ${o.bonus} per doelpunt of assist. Dat is ons laatste woord.\n\n${o.person}`, agent: (o) => `Ik heb ${o.person} gesproken: ze gaan omhoog naar ${o.fee} per seizoen en ${o.bonus} per doelpunt of assist. Ik denk niet dat we meer krijgen.\n\n${o.agent}` },
+    no: { direct: (o) => `${o.agent} heeft contact met ons opgenomen, maar verder kunnen we niet gaan. Ons voorstel blijft geldig tot ${o.deadline}.\n\n${o.person}`, agent: (o) => `Ik heb het geprobeerd, maar ${o.brand} beweegt niet. Hun voorstel blijft geldig tot ${o.deadline}.\n\n${o.agent}` },
+    lapsed: { direct: (o) => `We hebben niets van je gehoord en trekken ons voorstel in. De deur blijft open voor later.\n\n${o.person}`, agent: (o) => `${o.brand} heeft het voorstel ingetrokken, omdat er geen antwoord kwam. Ze komen wel terug als je zo doorgaat.\n\n${o.agent}` },
+    ended: { direct: (o) => `Ons contract loopt af. Bedankt voor deze seizoenen, ${o.first}.\n\n${o.person}`, agent: (o) => `Je contract met ${o.brand} is afgelopen. Ik houd de volgende merken in de gaten.\n\n${o.agent}` },
   },
 };
 

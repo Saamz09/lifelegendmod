@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS = {
   updateNotify: true, // à l'ouverture, prévenir quand une nouvelle version est publiée sur GitHub (décochable)
   updateSkip: '',    // version pour laquelle il a demandé à ne plus être prévenu
   newsSeen: '',      // dernière version dont il a vu les nouveautés (src/news.js)
+  slotSince: 0,      // la date de son dernier changement de carrière : un emplacement enregistré avant n'est pas signalé
   slotMuted: [],     // emplacements de sauvegarde (chemins) pour lesquels il ne veut plus être prévenu (src/save/slots.js)
   modelLists: {},    // fournisseur -> { at, models } : ses modèles du moment, demandés avec la clé (src/ai/modelList.js)
   keys: {},          // fournisseur -> clé chiffrée (base64)
@@ -154,7 +155,14 @@ class Store {
     return ids.map((id) => {
       let s = null;
       try { s = this.loadCareer(id); } catch { return null; } // occupée : absente de la liste cette fois
-      return s?.snapshot ? { id, name: s.snapshot.player?.name || s.profile?.displayName || id, club: s.snapshot.club?.name || null, season: s.snapshot.season || null, gameDate: s.snapshot.gameDate || null } : null;
+      const name = s?.snapshot?.player?.name || s?.profile?.displayName || id;
+      // Un nom illisible (une sauvegarde mal lue par une vieille version) : pas une carrière à proposer.
+      if (!s?.snapshot || !/\p{L}/u.test(name)) return null;
+      const club = s.snapshot.club?.name || null;
+      const crest = Object.values(s.clubPages || {}).find((p) => (!p.kind || p.kind === 'national') && p.name === club)?.emblem || s.crests?.[club] || null;
+      let at = 0;
+      try { at = fs.statSync(this.careerFile(id)).mtimeMs; } catch { /* l'ordre de la liste seulement */ }
+      return { id, name, club, season: s.snapshot.season || null, gameDate: s.snapshot.gameDate || null, crest, savePath: s.savePath || null, at };
     }).filter(Boolean).sort((a, b) => String(b.gameDate).localeCompare(String(a.gameDate)));
   }
 
@@ -235,8 +243,13 @@ class Store {
     this.writeJson(path.join(this.dir, 'careers', careerId, `${name}.json`), value);
   }
 
-  setActiveCareer(careerId) {
-    this.writeJson(path.join(this.dir, 'active.json'), { careerId });
+  // reading : une ancienne carrière ouverte pour la relire, alors que LifeLegend suit la sauvegarde d'une autre.
+  setActiveCareer(careerId, { reading = false } = {}) {
+    this.writeJson(path.join(this.dir, 'active.json'), { careerId, ...(reading ? { reading: true } : {}) });
+  }
+
+  isReading() {
+    return this.inspect(path.join(this.dir, 'active.json')).value?.reading === true;
   }
 
   // La carrière affichée ; active.json abîmé : celle enregistrée en dernier.

@@ -8,6 +8,17 @@ const { compareVersions } = require('./update');
 
 const NEWS = [
   {
+    version: '1.4.7',
+    items: [
+      { icon: 'contract', title: 'Choisis tes crampons', text: 'Sous contrat avec une marque, choisis ta paire : LifeLegend peut l’écrire dans ta sauvegarde, jeu fermé. Deux marques peuvent se disputer ta signature, avec des objectifs et des primes comptés sur tes vrais matchs. Dans Dossier de carrière › Équipementier.' },
+      { icon: 'hashtag', title: 'Kop à ta vraie mesure', text: 'Les supporters ont des noms du pays de leur club. Les tendances et la presse suivent ta notoriété : un débutant n’est plus en tête. Des comptes publient le onze, le score et le classement en image, et tu peux joindre une photo ou une vidéo à tes posts.' },
+      { icon: 'swap', title: 'Change de carrière en deux clics', text: 'Clique sur ton nom, en haut à droite : toutes tes carrières sont là. LifeLegend ouvre celle que tu choisis et suit sa sauvegarde. Une ancienne carrière dont la sauvegarde a disparu se relit encore.' },
+      { icon: 'mic', title: 'Dicte tes mails', text: 'Le bouton « Dicter » arrive dans Mails, pour répondre ou écrire un nouveau message au micro. Il marche avec Google Gemini.' },
+      { icon: 'clock', title: 'Les buts à la bonne minute', text: 'Un but à la 97e pouvait s’afficher à la 53e. C’est corrigé, et tes matchs déjà enregistrés sont réparés quand leur feuille de match le permet. Un joueur que le jeu n’a pas noté ne compte plus pour 0 dans les moyennes.' },
+      { icon: 'language', title: 'LifeLegend en néerlandais', text: 'Une neuvième langue, pour l’interface et pour tout ce que l’IA écrit. À choisir dans Réglages › Apparence. Tu parles néerlandais et une phrase te paraît bizarre ? Signale-la.' },
+    ],
+  },
+  {
     version: '1.4.6',
     items: [
       { icon: 'film', title: 'Le film du match', text: 'Dans Scoreline, chaque match de ton club a sa frise : les buts, les changements, les cartons rouges. Et sur Kop, ton club publie le match en direct : clique sur la carte du score pour le revivre. Synchronise après chaque match, car le jeu ne garde les minutes des buts que pour le dernier.' },
